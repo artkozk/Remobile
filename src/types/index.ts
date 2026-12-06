@@ -1,0 +1,179 @@
+export type DeviceType = string
+export type OrderStatus = 'Новый' | 'На ремонте' | 'На согласовании' | 'Ждет запчасть' | 'Готов' | 'Без ремонта' | 'Выдан'
+export type PartCategory = string
+export type Supplier = string
+
+export interface Part {
+  id: string
+  code: string
+  name: string
+  brand: string
+  category: PartCategory
+  group?: string
+  deviceTypes: DeviceType[]
+  models: string[]
+  stock: number
+  minStock: number
+  purchasePrice: number
+  repairPrice: number
+  retailPrice: number
+  supplier: Supplier
+  warrantyDays: number
+}
+
+export interface SupplierPart {
+  id: string
+  supplier: 'Smart48' | 'Liberty'
+  name: string
+  category: PartCategory
+  deviceTypes: DeviceType[]
+  models: string[]
+  price: number
+  stock: number
+  updatedAt: string
+  sku?: string
+  url?: string
+  quality?: string
+  availability?: string
+  priceType?: string
+  retailPrice?: number
+}
+
+export interface RepairRule {
+  id: string
+  issue: string
+  workName: string
+  aliases?: string[]
+  deviceTypes: DeviceType[]
+  modelPatterns: string[]
+  fixedPrice: number
+  minPrice?: number
+  maxPrice?: number
+  medianPrice?: number
+  sampleCount?: number
+  recentCount?: number
+  confidence?: 'high' | 'medium' | 'low'
+  reason?: string
+  enabled?: boolean
+  partCategory?: PartCategory
+  warrantyMonths: number
+  salaryPercent: number
+}
+
+export interface OrderItem {
+  id: string
+  kind: 'work' | 'part'
+  refId?: string
+  name: string
+  qty: number
+  price: number
+  cost: number
+  warranty: string
+  salaryPercent: number
+  source: 'stock' | 'supplier' | 'custom'
+  supplier?: Supplier
+  automatic?: boolean
+}
+
+export interface HistoryEntry {
+  id: string
+  at: string
+  text: string
+}
+
+export interface RepairOrder {
+  id: string
+  number: string
+  createdAt: string
+  dueDate: string
+  readyAt?: string
+  issuedAt?: string
+  status: OrderStatus
+  orderType?: string
+  customer: { name: string; phone: string; inn?: string }
+  device: {
+    type: DeviceType
+    brand: string
+    model: string
+    serial: string
+    color: string
+    kit: string
+    appearance: string
+    password: string
+  }
+  problem: string
+  items: OrderItem[]
+  prepayment: number
+  manager: string
+  master: string
+  comment: string
+  recommendations: string
+  advertisingSource?: string
+  location?: string
+  totalOverride?: number | null
+  costOverride?: number | null
+  history: HistoryEntry[]
+}
+
+export interface Employee {
+  id: string
+  name: string
+  role: string
+  salaryPercent: number
+}
+
+export interface PricingSettings {
+  displayCheapLimit: number
+  displayExpensiveLimit: number
+  displayBaseWork: number
+  displayMediumWork: number
+  displayExpensiveWork: number
+  connectorBaseWork: number
+  connectorTypeCWork: number
+  tabletWorkExtra: number
+}
+
+export interface AppSettings {
+  company: string
+  address: string
+  phone: string
+  supplierMarkup: number
+  storageDays: number
+  pricing: PricingSettings
+}
+
+export type PaymentMethod = 'Наличными' | 'Безналом'
+
+export interface CashAccount {
+  id: string
+  name: string
+  cashBalance: number
+  bankBalance: number
+  archived: boolean
+}
+
+export interface CashTransaction {
+  id: string
+  document: string
+  at: string
+  accountId: string
+  amount: number
+  method: PaymentMethod
+  category: string
+  balanceAfter: number
+  orderId?: string
+  employeeId?: string
+  employeeName?: string
+  recipient?: string
+  relatedAccountId?: string
+  transferId?: string
+  comment?: string
+  payrollKey?: string
+}
+
+export interface CashState {
+  accounts: CashAccount[]
+  transactions: CashTransaction[]
+}
+
+export type Page = 'dashboard' | 'orders' | 'warehouse' | 'customers' | 'suppliers' | 'payroll' | 'finance' | 'settings'

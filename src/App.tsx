@@ -1,0 +1,311 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowDownToLine, ArrowRight, BadgeRussianRuble, Bell, Box, CheckCircle2, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, Columns3, LayoutDashboard, Menu, Package, PackagePlus, Plus, Search, Settings, ShoppingCart, SlidersHorizontal, Store, Users, WalletCards, Wrench, X } from 'lucide-react'
+import { initialCashState, initialSettings, supplierParts } from './data'
+import { inferredRepairRules } from './generated/repairPrices'
+import { inferDeviceType, orderTotals, ruleFor } from './lib/domain'
+import { readDatabaseValue, writeDatabaseValue } from './lib/database'
+import { fuzzyFilter, money, shortDate } from './lib/search'
+import type { AppSettings, OrderStatus, Page, Part, PaymentMethod, RepairOrder, RepairRule } from './types'
+import { PriceSettings } from './components/PriceSettings'
+import { NewOrder } from './components/NewOrder'
+import { OrderDetails } from './components/OrderDetails'
+import { StatusControl } from './components/StatusControl'
+import { PrintDocument, type DocumentType } from './components/PrintDocument'
+import { WarehouseForm } from './components/WarehouseForm'
+import { Finance } from './components/Finance'
+import { Payroll, type SalaryPayment } from './components/Payroll'
+import { appendTransaction, transactionId } from './lib/finance'
+import './App.css'
+
+function useStored<T>(key: string, initial: T, normalize?: (value: T) => T) {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const saved = localStorage.getItem(key)
+      const stored = saved ? JSON.parse(saved) as T : initial
+      return normalize ? normalize(stored) : stored
+    } catch { return initial }
+  })
+  useEffect(() => { localStorage.setItem(key, JSON.stringify(value)) }, [key, value])
+  return [value, setValue] as const
+}
+
+const legacyStatuses: Record<string, OrderStatus> = {
+  'Диагностика': 'Новый', 'В работе': 'На ремонте', 'Согласование': 'На согласовании',
+  'Ожидает запчасть': 'Ждет запчасть', 'Отказ': 'Без ремонта',
+}
+
+function migrateOrders(value: RepairOrder[]): RepairOrder[] {
+  if (!Array.isArray(value)) return []
+  const ids = new Set<string>()
+  return value.map((order, index) => {
+    const baseId = order.id || `order-${index}`
+    const id = ids.has(baseId) ? `${baseId}-${index}` : baseId
+    ids.add(id)
+    return {
+      ...order,
+      id,
+      device: { ...order.device, type: inferDeviceType(order.device.type, order.device.brand, order.device.model) },
+      number: order.number.replace(/^R(?=\d)/, 'A'),
+      dueDate: order.dueDate || '',
+      items: (order.items || []).map(item => item.kind === 'work' && !item.salaryPercent ? { ...item, salaryPercent: ruleFor(inferredRepairRules, item.name, inferDeviceType(order.device.type, order.device.brand, order.device.model), order.device.model)?.salaryPercent ?? 20 } : item),
+      master: ['Артемий Кожакин', 'Кожакин Артемий'].includes(order.master) ? 'Кожакин Артемий' : ['Данил Баннов', 'Баннов Данил'].includes(order.master) ? 'Данил Баннов' : order.master,
+      history: (order.history || []).filter(entry => entry.text !== 'Импортировано из LiveSklad'),
+      status: legacyStatuses[order.status] ?? order.status,
+    }
+  })
+}
+
+const orderDate = (value: string) => {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('ru-RU', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }).replace(', ', ' - ')
+}
+
+const nav: { page: Page; label: string; icon: typeof Box }[] = [
+  { page: 'dashboard', label: 'Главная', icon: LayoutDashboard }, { page: 'orders', label: 'Заказы', icon: ClipboardList },
+  { page: 'warehouse', label: 'Склад', icon: Box }, { page: 'customers', label: 'Клиенты', icon: Users },
+  { page: 'suppliers', label: 'Поставщики', icon: ShoppingCart }, { page: 'payroll', label: 'Зарплата', icon: BadgeRussianRuble },
+  { page: 'finance', label: 'Финансы', icon: WalletCards }, { page: 'settings', label: 'Настройки', icon: Settings },
+]
+const titles: Record<Page, [string, string]> = {
+  dashboard: ['Главная', 'Всё важное по сервисному центру'], orders: ['Заказы', 'Приём, ремонт и выдача устройств'],
+  warehouse: ['Склад', 'Остатки, совместимость и автоматические группы'], customers: ['Клиенты', 'Контакты и история обращений'],
+  suppliers: ['Поставщики', 'Smart48 и Liberty в одном поиске'], payroll: ['Зарплата', 'Начисления мастерам за выполненные работы'],
+  finance: ['Финансы', 'Касса, оплаты и валовая прибыль'], settings: ['Настройки', 'Компания, цены и правила автоматизации'],
+}
+
+function downloadCsv(name: string, rows: (string | number)[][]) {
+  const csv = '\ufeff' + rows.map(row => row.map(cell => `"${String(cell).replaceAll('"', '""')}"`).join(';')).join('\n')
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a'); link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url)
+}
+
+export default function App() {
+  const [orders, setOrders] = useState<RepairOrder[]>([])
+  const [parts, setParts] = useState<Part[]>([])
+  const [dataReady, setDataReady] = useState(false)
+  const [dataError, setDataError] = useState('')
+  const [settings, setSettings] = useStored<AppSettings>('remobile-settings-v1', initialSettings, value => ({ ...initialSettings, ...value, pricing: { ...initialSettings.pricing, ...value?.pricing } }))
+  const [cashState, setCashState] = useStored('remobile-cash-v1', initialCashState, value => ({ accounts: Array.isArray(value?.accounts) && value.accounts.length ? value.accounts : initialCashState.accounts, transactions: Array.isArray(value?.transactions) ? value.transactions : [] }))
+  const [priceRules, setPriceRules] = useStored<RepairRule[]>('remobile-repair-rules-v1', inferredRepairRules)
+  const [page, setPage] = useState<Page>('orders')
+  const [newOrder, setNewOrder] = useState(false)
+  const [orderPreset, setOrderPreset] = useState<{ brand: string; model: string; issue: string; partId: string } | null>(null)
+  const [warehouseForm, setWarehouseForm] = useState(false)
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
+  const [print, setPrint] = useState<{ type: DocumentType; order: RepairOrder } | null>(null)
+  const [query, setQuery] = useState('')
+  const [globalQuery, setGlobalQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('Все заказы')
+  const [category, setCategory] = useState('Все группы')
+  const [lowStock, setLowStock] = useState(false)
+  const [supplier, setSupplier] = useState('Все')
+  const [mobileNav, setMobileNav] = useState(false)
+  const [toast, setToast] = useState('')
+  const [orderPage, setOrderPage] = useState(1)
+  const [warehousePage, setWarehousePage] = useState(1)
+  const [customerPage, setCustomerPage] = useState(1)
+  const [showOrderFilters, setShowOrderFilters] = useState(false)
+  const [showTableSettings, setShowTableSettings] = useState(false)
+  const [deviceFilter, setDeviceFilter] = useState('Все типы')
+  const [compactRows, setCompactRows] = useState(false)
+  const selectedOrder = orders.find(o => o.id === selectedOrderId)
+
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      try {
+        const response = await fetch('/data/livesklad.json')
+        if (!response.ok) throw new Error('Не удалось загрузить импортированную базу')
+        const imported = await response.json() as { orders: RepairOrder[]; parts: Part[] }
+        const [savedOrders, savedParts] = await Promise.all([
+          readDatabaseValue<RepairOrder[]>('orders'), readDatabaseValue<Part[]>('parts'),
+        ])
+        if (!active) return
+        setOrders(migrateOrders(savedOrders ?? imported.orders))
+        setParts(savedParts ?? imported.parts)
+      } catch {
+        if (active) setDataError('База не загрузилась. Проверьте файл данных и обновите страницу.')
+      } finally {
+        if (active) setDataReady(true)
+      }
+    }
+    void load()
+    return () => { active = false }
+  }, [])
+  useEffect(() => { if (dataReady && orders.length) void writeDatabaseValue('orders', orders) }, [dataReady, orders])
+  useEffect(() => { if (dataReady && parts.length) void writeDatabaseValue('parts', parts) }, [dataReady, parts])
+  useEffect(() => { if (toast) { const id = setTimeout(() => setToast(''), 3000); return () => clearTimeout(id) } }, [toast])
+  useEffect(() => { setQuery(''); setGlobalQuery('') }, [page])
+  useEffect(() => { setOrderPage(1); setWarehousePage(1); setCustomerPage(1) }, [query, statusFilter, category, lowStock, deviceFilter])
+
+  const totals = useMemo(() => orders.reduce((acc, order) => {
+    const t = orderTotals(order); acc.revenue += t.total; acc.cost += t.cost; acc.payroll += t.payroll
+    if (order.status === 'Выдан') acc.paid += t.total
+    return acc
+  }, { revenue: 0, cost: 0, payroll: 0, paid: 0 }), [orders])
+  const activeOrders = orders.filter(o => !['Выдан', 'Без ремонта'].includes(o.status))
+  const readyOrders = orders.filter(o => o.status === 'Готов')
+  const lowParts = parts.filter(p => p.stock <= p.minStock)
+  const nextNumber = `A${String(Math.max(3008, ...orders.map(o => Number(o.number.replace(/\D/g, '')) || 0)) + 1).padStart(6, '0')}`
+
+  const navigate = (target: Page) => { setPage(target); setMobileNav(false); setSelectedOrderId(null) }
+  const recordOrderPayment = (order: RepairOrder, amount: number, accountId: string, method: PaymentMethod) => {
+    if (amount <= 0) return 'Введите сумму больше нуля'
+    const balance = orderTotals(order).balance
+    if (amount > balance + 0.001) return 'Сумма превышает остаток оплаты по заказу'
+    if (!cashState.accounts.some(account => account.id === accountId && !account.archived)) return 'Выберите действующую кассу'
+    setCashState(current => appendTransaction(current, { id: transactionId(), document: order.number, at: new Date().toISOString(), accountId, amount, method, category: 'Оплата за заказ', orderId: order.id, recipient: order.customer.name, comment: amount < balance ? 'Частичная оплата' : undefined }))
+    setOrders(current => current.map(item => item.id === order.id ? { ...item, prepayment: item.prepayment + amount, history: [...item.history, { id: crypto.randomUUID(), at: new Date().toISOString(), text: `Оплата ${money(amount)} · ${method}` }] } : item))
+    setToast(`Оплата ${money(amount)} проведена`)
+    return ''
+  }
+  const createOrder = (order: RepairOrder, printReceipt = false, payment?: { accountId: string; method: PaymentMethod }) => {
+    setOrders(current => [order, ...current])
+    if (payment && order.prepayment > 0) setCashState(current => appendTransaction(current, { id: transactionId(), document: order.number, at: new Date().toISOString(), accountId: payment.accountId, amount: order.prepayment, method: payment.method, category: 'Оплата за заказ', orderId: order.id, recipient: order.customer.name, comment: 'Предоплата при приёме' }))
+    setParts(current => current.map(part => {
+      const reserved = order.items.filter(line => line.source === 'stock' && line.refId === part.id).reduce((sum, line) => sum + line.qty, 0)
+      return reserved ? { ...part, stock: Math.max(0, part.stock - reserved) } : part
+    }))
+    setNewOrder(false); setOrderPreset(null); setSelectedOrderId(order.id); setPage('orders'); setToast(`Заказ ${order.number} создан, остатки обновлены`)
+    if (printReceipt) setPrint({ type: 'Квитанция о приёме', order })
+  }
+  const updateOrder = (next: RepairOrder) => {
+    const previous = orders.find(o => o.id === next.id)
+    if (!previous) return
+    const itemsChanged = JSON.stringify(previous.items) !== JSON.stringify(next.items)
+    const savedOrder = itemsChanged ? { ...next, totalOverride: null, costOverride: null } : next
+    setParts(current => current.map(part => {
+      const before = previous.items.filter(i => i.source === 'stock' && i.refId === part.id).reduce((s, i) => s + i.qty, 0)
+      const after = savedOrder.items.filter(i => i.source === 'stock' && i.refId === part.id).reduce((s, i) => s + i.qty, 0)
+      return before !== after ? { ...part, stock: Math.max(0, part.stock + before - after) } : part
+    }))
+    setOrders(current => current.map(o => o.id === next.id ? savedOrder : o)); setToast('Заказ сохранён')
+  }
+  const paySalary = (payment: SalaryPayment): string => {
+    const dayOrders = orders.filter(order => order.master === payment.employee.name && order.status !== 'Без ремонта' && (order.issuedAt || order.readyAt || order.createdAt).slice(0, 10) === payment.day)
+    const accrued = dayOrders.reduce((sum, order) => sum + orderTotals(order).payroll, 0)
+    const paid = cashState.transactions.filter(transaction => transaction.category === 'Выплата заработной платы' && transaction.employeeId === payment.employee.id && transaction.payrollKey === payment.day).reduce((sum, transaction) => sum + Math.abs(transaction.amount), 0)
+    const due = Math.max(0, accrued - paid)
+    if (payment.amount <= 0 || payment.amount > due + 0.001) return 'Выплата уже проведена или превышает остаток начислений'
+    if (!cashState.accounts.some(account => account.id === payment.accountId && !account.archived)) return 'Выберите действующую кассу'
+    setCashState(current => appendTransaction(current, { id: transactionId(), document: '', at: new Date().toISOString(), accountId: payment.accountId, amount: -payment.amount, method: payment.method, category: 'Выплата заработной платы', employeeId: payment.employee.id, employeeName: 'Данил Баннов', recipient: payment.employee.name, payrollKey: payment.day, comment: `Период ${shortDate(`${payment.day}T12:00:00`)}` }))
+    setToast(`Зарплата: ${payment.employee.name} · ${money(payment.amount)}`)
+    return ''
+  }
+
+  const globalResults = useMemo(() => {
+    if (!globalQuery.trim()) return []
+    const orderResults = fuzzyFilter(orders, globalQuery, o => `${o.number} ${o.customer.name} ${o.customer.phone} ${o.device.brand} ${o.device.model} ${o.problem}`).slice(0, 4).map(o => ({ kind: 'order' as const, order: o, title: `${o.device.brand} ${o.device.model}`, subtitle: `${o.number} · ${o.customer.name}` }))
+    const partResults = fuzzyFilter(parts, globalQuery, p => `${p.code} ${p.name} ${p.brand} ${p.models.join(' ')} ${p.category}`).slice(0, 3).map(p => ({ kind: 'part' as const, part: p, title: p.name, subtitle: `${p.category} · ${p.stock} шт.` }))
+    return [...orderResults, ...partResults]
+  }, [globalQuery, orders, parts])
+
+  const changeOrderStatus = (order: RepairOrder, status: OrderStatus) => updateOrder({
+    ...order,
+    status,
+    history: [...order.history, { id: crypto.randomUUID(), at: new Date().toISOString(), text: `Статус изменён на «${status}»` }],
+  })
+
+  const orderTable = (rows: RepairOrder[]) => <div className="table-wrap orders-table-wrap"><table className={`data-table orders-table ${compactRows ? 'compact-rows' : ''}`}><thead><tr><th>Заказ</th><th>Быстрые фильтры</th><th>Статус</th><th>Крайний срок</th><th>Тип заказа</th><th>Тип устройства</th><th>Устройство</th><th>Неисправность</th><th>Контрагент</th><th>Сумма</th></tr></thead><tbody>{rows.map(order => <tr key={order.id} onClick={() => setSelectedOrderId(order.id)} tabIndex={0} onKeyDown={e => e.currentTarget === e.target && e.key === 'Enter' && setSelectedOrderId(order.id)}>
+    <td><strong>{order.number}</strong><small>{orderDate(order.createdAt)}</small></td>
+    <td className="quick-filter-cell" aria-label="Быстрые фильтры" />
+    <td><StatusControl value={order.status} onChange={status => changeOrderStatus(order, status)} onSettings={() => navigate('settings')} /></td>
+    <td>{orderDate(order.dueDate)}</td><td>{order.orderType || 'Платный'}</td><td>{order.device.type === 'Другое' ? '' : order.device.type}</td>
+    <td><strong>{order.device.brand} {order.device.model}</strong></td><td title={order.problem}>{order.problem}</td>
+    <td><strong>{order.customer.name}</strong><small>{order.customer.phone}</small></td><td><strong>{orderTotals(order).total ? money(orderTotals(order).total) : ''}</strong></td>
+  </tr>)}</tbody></table>{!rows.length && <div className="empty-state"><Search size={24} /><strong>Ничего не найдено</strong><span>Измените запрос или фильтр.</span></div>}</div>
+
+  const renderDashboard = () => <>
+    <div className="metrics"><button onClick={() => navigate('orders')}><span className="metric-icon blue"><Wrench size={20} /></span><div><small>Сейчас в работе</small><strong>{activeOrders.length}</strong><span>{readyOrders.length} готовы к выдаче</span></div><ArrowRight size={18} /></button><button onClick={() => navigate('finance')}><span className="metric-icon green"><CircleDollarSign size={20} /></span><div><small>Оплачено</small><strong>{money(totals.paid)}</strong><span>По выданным заказам</span></div><ArrowRight size={18} /></button><button onClick={() => navigate('warehouse')}><span className="metric-icon amber"><Package size={20} /></span><div><small>Склад</small><strong>{parts.reduce((s, p) => s + p.stock, 0)}</strong><span>{lowParts.length} требуют пополнения</span></div><ArrowRight size={18} /></button><button onClick={() => navigate('payroll')}><span className="metric-icon slate"><BadgeRussianRuble size={20} /></span><div><small>Начислено мастерам</small><strong>{money(totals.payroll)}</strong><span>За все заказы</span></div><ArrowRight size={18} /></button></div>
+    <div className="dashboard-grid"><section className="panel"><header className="panel-header"><div><h2>Устройства в работе</h2><p>Быстрый доступ к текущим заказам</p></div><button className="text-button" onClick={() => navigate('orders')}>Все заказы <ArrowRight size={16} /></button></header>{orderTable(activeOrders.slice(0, 5))}</section><aside className="dashboard-side"><section className="panel"><header className="panel-header"><div><h2>Требуют внимания</h2><p>Склад и выдача</p></div></header><div className="attention-list">{readyOrders.map(o => <button key={o.id} onClick={() => setSelectedOrderId(o.id)}><span className="attention-icon green"><CheckCircle2 size={18} /></span><span><strong>{o.device.model}</strong><small>{o.number} · готов к выдаче</small></span><ChevronRight size={16} /></button>)}{lowParts.map(p => <button key={p.id} onClick={() => { setPage('warehouse'); setQuery(p.name) }}><span className="attention-icon amber"><Package size={18} /></span><span><strong>{p.name}</strong><small>Осталось {p.stock} шт. · минимум {p.minStock}</small></span><ChevronRight size={16} /></button>)}{!readyOrders.length && !lowParts.length && <div className="empty-state">Всё под контролем.</div>}</div></section><section className="panel quick-panel"><span className="quick-icon"><Plus size={23} /></span><h3>Новое устройство</h3><p>Модель и поломка сразу подставят цену и подходящие запчасти.</p><button className="primary-button full" onClick={() => setNewOrder(true)}>Принять в ремонт</button></section></aside></div>
+  </>
+
+  const renderOrders = () => {
+    const filters = ['Все заказы', 'Готовые', 'Выданные', 'В работе', 'Без ремнота']
+    const inWork = (order: RepairOrder) => ['Новый', 'На ремонте', 'На согласовании', 'Ждет запчасть'].includes(order.status)
+    const matchesTab = (order: RepairOrder) => statusFilter === 'Все заказы'
+      || (statusFilter === 'Готовые' && order.status === 'Готов')
+      || (statusFilter === 'Выданные' && order.status === 'Выдан')
+      || (statusFilter === 'В работе' && inWork(order))
+      || (statusFilter === 'Без ремнота' && order.status === 'Без ремонта')
+    const filtered = fuzzyFilter(orders.filter(o => matchesTab(o) && (deviceFilter === 'Все типы' || o.device.type === deviceFilter)), query, o => `${o.number} ${o.customer.name} ${o.customer.phone} ${o.device.brand} ${o.device.model} ${o.problem} ${o.master}`)
+    const pageRows = filtered.slice((orderPage - 1) * 20, orderPage * 20)
+    const tabCount = (filter: string) => filter === 'Готовые' ? orders.filter(o => o.status === 'Готов').length : filter === 'В работе' ? orders.filter(inWork).length : null
+    return <>
+      <header className="page-heading orders-heading"><h1>Заказы</h1><div className="page-actions"><button className="secondary-button export-button" onClick={() => downloadCsv('remobile-orders.csv', [['Номер', 'Статус', 'Устройство', 'Клиент', 'Сумма'], ...filtered.map(o => [o.number, o.status, `${o.device.brand} ${o.device.model}`, o.customer.name, orderTotals(o).total])])}><ArrowDownToLine size={16} />Экспорт</button><button className="primary-button" onClick={() => setNewOrder(true)}><Plus size={17} />Создать</button></div></header>
+      <div className="order-search input-with-icon"><Search size={17} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Поиск…" aria-label="Поиск по заказам" /></div>
+      <div className="orders-controls"><div className="filter-chips">{filters.map(filter => <button className={statusFilter === filter ? 'active' : ''} key={filter} onClick={() => setStatusFilter(filter)}>{filter}{tabCount(filter) !== null && <span>{tabCount(filter)}</span>}</button>)}</div><div className="table-actions"><button className="text-button" onClick={() => { setShowOrderFilters(!showOrderFilters); setShowTableSettings(false) }}><SlidersHorizontal size={16} />Фильтры</button><button className="icon-button" onClick={() => { setShowTableSettings(!showTableSettings); setShowOrderFilters(false) }} aria-label="Настройка таблицы" title="Настройка таблицы"><Columns3 size={18} /></button></div></div>
+      {showOrderFilters && <div className="inline-settings"><label>Тип устройства<select value={deviceFilter} onChange={e => setDeviceFilter(e.target.value)}><option>Все типы</option>{[...new Set(orders.map(o => o.device.type))].filter(Boolean).sort().map(type => <option key={type}>{type}</option>)}</select></label><button className="text-button" onClick={() => { setDeviceFilter('Все типы'); setQuery('') }}>Сбросить</button></div>}
+      {showTableSettings && <div className="inline-settings"><label className="checkbox-label"><input type="checkbox" checked={compactRows} onChange={e => setCompactRows(e.target.checked)} />Компактные строки</label></div>}
+      <section className="panel table-panel">{orderTable(pageRows)}<footer className="table-footer order-summary-footer"><span>Всего заказов: <b>{orders.length}</b> Новые <b>{orders.filter(o => o.status === 'Новый').length}</b> В работе <b>{orders.filter(o => o.status !== 'Новый' && inWork(o)).length}</b> Отложенные <b>0</b> Готовые <b>{orders.filter(o => o.status === 'Готов').length}</b></span><Pagination page={orderPage} total={filtered.length} pageSize={20} onChange={setOrderPage} /></footer></section>
+    </>
+  }
+
+  const renderWarehouse = () => {
+    const categories = ['Все группы', ...new Set(parts.map(p => p.category))]
+    const filtered = fuzzyFilter(parts.filter(p => (category === 'Все группы' || p.category === category) && (!lowStock || p.stock <= p.minStock)), query, p => `${p.code} ${p.name} ${p.brand} ${p.category} ${p.group || ''} ${p.models.join(' ')} ${p.supplier}`)
+    const pageRows = filtered.slice((warehousePage - 1) * 50, warehousePage * 50)
+    return <><div className="toolbar"><div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Название, код, модель или группа…" /></div><button className={`secondary-button ${lowStock ? 'selected-filter' : ''}`} onClick={() => setLowStock(!lowStock)}><SlidersHorizontal size={17} />Заканчиваются <span className="button-count">{lowParts.length}</span></button><button className="primary-button" onClick={() => setWarehouseForm(true)}><PackagePlus size={18} />Добавить товар</button></div><div className="warehouse-layout"><aside className="group-tree panel"><h3>Группы</h3>{categories.map(c => <button className={category === c ? 'active' : ''} key={c} onClick={() => setCategory(c)}><span>{c}</span><b>{c === 'Все группы' ? parts.length : parts.filter(p => p.category === c).length}</b></button>)}</aside><section className="panel table-panel"><div className="table-wrap"><table className="data-table warehouse-table"><thead><tr><th>Наименование</th><th>Группа</th><th>Совместимость</th><th>Остаток</th><th>Закупка</th><th>Ремонтная</th><th>Розничная</th></tr></thead><tbody>{pageRows.map(part => <tr key={part.id}><td><strong>{part.name}</strong><small>Код: {part.code} · {part.brand}</small></td><td><span className="category-badge">{part.group?.split('/').filter(Boolean).join(' / ') || part.category}</span></td><td>{part.models.length ? part.models.slice(0, 2).join(', ') : 'Уточняется'}{part.models.length > 2 && <small> + ещё {part.models.length - 2}</small>}</td><td><span className={`stock ${part.stock <= part.minStock ? 'low' : ''}`}>{part.stock} шт.</span></td><td>{money(part.purchasePrice)}</td><td>{money(part.repairPrice)}</td><td><strong>{money(part.retailPrice)}</strong></td></tr>)}</tbody></table>{!filtered.length && <div className="empty-state">Товары не найдены.</div>}</div><footer className="table-footer"><span>{filtered.length} наименований · {filtered.reduce((s, p) => s + p.stock, 0)} единиц</span><Pagination page={warehousePage} total={filtered.length} pageSize={50} onChange={setWarehousePage} /></footer></section></div></>
+  }
+
+  const renderCustomers = () => {
+    const customers = [...new Map(orders.map(o => [o.customer.phone || o.customer.name, o.customer])).values()]
+    const filtered = fuzzyFilter(customers, query, c => `${c.name} ${c.phone}`)
+    const pageRows = filtered.slice((customerPage - 1) * 48, customerPage * 48)
+    return <><div className="toolbar"><div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Имя или телефон…" /></div><button className="primary-button" onClick={() => setNewOrder(true)}><Plus size={18} />Новый заказ</button></div><div className="customer-grid">{pageRows.map(c => { const history = orders.filter(o => (o.customer.phone || o.customer.name) === (c.phone || c.name)); return <button className="customer-card" key={c.phone || c.name} onClick={() => { setPage('orders'); setQuery(c.phone || c.name); setStatusFilter('Все заказы') }}><span className="avatar">{c.name.split(' ').map(x => x[0]).join('').slice(0, 2)}</span><div><strong>{c.name}</strong><span>{c.phone}</span><small>{history.length} {history.length === 1 ? 'заказ' : 'заказа'} · {money(history.reduce((s, o) => s + orderTotals(o).total, 0))}</small></div><ChevronRight size={18} /></button>})}</div><Pagination page={customerPage} total={filtered.length} pageSize={48} onChange={setCustomerPage} /></>
+  }
+
+  const renderSuppliers = () => {
+    const filtered = fuzzyFilter(supplierParts.filter(p => supplier === 'Все' || p.supplier === supplier), query, p => `${p.name} ${p.supplier} ${p.sku ?? ''} ${p.quality ?? ''} ${p.models.join(' ')} ${p.category}`)
+    return <><div className="toolbar"><div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Например: iPhone 13 дисплей…" /></div><div className="segmented">{['Все', 'Smart48', 'Liberty'].map(s => <button key={s} className={supplier === s ? 'active' : ''} onClick={() => setSupplier(s)}>{s}</button>)}</div></div><div className="supplier-grid">{filtered.map(p => <article className="supplier-card" key={p.id}><header><span className={`supplier-logo ${p.supplier.toLowerCase()}`}>{p.supplier === 'Smart48' ? 'S48' : 'LB'}</span>{p.url && <a href={p.url} target="_blank" rel="noreferrer">{p.sku || 'Карточка товара'}</a>}</header><span className="category-badge">{p.category}</span><h3>{p.name}</h3><p>{p.models.join(' · ')}{p.quality ? ` · ${p.quality}` : ''}</p><footer><div><strong>{money(p.price)}</strong><span>{p.priceType} · {p.availability}</span>{p.retailPrice && <span>Розничная {money(p.retailPrice)}</span>}</div><button className="secondary-button" onClick={() => { setOrderPreset({ brand: 'Apple', model: p.models[0], issue: 'Замена дисплейного модуля', partId: p.id }); setNewOrder(true) }}>В заказ <ArrowRight size={16} /></button></footer></article>)}</div>{!filtered.length && <div className="empty-state">Совместимые товары не найдены.</div>}</>
+  }
+
+  const renderPayroll = () => <Payroll orders={orders} accounts={cashState.accounts} transactions={cashState.transactions} onPay={paySalary} onOpenOrder={setSelectedOrderId} onExport={downloadCsv} />
+
+  const renderFinance = () => <Finance state={cashState} orders={orders} onChange={setCashState} onOpenOrder={setSelectedOrderId} onNotify={setToast} onExport={downloadCsv} />
+
+  const renderSettings = () => <div className="settings-layout">
+    <section className="panel settings-section"><header><span><Store size={20} /></span><div><h2>Реквизиты и печать</h2><p>Используются в квитанциях, актах и гарантийных талонах.</p></div></header><div className="simple-form"><label>Название компании<input value={settings.company} onChange={e => setSettings({ ...settings, company: e.target.value })} /></label><label>Адрес<input value={settings.address} onChange={e => setSettings({ ...settings, address: e.target.value })} /></label><div className="form-grid two"><label>Телефон<input value={settings.phone} onChange={e => setSettings({ ...settings, phone: e.target.value })} /></label><label>Бесплатное хранение, дней<input type="number" min="0" value={settings.storageDays} onChange={e => setSettings({ ...settings, storageDays: Number(e.target.value) })} /></label></div></div></section>
+    <section className="panel settings-section pricing-chain-settings"><header><span><SlidersHorizontal size={20} /></span><div><h2>Автоматический расчёт</h2><p>Работа и стоимость детали складываются в итог. Любое значение можно изменить.</p></div></header><div className="simple-form">
+      <label>Наценка на деталь поставщика, %<input type="number" min="0" value={settings.supplierMarkup} onChange={e => setSettings({ ...settings, supplierMarkup: Number(e.target.value) })} /></label>
+      <div className="pricing-chain-grid">
+        <label>Дешёвый дисплей до, ₽<input type="number" min="0" value={settings.pricing.displayCheapLimit} onChange={e => setSettings({ ...settings, pricing: { ...settings.pricing, displayCheapLimit: Number(e.target.value) } })} /></label>
+        <label>Работа с дешёвым дисплеем, ₽<input type="number" min="0" value={settings.pricing.displayBaseWork} onChange={e => setSettings({ ...settings, pricing: { ...settings.pricing, displayBaseWork: Number(e.target.value) } })} /></label>
+        <label>Дорогой дисплей от, ₽<input type="number" min="0" value={settings.pricing.displayExpensiveLimit} onChange={e => setSettings({ ...settings, pricing: { ...settings.pricing, displayExpensiveLimit: Number(e.target.value) } })} /></label>
+        <label>Работа в среднем диапазоне, ₽<input type="number" min="0" value={settings.pricing.displayMediumWork} onChange={e => setSettings({ ...settings, pricing: { ...settings.pricing, displayMediumWork: Number(e.target.value) } })} /></label>
+        <label>Работа с очень дорогим дисплеем, ₽<input type="number" min="0" value={settings.pricing.displayExpensiveWork} onChange={e => setSettings({ ...settings, pricing: { ...settings.pricing, displayExpensiveWork: Number(e.target.value) } })} /></label>
+        <label>Надбавка для планшета, ₽<input type="number" min="0" value={settings.pricing.tabletWorkExtra} onChange={e => setSettings({ ...settings, pricing: { ...settings.pricing, tabletWorkExtra: Number(e.target.value) } })} /></label>
+        <label>Замена обычного разъёма, ₽<input type="number" min="0" value={settings.pricing.connectorBaseWork} onChange={e => setSettings({ ...settings, pricing: { ...settings.pricing, connectorBaseWork: Number(e.target.value) } })} /></label>
+        <label>Замена разъёма Type‑C, ₽<input type="number" min="0" value={settings.pricing.connectorTypeCWork} onChange={e => setSettings({ ...settings, pricing: { ...settings.pricing, connectorTypeCWork: Number(e.target.value) } })} /></label>
+      </div>
+    </div></section>
+    <PriceSettings rules={priceRules} onChange={setPriceRules} onExport={rules => downloadCsv('remobile-price-list.csv', [['Работа', 'Модель', 'Тип устройства', 'Цена работы', 'Минимум', 'Медиана', 'Максимум', 'Наблюдений', 'За 180 дней', 'Причина разброса', 'Включено'], ...rules.map(rule => [rule.workName, rule.modelPatterns.filter(Boolean).join(', ') || 'Любая модель', rule.deviceTypes.join(', '), rule.fixedPrice, rule.minPrice ?? '', rule.medianPrice ?? '', rule.maxPrice ?? '', rule.sampleCount ?? 0, rule.recentCount ?? 0, rule.reason ?? '', rule.enabled === false ? 'Нет' : 'Да'])])} />
+    <section className="panel settings-section supplier-settings"><header><span><ShoppingCart size={20} /></span><div><h2>Smart48 и Liberty</h2><p>Сейчас доступны публичные цены; персональные цены загружаются после авторизации.</p></div></header><div className="connection-row"><div><span className="connection-dot" /><strong>Smart48</strong><small>Публичный каталог</small></div><div><span className="connection-dot" /><strong>Liberty</strong><small>Публичный каталог · Липецк</small></div></div></section>
+    <button className="primary-button settings-save" onClick={() => setToast('Настройки сохранены')}>Сохранить настройки</button>
+  </div>
+
+  if (!dataReady) return <div className="data-loading"><strong>Remobile</strong><span>Загрузка базы LiveSklad…</span></div>
+  if (dataError) return <div className="data-loading"><strong>Remobile</strong><span>{dataError}</span><button className="primary-button" onClick={() => location.reload()}>Обновить</button></div>
+
+  return <div className="app-shell">
+    <aside className={`sidebar ${mobileNav ? 'mobile-open' : ''}`}><div className="brand"><span className="brand-mark"><Wrench size={21} /></span><span><strong>Remobile</strong><small>управление сервисом</small></span><button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Закрыть меню"><X size={19} /></button></div><nav>{nav.map(item => { const Icon = item.icon; return <button key={item.page} className={page === item.page ? 'active' : ''} onClick={() => navigate(item.page)}><Icon size={19} /><span>{item.label}</span>{item.page === 'orders' && <b>{activeOrders.length}</b>}{item.page === 'warehouse' && lowParts.length > 0 && <b className="warning-count">{lowParts.length}</b>}</button>})}</nav><div className="sidebar-bottom"><div className="sync-status"><span /><div><strong>Локальное рабочее пространство</strong><small>Изменения сохраняются на устройстве</small></div></div><div className="user-card"><span className="avatar">ДБ</span><div><strong>Данил Баннов</strong><small>Владелец</small></div></div></div></aside>
+    {mobileNav && <button className="nav-scrim" onClick={() => setMobileNav(false)} aria-label="Закрыть меню" />}
+    <main className="main-area"><header className="topbar"><button className="icon-button menu-button" onClick={() => setMobileNav(true)} aria-label="Открыть меню"><Menu size={21} /></button><div className="global-search"><Search size={18} /><input value={globalQuery} onChange={e => setGlobalQuery(e.target.value)} placeholder="Поиск по заказам и складу…" aria-label="Глобальный поиск" />{globalQuery && <button className="icon-button" onClick={() => setGlobalQuery('')} aria-label="Очистить"><X size={16} /></button>}{globalResults.length > 0 && <div className="global-results">{globalResults.map(result => <button key={result.kind === 'order' ? result.order.id : result.part.id} onClick={() => { if (result.kind === 'order') setSelectedOrderId(result.order.id); else { setPage('warehouse'); setQuery(result.part.name) }; setGlobalQuery('') }}><span>{result.kind === 'order' ? <ClipboardList size={17} /> : <Package size={17} />}</span><div><strong>{result.title}</strong><small>{result.subtitle}</small></div><ChevronRight size={16} /></button>)}</div>}</div><button className="icon-button notification-button" onClick={() => { navigate('dashboard'); setToast(`${readyOrders.length + lowParts.length} событий требуют внимания`) }} aria-label="Уведомления"><Bell size={19} />{readyOrders.length + lowParts.length > 0 && <span />}</button><button className="primary-button top-create" onClick={() => setNewOrder(true)}><Plus size={18} />Новый заказ</button></header>
+      <div className="page-content">{page !== 'orders' && <header className="page-heading"><div><h1>{titles[page][0]}</h1><p>{titles[page][1]}</p></div></header>}{page === 'dashboard' && renderDashboard()}{page === 'orders' && renderOrders()}{page === 'warehouse' && renderWarehouse()}{page === 'customers' && renderCustomers()}{page === 'suppliers' && renderSuppliers()}{page === 'payroll' && renderPayroll()}{page === 'finance' && renderFinance()}{page === 'settings' && renderSettings()}</div>
+    </main>
+    {newOrder && <NewOrder parts={parts} rules={priceRules} settings={settings} accounts={cashState.accounts} nextNumber={nextNumber} preset={orderPreset} onClose={() => { setNewOrder(false); setOrderPreset(null) }} onCreate={createOrder} />}
+    {selectedOrder && <OrderDetails order={selectedOrder} parts={parts} rules={priceRules} settings={settings} accounts={cashState.accounts} onClose={() => setSelectedOrderId(null)} onUpdate={updateOrder} onPrint={(type, order) => setPrint({ type, order })} onPayment={recordOrderPayment} />}
+    {warehouseForm && <WarehouseForm onClose={() => setWarehouseForm(false)} onSave={part => { setParts(current => [part, ...current]); setWarehouseForm(false); setToast(`${part.name} добавлен в «${part.category}»`) }} />}
+    {print && <PrintDocument type={print.type} order={print.order} settings={settings} onClose={() => setPrint(null)} />}
+    {toast && <div className="toast" role="status"><CheckCircle2 size={18} />{toast}<button onClick={() => setToast('')} aria-label="Закрыть"><X size={15} /></button></div>}
+  </div>
+}
+
+function Pagination({ page, total, pageSize, onChange }: { page: number; total: number; pageSize: number; onChange: (page: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize))
+  const current = Math.min(page, pages)
+  return <div className="pagination"><span>{total ? (current - 1) * pageSize + 1 : 0}–{Math.min(current * pageSize, total)} из {total}</span><button className="icon-button" onClick={() => onChange(current - 1)} disabled={current <= 1} aria-label="Предыдущая страница"><ChevronLeft size={17} /></button><span>{current} / {pages}</span><button className="icon-button" onClick={() => onChange(current + 1)} disabled={current >= pages} aria-label="Следующая страница"><ChevronRight size={17} /></button></div>
+}
