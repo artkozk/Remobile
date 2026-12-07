@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { ArrowRight, Check, Package, Plus, Search, Trash2, Wrench } from 'lucide-react'
-import { deviceModels, employees, supplierParts } from '../data'
-import { compatiblePart, inferDeviceType, isPs5Model, orderTotals, ruleFor } from '../lib/domain'
+import { deviceModels, employees } from '../data'
+import { compatiblePart, inferDeviceType, orderTotals, ruleFor, ruleSupportsDevice } from '../lib/domain'
 import { calculateWorkPrice } from '../lib/pricing'
 import { fuzzyFilter, money } from '../lib/search'
+import { mergeSupplierParts, useSupplierSearch } from '../lib/useSuppliers'
 import type { AppSettings, CashAccount, DeviceType, OrderItem, Part, PaymentMethod, RepairOrder, RepairRule, SupplierPart } from '../types'
 import { Modal } from './Modal'
 import { Select } from './Select'
@@ -13,15 +14,16 @@ const uid = () => Math.random().toString(36).slice(2, 9)
 const localDateTime = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 const initialDueDate = localDateTime(new Date(Date.now() + 2 * 86400000))
 
-export function NewOrder({ parts, rules, settings, accounts, nextNumber, preset, onClose, onCreate }: {
+export function NewOrder({ parts, catalogParts, rules, settings, accounts, nextNumber, preset, onClose, onCreate }: {
   parts: Part[]
+  catalogParts: SupplierPart[]
   rules: RepairRule[]
   settings: AppSettings
   accounts: CashAccount[]
   nextNumber: string
   preset?: { brand: string; model: string; issue: string; partId: string } | null
   onClose: () => void
-  onCreate: (order: RepairOrder, printReceipt?: boolean, payment?: { accountId: string; method: PaymentMethod }) => void
+  onCreate: (order: RepairOrder, printReceipt?: boolean, payment?: { accountId: string; method: PaymentMethod }) => string
 }) {
   const [orderType, setOrderType] = useState('Платный')
   const [customer, setCustomer] = useState('')
@@ -53,12 +55,20 @@ export function NewOrder({ parts, rules, settings, accounts, nextNumber, preset,
   const [extraWork, setExtraWork] = useState('')
   const [error, setError] = useState('')
 
-  const modelResults = useMemo(() => fuzzyFilter(deviceModels, `${brand} ${model}`, d => `${d.brand} ${d.model} ${d.type}`).slice(0, 6), [brand, model])
+  const modelResults = useMemo(() => {
+    const typedModels = ['Смартфон', 'Другое'].includes(type) ? deviceModels : deviceModels.filter(item => item.type === type)
+    return fuzzyFilter(typedModels, `${brand} ${model}`, d => `${d.brand} ${d.model} ${d.type}`).slice(0, 6)
+  }, [brand, model, type])
   const effectiveType = inferDeviceType(type, brand, model)
-  const issues = useMemo(() => [...new Set(rules.filter(r => r.enabled !== false && (r.deviceTypes.includes(effectiveType) || (effectiveType === 'Игровая приставка' && isPs5Model(model) && r.deviceTypes.includes('Геймпад')))).map(r => r.issue))], [rules, effectiveType, model])
-  const rule = ruleFor(rules, problem, effectiveType, model) ?? (effectiveType === 'Игровая приставка' && isPs5Model(model) ? ruleFor(rules, problem, 'Геймпад', model) : undefined)
+  const issues = useMemo(() => [...new Set(rules.filter(rule => ruleSupportsDevice(rule, effectiveType, model)).map(rule => rule.issue))], [rules, effectiveType, model])
+  const rule = ruleFor(rules, problem, effectiveType, model)
   const stockOptions = useMemo(() => rule?.partCategory && model ? parts.filter(p => p.stock > 0 && compatiblePart(p, effectiveType, model, rule.partCategory)) : [], [parts, rule, effectiveType, model])
-  const supplierOptions = useMemo(() => rule?.partCategory && model ? supplierParts.filter(p => p.stock > 0 && compatiblePart(p, effectiveType, model, rule.partCategory)) : [], [rule, effectiveType, model])
+  const supplierQuery = `${model} ${rule?.partCategory === 'Дисплеи' ? 'дисплей' : rule?.partCategory === 'Аккумуляторы' ? 'аккумулятор' : rule?.partCategory === 'Разъёмы' ? 'разъём' : rule?.partCategory ?? ''}`.trim()
+  const liveSuppliers = useSupplierSearch(supplierQuery, Boolean(rule?.partCategory && model))
+  const supplierOptions = useMemo(() => {
+    if (!rule?.partCategory || !model) return []
+    return mergeSupplierParts(catalogParts, liveSuppliers.items).filter(part => part.stock > 0 && compatiblePart(part, effectiveType, model, rule.partCategory))
+  }, [rule, effectiveType, model, liveSuppliers.items, catalogParts])
   const selectedPart: Part | SupplierPart | undefined = [...stockOptions, ...supplierOptions].find(p => p.id === partChoice) ?? stockOptions[0] ?? supplierOptions[0]
 
   const automaticItems = useMemo(() => {
@@ -67,14 +77,17 @@ export function NewOrder({ parts, rules, settings, accounts, nextNumber, preset,
     let partPrice = 0
     if (selectedPart && !excluded.includes('auto-part')) {
       const stock = 'purchasePrice' in selectedPart
-      const price = stock ? selectedPart.repairPrice || selectedPart.purchasePrice : Math.ceil(selectedPart.price * (1 + settings.supplierMarkup / 100) / 10) * 10
+      const price = stock ? selectedPart.repairPrice : Math.ceil(selectedPart.price * (1 + settings.supplierMarkup / 100) / 10) * 10
       const cost = stock ? selectedPart.purchasePrice : selectedPart.price
       partPrice = price
       result.push({ id: 'auto-part', kind: 'part', refId: stock ? selectedPart.id : undefined, name: selectedPart.name, qty: 1, price, cost, warranty: stock && selectedPart.warrantyDays ? `${selectedPart.warrantyDays} дн.` : '30 дн.', salaryPercent: 0, source: stock ? 'stock' : 'supplier', supplier: stock ? 'Склад' : selectedPart.supplier, automatic: true })
     }
     const calculated = calculateWorkPrice(rule, settings.pricing, effectiveType, selectedPart)
-    const extraTotal = extraItems.reduce((sum, item) => sum + item.price * item.qty, 0)
-    const workPrice = priceTouched ? Math.max(0, manualPrice - partPrice - extraTotal) : calculated.amount
+    const extraPartsTotal = extraItems.filter(item => item.kind === 'part').reduce((sum, item) => sum + item.price * item.qty, 0)
+    const baseWork = priceTouched
+      ? Math.max(0, manualPrice - partPrice)
+      : calculated.strategy === 'history' ? Math.max(0, calculated.amount - partPrice) : calculated.amount
+    const workPrice = Math.max(0, baseWork - extraPartsTotal)
     result.unshift({ id: 'auto-work', kind: 'work', name: rule.workName, qty: 1, price: workPrice, cost: 0, warranty: rule.warrantyMonths ? `${rule.warrantyMonths} мес.` : 'нет', salaryPercent: rule.salaryPercent, source: 'custom', automatic: true })
     return result
   }, [rule, selectedPart, excluded, priceTouched, manualPrice, settings.supplierMarkup, settings.pricing, effectiveType, extraItems])
@@ -91,7 +104,7 @@ export function NewOrder({ parts, rules, settings, accounts, nextNumber, preset,
   }
   const addExtraWork = () => {
     if (!extraWork) return
-    const extraRule = ruleFor(rules, extraWork, effectiveType, model) ?? (effectiveType === 'Игровая приставка' && isPs5Model(model) ? ruleFor(rules, extraWork, 'Геймпад', model) : undefined)
+    const extraRule = ruleFor(rules, extraWork, effectiveType, model)
     const calculated = calculateWorkPrice(extraRule, settings.pricing, effectiveType)
     setExtraItems(current => [...current, { id: uid(), kind: 'work', name: extraRule?.workName ?? extraWork, qty: 1, price: calculated.amount, cost: 0, warranty: extraRule?.warrantyMonths ? `${extraRule.warrantyMonths} мес.` : '1 мес.', salaryPercent: extraRule?.salaryPercent ?? 20, source: 'custom' }])
     setExtraWork('')
@@ -100,7 +113,7 @@ export function NewOrder({ parts, rules, settings, accounts, nextNumber, preset,
   const addSelectedPart = () => {
     if (!selectedPart) return
     const stock = 'purchasePrice' in selectedPart
-    const price = stock ? selectedPart.repairPrice || selectedPart.purchasePrice : Math.ceil(selectedPart.price * (1 + settings.supplierMarkup / 100) / 10) * 10
+    const price = stock ? selectedPart.repairPrice : Math.ceil(selectedPart.price * (1 + settings.supplierMarkup / 100) / 10) * 10
     setExtraItems(current => [...current, { id: uid(), kind: 'part', refId: stock ? selectedPart.id : undefined, name: selectedPart.name, qty: 1, price, cost: stock ? selectedPart.purchasePrice : selectedPart.price, warranty: stock && selectedPart.warrantyDays ? `${selectedPart.warrantyDays} дн.` : '30 дн.', salaryPercent: 0, source: stock ? 'stock' : 'supplier', supplier: stock ? 'Склад' : selectedPart.supplier }])
     setPriceTouched(false)
   }
@@ -119,7 +132,7 @@ export function NewOrder({ parts, rules, settings, accounts, nextNumber, preset,
   }
   const submit = (printReceipt = false) => {
     const order = buildOrder()
-    if (order) onCreate(order, printReceipt, prepaymentEnabled && prepayment > 0 ? { accountId: paymentAccount, method: paymentMethod } : undefined)
+    if (order) setError(onCreate(order, printReceipt, prepaymentEnabled && prepayment > 0 ? { accountId: paymentAccount, method: paymentMethod } : undefined))
   }
 
   return <Modal title="Новый заказ" onClose={onClose} wide>
@@ -149,6 +162,7 @@ export function NewOrder({ parts, rules, settings, accounts, nextNumber, preset,
           {rule?.partCategory && model && <div className="part-picker"><div className="part-picker-heading"><span>{rule.partCategory}</span><small>{model}</small></div>
             {[...stockOptions, ...supplierOptions].length ? <div className="part-options">{stockOptions.map(p => <button type="button" className={selectedPart?.id === p.id ? 'selected' : ''} key={p.id} onClick={() => { setPartChoice(p.id); setExcluded(excluded.filter(x => x !== 'auto-part')); setPriceTouched(false) }}><Package size={18} /><span><strong>{p.name}</strong><small>Склад · {p.stock} шт. · себестоимость {money(p.purchasePrice)}</small></span><b>{money(p.repairPrice || p.purchasePrice)}</b>{selectedPart?.id === p.id && <Check size={17} />}</button>)}
               {supplierOptions.map(p => <button type="button" className={selectedPart?.id === p.id ? 'selected' : ''} key={p.id} onClick={() => { setPartChoice(p.id); setExcluded(excluded.filter(x => x !== 'auto-part')); setPriceTouched(false) }}><Package size={18} /><span><strong>{p.name}</strong><small>{p.supplier} · {p.quality || p.availability} · {p.availability}</small></span><b>{money(p.price)}</b>{selectedPart?.id === p.id && <Check size={17} />}</button>)}</div> : null}
+            {(liveSuppliers.loading || liveSuppliers.error) && <div className="supplier-search-status" role="status">{liveSuppliers.loading ? 'Обновляем цены Smart48 и Liberty…' : `Не удалось обновить: ${liveSuppliers.error}. Показаны сохранённые цены.`}</div>}
             {selectedPart && <button type="button" className="text-button add-selected-part" onClick={addSelectedPart}><Plus size={15} />Добавить выбранную запчасть ещё раз</button>}
           </div>}
           <div className="auto-lines">{items.map(line => <div className="auto-line" key={line.id}>{line.kind === 'work' ? <Wrench size={18} /> : <Package size={18} />}<div><strong>{line.name}</strong><small>{line.kind === 'work' ? `Работа · зарплата ${line.salaryPercent}%` : `${line.source === 'stock' ? 'Списание со склада' : `Закупка: ${line.supplier}`} · себестоимость ${money(line.cost)}`}</small>{line.id === 'auto-work' && !priceTouched && <small className="price-explanation">{workCalculation.explanation}</small>}</div><b>{money(line.price)}</b><button type="button" className="icon-button danger" onClick={() => ['auto-work', 'auto-part', 'manual-work'].includes(line.id) ? setExcluded([...excluded, line.id]) : setExtraItems(extraItems.filter(item => item.id !== line.id))} aria-label={`Удалить ${line.name}`}><Trash2 size={17} /></button></div>)}</div>

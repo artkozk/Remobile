@@ -26,10 +26,17 @@ function levenshtein(a: string, b: string): number {
 }
 
 export function fuzzyScore(query: string, source: string): number {
-  const q = normalize(query)
-  const haystack = normalize(source)
+  const canonical = (value: string) => normalize(value)
+    .replace(/\b(?:пс5|ps5|play station 5|playstation 5)\b/g, 'ps5')
+    .replace(/\b(?:пс4|ps4|play station 4|playstation 4)\b/g, 'ps4')
+    .replace(/\s+/g, ' ').trim()
+  const q = canonical(query)
+  const haystack = canonical(source)
   if (!q) return 1
   if (haystack.includes(q)) return 100 - Math.min(20, haystack.indexOf(q))
+  const queryNumbers: string[] = q.match(/\d+/g) ?? []
+  const sourceNumbers: string[] = haystack.match(/\d+/g) ?? []
+  if (queryNumbers.some(number => !sourceNumbers.includes(number))) return 0
   const queryTokens = q.split(' ').flatMap(token => [token, ...(aliases[token]?.split(' ') ?? [])])
   const sourceTokens = haystack.split(' ')
   let matched = 0

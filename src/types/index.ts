@@ -3,6 +3,18 @@ export type OrderStatus = 'Новый' | 'На ремонте' | 'На согл�
 export type PartCategory = string
 export type Supplier = string
 
+export interface StockMovement {
+  id: string
+  at: string
+  type: 'Поступление' | 'Списание' | 'Установка в заказ' | 'Возврат из заказа' | 'Инвентаризация'
+  quantity: number
+  before: number
+  after: number
+  orderId?: string
+  orderNumber?: string
+  comment?: string
+}
+
 export interface Part {
   id: string
   code: string
@@ -19,6 +31,7 @@ export interface Part {
   retailPrice: number
   supplier: Supplier
   warrantyDays: number
+  movements?: StockMovement[]
 }
 
 export interface SupplierPart {

@@ -1,5 +1,8 @@
-import type { AppSettings, Employee, Part, RepairOrder, SupplierPart } from './types'
+import type { AppSettings, DeviceType, Employee, Part, RepairOrder, SupplierPart } from './types'
 import { supplierCatalog } from './generated/supplierCatalog'
+import { importedDeviceModels } from './generated/deviceModels'
+
+export interface DeviceModel { brand: string; model: string; type: DeviceType }
 
 export const employees: Employee[] = [
   { id: 'e1', name: 'Данил Баннов', role: 'Владелец · мастер', salaryPercent: 20 },
@@ -29,7 +32,7 @@ export const initialCashState: import('./types').CashState = {
   transactions: [],
 }
 
-export const deviceModels = [
+const coreDeviceModels: DeviceModel[] = [
   { brand: 'Apple', model: 'iPhone 13', type: 'Смартфон' },
   { brand: 'Apple', model: 'iPhone 13 Pro', type: 'Смартфон' },
   { brand: 'Apple', model: 'iPhone 14 Pro Max', type: 'Смартфон' },
@@ -42,7 +45,9 @@ export const deviceModels = [
   { brand: 'Microsoft', model: 'Xbox Series X|S Controller', type: 'Геймпад' },
   { brand: 'Sony', model: 'PlayStation 5', type: 'Игровая приставка' },
   { brand: 'JBL', model: 'Charge 5', type: 'Колонка' },
-] as const
+]
+
+export const deviceModels: DeviceModel[] = [...new Map([...importedDeviceModels, ...coreDeviceModels].map(item => [`${item.brand}\0${item.model}`.toLocaleLowerCase('ru-RU'), item])).values()]
 
 export const initialParts: Part[] = [
   { id: 'p1', code: '1201', name: 'Дисплей для iPhone 13 + тачскрин (Incell)', brand: 'Apple', category: 'Дисплеи', deviceTypes: ['Смартфон'], models: ['iPhone 13'], stock: 2, minStock: 1, purchasePrice: 5900, repairPrice: 6500, retailPrice: 6900, supplier: 'Склад', warrantyDays: 90 },

@@ -142,8 +142,13 @@ def infer_models(name: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def import_parts() -> list[dict[str, Any]]:
+def import_parts(orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
     remains = {text(row["Код"]): row for row in rows("parts.xlsx")}
+    historical_prices: dict[str, float] = {}
+    for order in orders:
+        for item in order["items"]:
+            if item["kind"] == "part" and number(item["price"]) > 0:
+                historical_prices.setdefault(normalized(item["name"]), number(item["price"]))
     result = []
     for row in rows("catalog.xlsx"):
         code = text(row["Код"])
@@ -161,8 +166,8 @@ def import_parts() -> list[dict[str, Any]]:
             "models": infer_models(name), "stock": number(stock_row.get("Остаток")),
             "minStock": number(row["Неснижаемый остаток"] or stock_row.get("Неснижаемый остаток")),
             "purchasePrice": number(row["Закупочная"] or stock_row.get("Закупочная")),
-            "repairPrice": number(stock_row.get("Ремонтная")),
-            "retailPrice": number(stock_row.get("Розничная")),
+            "repairPrice": number(stock_row.get("Ремонтная") or stock_row.get("Розничная") or historical_prices.get(normalized(name))),
+            "retailPrice": number(stock_row.get("Розничная") or historical_prices.get(normalized(name))),
             "supplier": text(stock_row.get("Поставщик")) or "Склад",
             "warrantyDays": warranty_days or warranty_months * 30,
         })
@@ -227,17 +232,59 @@ def import_orders() -> tuple[list[dict[str, Any]], Counter, Counter, int]:
     return result, statuses, device_types, len(clients)
 
 
+def import_cash(orders: list[dict[str, Any]]) -> dict[str, Any]:
+    order_by_number = {order["number"]: order["id"] for order in orders}
+    transactions = []
+    transfer_groups: dict[tuple[str, float], list[dict[str, Any]]] = {}
+    for index, row in enumerate(rows("transactions.xlsx")):
+        at = iso(row["Дата"])
+        amount = number(row["Сумма"])
+        category = text(row["Статья"])
+        recipient = text(row["Получатель"])
+        employee = "e1" if normalized(recipient) in ("баннов данил", "данил баннов") else "e2" if "кожакин" in normalized(recipient) else None
+        document = text(row["Номер"])
+        transaction = {
+            "id": f"LS-CASH-{index + 1}", "document": document, "at": at,
+            "accountId": "main", "amount": amount,
+            "method": "Наличными" if text(row["Форма оплаты"]) == "Наличными" else "Безналом", "category": category,
+            "balanceAfter": 0, "orderId": order_by_number.get(document),
+            "employeeId": employee if category == "Выплата заработной платы" else None,
+            "employeeName": text(row["Ответственный"]), "recipient": recipient,
+            "comment": text(row["Примечание"]),
+            "payrollKey": at[:10] if category == "Выплата заработной платы" else None,
+        }
+        transactions.append(transaction)
+        if category in ("Перемещение денег из кассы", "Перемещение денег в кассу"):
+            transfer_groups.setdefault((at, abs(amount)), []).append(transaction)
+    for pair_index, pair in enumerate(transfer_groups.values()):
+        if len(pair) == 2 and {item["amount"] > 0 for item in pair} == {True, False}:
+            transfer_id = f"LS-TRANSFER-{pair_index + 1}"
+            for item in pair:
+                item["transferId"] = transfer_id
+                item["relatedAccountId"] = "main"
+    balances = {"Наличными": 10235.0, "Безналом": -697.2}
+    for transaction in transactions:
+        method = transaction["method"]
+        transaction["balanceAfter"] = round(balances[method], 2)
+        balances[method] = round(balances[method] - transaction["amount"], 2)
+    return {
+        "accounts": [{"id": "main", "name": "Наличные", "cashBalance": 10235, "bankBalance": -697.2, "archived": False}],
+        "transactions": transactions,
+    }
+
+
 def main():
     orders, statuses, device_types, client_count = import_orders()
-    parts = import_parts()
+    parts = import_parts(orders)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "version": 1, "source": "LiveSklad", "exportedAt": datetime.now().isoformat(timespec="seconds"),
-        "orders": orders, "parts": parts,
+        "version": 2, "source": "LiveSklad", "exportedAt": datetime.now().isoformat(timespec="seconds"),
+        "orders": orders, "parts": parts, "cash": import_cash(orders),
     }
     OUTPUT.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(json.dumps({
         "orders": len(orders), "parts": len(parts), "clients": client_count,
+        "transactions": len(payload["cash"]["transactions"]),
         "positiveStock": sum(1 for part in parts if part["stock"] > 0),
         "statuses": statuses, "deviceTypes": device_types,
         "outputBytes": OUTPUT.stat().st_size,

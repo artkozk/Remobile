@@ -3,6 +3,7 @@ import { ArrowDownToLine, BadgeRussianRuble, ChevronRight } from 'lucide-react'
 import { employees } from '../data'
 import { orderTotals } from '../lib/domain'
 import { money, shortDate } from '../lib/search'
+import { orderDay } from '../lib/date'
 import type { CashAccount, CashTransaction, Employee, PaymentMethod, RepairOrder } from '../types'
 import { Modal } from './Modal'
 import { Select } from './Select'
@@ -11,7 +12,6 @@ const today = () => {
   const date = new Date()
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 }
-const orderDay = (order: RepairOrder) => (order.issuedAt || order.readyAt || order.createdAt).slice(0, 10)
 
 export interface SalaryPayment {
   employee: Employee

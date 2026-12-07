@@ -1,15 +1,19 @@
 import type { DeviceType, Part, PartCategory, RepairRule, SupplierPart } from '../types'
 import { modelsMatch, normalize } from './search'
 
+export function ruleSupportsDevice(rule: RepairRule, type: DeviceType, model: string): boolean {
+  if (rule.enabled === false) return false
+  if (['Геймпад', 'Игровая приставка'].includes(type) && rule.partCategory === 'Дисплеи') return false
+  return rule.deviceTypes.includes(type) || (type === 'Игровая приставка' && isPs5Model(model) && rule.deviceTypes.includes('Геймпад'))
+}
+
 export function ruleFor(rules: RepairRule[], issue: string, type: DeviceType, model: string): RepairRule | undefined {
   const requested = normalize(issue)
   if (!requested) return undefined
   return rules
     .filter(rule => {
-      if (rule.enabled === false) return false
       const names = [rule.issue, rule.workName, ...(rule.aliases ?? [])].map(normalize)
-      const typeMatches = rule.deviceTypes.includes(type)
-      return names.includes(requested) && typeMatches
+      return names.includes(requested) && ruleSupportsDevice(rule, type, model)
     })
     .map(rule => {
       const matchingPatterns = rule.modelPatterns.filter(pattern => pattern && model && modelsMatch([pattern], model))

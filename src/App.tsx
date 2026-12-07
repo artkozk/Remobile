@@ -1,20 +1,25 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDownToLine, ArrowRight, BadgeRussianRuble, Bell, Box, CheckCircle2, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, Columns3, LayoutDashboard, Menu, Package, PackagePlus, Plus, Search, Settings, ShoppingCart, SlidersHorizontal, Store, Users, WalletCards, Wrench, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowRight, BadgeRussianRuble, Bell, Box, CheckCircle2, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, Columns3, LayoutDashboard, Menu, Package, PackagePlus, Plus, RefreshCw, Search, Settings, ShoppingCart, SlidersHorizontal, Store, Upload, Users, WalletCards, Wrench, X } from 'lucide-react'
 import { initialCashState, initialSettings, supplierParts } from './data'
 import { inferredRepairRules } from './generated/repairPrices'
-import { inferDeviceType, orderTotals, ruleFor } from './lib/domain'
+import { inferDeviceType, inferPart, orderTotals, ruleFor } from './lib/domain'
 import { readDatabaseValue, writeDatabaseValue } from './lib/database'
 import { fuzzyFilter, money, shortDate } from './lib/search'
-import type { AppSettings, OrderStatus, Page, Part, PaymentMethod, RepairOrder, RepairRule } from './types'
+import type { AppSettings, CashState, OrderStatus, Page, Part, PaymentMethod, RepairOrder, RepairRule, SupplierPart } from './types'
 import { PriceSettings } from './components/PriceSettings'
 import { NewOrder } from './components/NewOrder'
 import { OrderDetails } from './components/OrderDetails'
 import { StatusControl } from './components/StatusControl'
 import { PrintDocument, type DocumentType } from './components/PrintDocument'
 import { WarehouseForm } from './components/WarehouseForm'
+import { WarehouseDetails } from './components/WarehouseDetails'
 import { Finance } from './components/Finance'
 import { Payroll, type SalaryPayment } from './components/Payroll'
-import { appendTransaction, transactionId } from './lib/finance'
+import { orderDay } from './lib/date'
+import { appendTransaction, mergeImportedCash, transactionId } from './lib/finance'
+import { createPartWithMovement, mergeImportedPartPrices, reconcileOrderStock } from './lib/inventory'
+import { mergeSupplierParts, requestSupplierParts } from './lib/useSuppliers'
+import { parseSupplierPriceFile } from './lib/supplierImport'
 import './App.css'
 
 function useStored<T>(key: string, initial: T, normalize?: (value: T) => T) {
@@ -90,10 +95,13 @@ export default function App() {
   const [settings, setSettings] = useStored<AppSettings>('remobile-settings-v1', initialSettings, value => ({ ...initialSettings, ...value, pricing: { ...initialSettings.pricing, ...value?.pricing } }))
   const [cashState, setCashState] = useStored('remobile-cash-v1', initialCashState, value => ({ accounts: Array.isArray(value?.accounts) && value.accounts.length ? value.accounts : initialCashState.accounts, transactions: Array.isArray(value?.transactions) ? value.transactions : [] }))
   const [priceRules, setPriceRules] = useStored<RepairRule[]>('remobile-repair-rules-v1', inferredRepairRules)
+  const [catalogParts, setCatalogParts] = useStored<SupplierPart[]>('remobile-supplier-catalog-v1', supplierParts, value => Array.isArray(value) && value.length ? value : supplierParts)
   const [page, setPage] = useState<Page>('orders')
   const [newOrder, setNewOrder] = useState(false)
   const [orderPreset, setOrderPreset] = useState<{ brand: string; model: string; issue: string; partId: string } | null>(null)
   const [warehouseForm, setWarehouseForm] = useState(false)
+  const [warehouseEdit, setWarehouseEdit] = useState<Part | null>(null)
+  const [selectedWarehousePartId, setSelectedWarehousePartId] = useState<string | null>(null)
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [print, setPrint] = useState<{ type: DocumentType; order: RepairOrder } | null>(null)
   const [query, setQuery] = useState('')
@@ -102,6 +110,8 @@ export default function App() {
   const [category, setCategory] = useState('Все группы')
   const [lowStock, setLowStock] = useState(false)
   const [supplier, setSupplier] = useState('Все')
+  const [supplierLoading, setSupplierLoading] = useState(false)
+  const [supplierError, setSupplierError] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
   const [toast, setToast] = useState('')
   const [orderPage, setOrderPage] = useState(1)
@@ -112,6 +122,7 @@ export default function App() {
   const [deviceFilter, setDeviceFilter] = useState('Все типы')
   const [compactRows, setCompactRows] = useState(false)
   const selectedOrder = orders.find(o => o.id === selectedOrderId)
+  const selectedWarehousePart = parts.find(part => part.id === selectedWarehousePartId)
 
   useEffect(() => {
     let active = true
@@ -119,13 +130,17 @@ export default function App() {
       try {
         const response = await fetch('/data/livesklad.json')
         if (!response.ok) throw new Error('Не удалось загрузить импортированную базу')
-        const imported = await response.json() as { orders: RepairOrder[]; parts: Part[] }
+        const imported = await response.json() as { orders: RepairOrder[]; parts: Part[]; cash?: CashState }
         const [savedOrders, savedParts] = await Promise.all([
           readDatabaseValue<RepairOrder[]>('orders'), readDatabaseValue<Part[]>('parts'),
         ])
         if (!active) return
         setOrders(migrateOrders(savedOrders ?? imported.orders))
-        setParts(savedParts ?? imported.parts)
+        const initialParts = savedParts ?? imported.parts
+        const migratePrices = Boolean(savedParts) && localStorage.getItem('remobile-stock-prices-v2') !== 'done'
+        setParts(migratePrices ? mergeImportedPartPrices(initialParts, imported.parts) : initialParts)
+        localStorage.setItem('remobile-stock-prices-v2', 'done')
+        setCashState(current => mergeImportedCash(current, imported.cash))
       } catch {
         if (active) setDataError('База не загрузилась. Проверьте файл данных и обновите страницу.')
       } finally {
@@ -134,7 +149,7 @@ export default function App() {
     }
     void load()
     return () => { active = false }
-  }, [])
+  }, [setCashState])
   useEffect(() => { if (dataReady && orders.length) void writeDatabaseValue('orders', orders) }, [dataReady, orders])
   useEffect(() => { if (dataReady && parts.length) void writeDatabaseValue('parts', parts) }, [dataReady, parts])
   useEffect(() => { if (toast) { const id = setTimeout(() => setToast(''), 3000); return () => clearTimeout(id) } }, [toast])
@@ -162,36 +177,35 @@ export default function App() {
     setToast(`Оплата ${money(amount)} проведена`)
     return ''
   }
-  const createOrder = (order: RepairOrder, printReceipt = false, payment?: { accountId: string; method: PaymentMethod }) => {
+  const createOrder = (order: RepairOrder, printReceipt = false, payment?: { accountId: string; method: PaymentMethod }): string => {
+    let nextParts: Part[]
+    try { nextParts = reconcileOrderStock(parts, null, order) } catch (cause) { return cause instanceof Error ? cause.message : 'Не удалось списать запчасти' }
     setOrders(current => [order, ...current])
     if (payment && order.prepayment > 0) setCashState(current => appendTransaction(current, { id: transactionId(), document: order.number, at: new Date().toISOString(), accountId: payment.accountId, amount: order.prepayment, method: payment.method, category: 'Оплата за заказ', orderId: order.id, recipient: order.customer.name, comment: 'Предоплата при приёме' }))
-    setParts(current => current.map(part => {
-      const reserved = order.items.filter(line => line.source === 'stock' && line.refId === part.id).reduce((sum, line) => sum + line.qty, 0)
-      return reserved ? { ...part, stock: Math.max(0, part.stock - reserved) } : part
-    }))
+    setParts(nextParts)
     setNewOrder(false); setOrderPreset(null); setSelectedOrderId(order.id); setPage('orders'); setToast(`Заказ ${order.number} создан, остатки обновлены`)
     if (printReceipt) setPrint({ type: 'Квитанция о приёме', order })
+    return ''
   }
-  const updateOrder = (next: RepairOrder) => {
+  const updateOrder = (next: RepairOrder): string => {
     const previous = orders.find(o => o.id === next.id)
-    if (!previous) return
+    if (!previous) return 'Заказ не найден'
     const itemsChanged = JSON.stringify(previous.items) !== JSON.stringify(next.items)
     const savedOrder = itemsChanged ? { ...next, totalOverride: null, costOverride: null } : next
-    setParts(current => current.map(part => {
-      const before = previous.items.filter(i => i.source === 'stock' && i.refId === part.id).reduce((s, i) => s + i.qty, 0)
-      const after = savedOrder.items.filter(i => i.source === 'stock' && i.refId === part.id).reduce((s, i) => s + i.qty, 0)
-      return before !== after ? { ...part, stock: Math.max(0, part.stock + before - after) } : part
-    }))
+    let nextParts: Part[]
+    try { nextParts = reconcileOrderStock(parts, previous, savedOrder) } catch (cause) { const message = cause instanceof Error ? cause.message : 'Не удалось обновить остатки'; setToast(message); return message }
+    setParts(nextParts)
     setOrders(current => current.map(o => o.id === next.id ? savedOrder : o)); setToast('Заказ сохранён')
+    return ''
   }
   const paySalary = (payment: SalaryPayment): string => {
-    const dayOrders = orders.filter(order => order.master === payment.employee.name && order.status !== 'Без ремонта' && (order.issuedAt || order.readyAt || order.createdAt).slice(0, 10) === payment.day)
+    const dayOrders = orders.filter(order => order.master === payment.employee.name && order.status !== 'Без ремонта' && orderDay(order) === payment.day)
     const accrued = dayOrders.reduce((sum, order) => sum + orderTotals(order).payroll, 0)
     const paid = cashState.transactions.filter(transaction => transaction.category === 'Выплата заработной платы' && transaction.employeeId === payment.employee.id && transaction.payrollKey === payment.day).reduce((sum, transaction) => sum + Math.abs(transaction.amount), 0)
     const due = Math.max(0, accrued - paid)
     if (payment.amount <= 0 || payment.amount > due + 0.001) return 'Выплата уже проведена или превышает остаток начислений'
     if (!cashState.accounts.some(account => account.id === payment.accountId && !account.archived)) return 'Выберите действующую кассу'
-    setCashState(current => appendTransaction(current, { id: transactionId(), document: '', at: new Date().toISOString(), accountId: payment.accountId, amount: -payment.amount, method: payment.method, category: 'Выплата заработной платы', employeeId: payment.employee.id, employeeName: 'Данил Баннов', recipient: payment.employee.name, payrollKey: payment.day, comment: `Период ${shortDate(`${payment.day}T12:00:00`)}` }))
+    setCashState(current => appendTransaction(current, { id: transactionId(), document: '', at: new Date().toISOString(), accountId: payment.accountId, amount: -payment.amount, method: payment.method, category: 'Выплата заработной платы', employeeId: payment.employee.id, employeeName: payment.employee.name, recipient: payment.employee.name, payrollKey: payment.day, comment: `Период ${shortDate(`${payment.day}T12:00:00`)}` }))
     setToast(`Зарплата: ${payment.employee.name} · ${money(payment.amount)}`)
     return ''
   }
@@ -220,7 +234,7 @@ export default function App() {
 
   const renderDashboard = () => <>
     <div className="metrics"><button onClick={() => navigate('orders')}><span className="metric-icon blue"><Wrench size={20} /></span><div><small>Сейчас в работе</small><strong>{activeOrders.length}</strong><span>{readyOrders.length} готовы к выдаче</span></div><ArrowRight size={18} /></button><button onClick={() => navigate('finance')}><span className="metric-icon green"><CircleDollarSign size={20} /></span><div><small>Оплачено</small><strong>{money(totals.paid)}</strong><span>По выданным заказам</span></div><ArrowRight size={18} /></button><button onClick={() => navigate('warehouse')}><span className="metric-icon amber"><Package size={20} /></span><div><small>Склад</small><strong>{parts.reduce((s, p) => s + p.stock, 0)}</strong><span>{lowParts.length} требуют пополнения</span></div><ArrowRight size={18} /></button><button onClick={() => navigate('payroll')}><span className="metric-icon slate"><BadgeRussianRuble size={20} /></span><div><small>Начислено мастерам</small><strong>{money(totals.payroll)}</strong><span>За все заказы</span></div><ArrowRight size={18} /></button></div>
-    <div className="dashboard-grid"><section className="panel"><header className="panel-header"><div><h2>Устройства в работе</h2><p>Быстрый доступ к текущим заказам</p></div><button className="text-button" onClick={() => navigate('orders')}>Все заказы <ArrowRight size={16} /></button></header>{orderTable(activeOrders.slice(0, 5))}</section><aside className="dashboard-side"><section className="panel"><header className="panel-header"><div><h2>Требуют внимания</h2><p>Склад и выдача</p></div></header><div className="attention-list">{readyOrders.map(o => <button key={o.id} onClick={() => setSelectedOrderId(o.id)}><span className="attention-icon green"><CheckCircle2 size={18} /></span><span><strong>{o.device.model}</strong><small>{o.number} · готов к выдаче</small></span><ChevronRight size={16} /></button>)}{lowParts.map(p => <button key={p.id} onClick={() => { setPage('warehouse'); setQuery(p.name) }}><span className="attention-icon amber"><Package size={18} /></span><span><strong>{p.name}</strong><small>Осталось {p.stock} шт. · минимум {p.minStock}</small></span><ChevronRight size={16} /></button>)}{!readyOrders.length && !lowParts.length && <div className="empty-state">Всё под контролем.</div>}</div></section><section className="panel quick-panel"><span className="quick-icon"><Plus size={23} /></span><h3>Новое устройство</h3><p>Модель и поломка сразу подставят цену и подходящие запчасти.</p><button className="primary-button full" onClick={() => setNewOrder(true)}>Принять в ремонт</button></section></aside></div>
+    <div className="dashboard-grid"><section className="panel"><header className="panel-header"><div><h2>Устройства в работе</h2><p>Быстрый доступ к текущим заказам</p></div><button className="text-button" onClick={() => navigate('orders')}>Все заказы <ArrowRight size={16} /></button></header>{orderTable(activeOrders.slice(0, 5))}</section><aside className="dashboard-side"><section className="panel"><header className="panel-header"><div><h2>Требуют внимания</h2><p>Склад и выдача</p></div></header><div className="attention-list">{readyOrders.map(o => <button key={o.id} onClick={() => setSelectedOrderId(o.id)}><span className="attention-icon green"><CheckCircle2 size={18} /></span><span><strong>{o.device.model}</strong><small>{o.number} · готов к выдаче</small></span><ChevronRight size={16} /></button>)}{lowParts.map(p => <button key={p.id} onClick={() => { setPage('warehouse'); setSelectedWarehousePartId(p.id) }}><span className="attention-icon amber"><Package size={18} /></span><span><strong>{p.name}</strong><small>Осталось {p.stock} шт. · минимум {p.minStock}</small></span><ChevronRight size={16} /></button>)}{!readyOrders.length && !lowParts.length && <div className="empty-state">Всё под контролем.</div>}</div></section><section className="panel quick-panel"><span className="quick-icon"><Plus size={23} /></span><h3>Новое устройство</h3><p>Модель и поломка сразу подставят цену и подходящие запчасти.</p><button className="primary-button full" onClick={() => setNewOrder(true)}>Принять в ремонт</button></section></aside></div>
   </>
 
   const renderOrders = () => {
@@ -248,7 +262,7 @@ export default function App() {
     const categories = ['Все группы', ...new Set(parts.map(p => p.category))]
     const filtered = fuzzyFilter(parts.filter(p => (category === 'Все группы' || p.category === category) && (!lowStock || p.stock <= p.minStock)), query, p => `${p.code} ${p.name} ${p.brand} ${p.category} ${p.group || ''} ${p.models.join(' ')} ${p.supplier}`)
     const pageRows = filtered.slice((warehousePage - 1) * 50, warehousePage * 50)
-    return <><div className="toolbar"><div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Название, код, модель или группа…" /></div><button className={`secondary-button ${lowStock ? 'selected-filter' : ''}`} onClick={() => setLowStock(!lowStock)}><SlidersHorizontal size={17} />Заканчиваются <span className="button-count">{lowParts.length}</span></button><button className="primary-button" onClick={() => setWarehouseForm(true)}><PackagePlus size={18} />Добавить товар</button></div><div className="warehouse-layout"><aside className="group-tree panel"><h3>Группы</h3>{categories.map(c => <button className={category === c ? 'active' : ''} key={c} onClick={() => setCategory(c)}><span>{c}</span><b>{c === 'Все группы' ? parts.length : parts.filter(p => p.category === c).length}</b></button>)}</aside><section className="panel table-panel"><div className="table-wrap"><table className="data-table warehouse-table"><thead><tr><th>Наименование</th><th>Группа</th><th>Совместимость</th><th>Остаток</th><th>Закупка</th><th>Ремонтная</th><th>Розничная</th></tr></thead><tbody>{pageRows.map(part => <tr key={part.id}><td><strong>{part.name}</strong><small>Код: {part.code} · {part.brand}</small></td><td><span className="category-badge">{part.group?.split('/').filter(Boolean).join(' / ') || part.category}</span></td><td>{part.models.length ? part.models.slice(0, 2).join(', ') : 'Уточняется'}{part.models.length > 2 && <small> + ещё {part.models.length - 2}</small>}</td><td><span className={`stock ${part.stock <= part.minStock ? 'low' : ''}`}>{part.stock} шт.</span></td><td>{money(part.purchasePrice)}</td><td>{money(part.repairPrice)}</td><td><strong>{money(part.retailPrice)}</strong></td></tr>)}</tbody></table>{!filtered.length && <div className="empty-state">Товары не найдены.</div>}</div><footer className="table-footer"><span>{filtered.length} наименований · {filtered.reduce((s, p) => s + p.stock, 0)} единиц</span><Pagination page={warehousePage} total={filtered.length} pageSize={50} onChange={setWarehousePage} /></footer></section></div></>
+    return <><div className="toolbar"><div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Название, код, модель или группа…" /></div><button className={`secondary-button ${lowStock ? 'selected-filter' : ''}`} onClick={() => setLowStock(!lowStock)}><SlidersHorizontal size={17} />Заканчиваются <span className="button-count">{lowParts.length}</span></button><button className="primary-button" onClick={() => setWarehouseForm(true)}><PackagePlus size={18} />Добавить товар</button></div><div className="warehouse-layout"><aside className="group-tree panel"><h3>Группы</h3>{categories.map(c => <button className={category === c ? 'active' : ''} key={c} onClick={() => setCategory(c)}><span>{c}</span><b>{c === 'Все группы' ? parts.length : parts.filter(p => p.category === c).length}</b></button>)}</aside><section className="panel table-panel"><div className="table-wrap"><table className="data-table warehouse-table"><thead><tr><th>Наименование</th><th>Группа</th><th>Совместимость</th><th>Остаток</th><th>Закупка</th><th>Ремонтная</th><th>Розничная</th></tr></thead><tbody>{pageRows.map(part => <tr key={part.id} onClick={() => setSelectedWarehousePartId(part.id)} tabIndex={0} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedWarehousePartId(part.id) } }} aria-label={`Открыть товар ${part.name}`}><td><strong>{part.name}</strong><small>Код: {part.code} · {part.brand}</small></td><td><span className="category-badge">{part.group?.split('/').filter(Boolean).join(' / ') || part.category}</span></td><td>{part.models.length ? part.models.slice(0, 2).join(', ') : 'Уточняется'}{part.models.length > 2 && <small> + ещё {part.models.length - 2}</small>}</td><td><span className={`stock ${part.stock <= part.minStock ? 'low' : ''}`}>{part.stock} шт.</span></td><td>{money(part.purchasePrice)}</td><td>{money(part.repairPrice)}</td><td><strong>{money(part.retailPrice)}</strong></td></tr>)}</tbody></table>{!filtered.length && <div className="empty-state">Товары не найдены.</div>}</div><footer className="table-footer"><span>{filtered.length} наименований · {filtered.reduce((s, p) => s + p.stock, 0)} единиц</span><Pagination page={warehousePage} total={filtered.length} pageSize={50} onChange={setWarehousePage} /></footer></section></div></>
   }
 
   const renderCustomers = () => {
@@ -258,14 +272,78 @@ export default function App() {
     return <><div className="toolbar"><div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Имя или телефон…" /></div><button className="primary-button" onClick={() => setNewOrder(true)}><Plus size={18} />Новый заказ</button></div><div className="customer-grid">{pageRows.map(c => { const history = orders.filter(o => (o.customer.phone || o.customer.name) === (c.phone || c.name)); return <button className="customer-card" key={c.phone || c.name} onClick={() => { setPage('orders'); setQuery(c.phone || c.name); setStatusFilter('Все заказы') }}><span className="avatar">{c.name.split(' ').map(x => x[0]).join('').slice(0, 2)}</span><div><strong>{c.name}</strong><span>{c.phone}</span><small>{history.length} {history.length === 1 ? 'заказ' : 'заказа'} · {money(history.reduce((s, o) => s + orderTotals(o).total, 0))}</small></div><ChevronRight size={18} /></button>})}</div><Pagination page={customerPage} total={filtered.length} pageSize={48} onChange={setCustomerPage} /></>
   }
 
+  const refreshSupplierCatalog = async () => {
+    if (query.trim().length < 2) { setSupplierError('Введите модель или название запчасти для обновления цен.'); return }
+    setSupplierLoading(true); setSupplierError('')
+    try {
+      const result = await requestSupplierParts(query.trim())
+      setCatalogParts(current => mergeSupplierParts(current, result.items))
+      setSupplierError(result.errors.map(item => `${item.supplier}: ${item.message}`).join(' · '))
+      setToast(`Каталог обновлён: ${result.items.length} товаров`)
+    } catch (cause) {
+      setSupplierError(cause instanceof Error ? cause.message : 'Не удалось обновить каталоги')
+    } finally { setSupplierLoading(false) }
+  }
+  const importSupplierCatalog = async (file: File) => {
+    setSupplierError('')
+    try {
+      const imported = parseSupplierPriceFile(await file.text(), supplier === 'Liberty' ? 'Liberty' : 'Smart48')
+      setCatalogParts(current => mergeSupplierParts(current, imported))
+      setToast(`Импортировано товаров: ${imported.length}`)
+    } catch (cause) { setSupplierError(cause instanceof Error ? cause.message : 'Не удалось импортировать прайс') }
+  }
   const renderSuppliers = () => {
-    const filtered = fuzzyFilter(supplierParts.filter(p => supplier === 'Все' || p.supplier === supplier), query, p => `${p.name} ${p.supplier} ${p.sku ?? ''} ${p.quality ?? ''} ${p.models.join(' ')} ${p.category}`)
-    return <><div className="toolbar"><div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Например: iPhone 13 дисплей…" /></div><div className="segmented">{['Все', 'Smart48', 'Liberty'].map(s => <button key={s} className={supplier === s ? 'active' : ''} onClick={() => setSupplier(s)}>{s}</button>)}</div></div><div className="supplier-grid">{filtered.map(p => <article className="supplier-card" key={p.id}><header><span className={`supplier-logo ${p.supplier.toLowerCase()}`}>{p.supplier === 'Smart48' ? 'S48' : 'LB'}</span>{p.url && <a href={p.url} target="_blank" rel="noreferrer">{p.sku || 'Карточка товара'}</a>}</header><span className="category-badge">{p.category}</span><h3>{p.name}</h3><p>{p.models.join(' · ')}{p.quality ? ` · ${p.quality}` : ''}</p><footer><div><strong>{money(p.price)}</strong><span>{p.priceType} · {p.availability}</span>{p.retailPrice && <span>Розничная {money(p.retailPrice)}</span>}</div><button className="secondary-button" onClick={() => { setOrderPreset({ brand: 'Apple', model: p.models[0], issue: 'Замена дисплейного модуля', partId: p.id }); setNewOrder(true) }}>В заказ <ArrowRight size={16} /></button></footer></article>)}</div>{!filtered.length && <div className="empty-state">Совместимые товары не найдены.</div>}</>
+    const filtered = fuzzyFilter(catalogParts.filter(p => supplier === 'Все' || p.supplier === supplier), query, p => `${p.name} ${p.supplier} ${p.sku ?? ''} ${p.quality ?? ''} ${p.models.join(' ')} ${p.category}`)
+    return <>
+      <div className="toolbar supplier-toolbar">
+        <div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Например: iPhone 13 дисплей…" aria-label="Поиск у поставщиков" /></div>
+        <div className="segmented">{['Все', 'Smart48', 'Liberty'].map(s => <button key={s} className={supplier === s ? 'active' : ''} onClick={() => setSupplier(s)}>{s}</button>)}</div>
+        <button className="secondary-button" disabled={supplierLoading} onClick={() => void refreshSupplierCatalog()}><RefreshCw size={16} className={supplierLoading ? 'spinning' : ''} />{supplierLoading ? 'Обновление…' : 'Обновить цены'}</button>
+        <label className="secondary-button supplier-import"><Upload size={16} />Импорт цен<input type="file" accept=".json,.csv,application/json,text/csv" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importSupplierCatalog(file) }} /></label>
+      </div>
+      {supplierError && <p className="supplier-search-status error" role="alert">{supplierError}</p>}
+      {!supplierError && <p className="supplier-search-status">В каталоге {filtered.length} товаров. Цены сохраняются на этом устройстве и используются при создании заказа.</p>}
+      <div className="supplier-grid">{filtered.map(p => <article className="supplier-card" key={p.id}>
+        <header><span className={`supplier-logo ${p.supplier.toLowerCase()}`}>{p.supplier === 'Smart48' ? 'S48' : 'LB'}</span>{p.url && <a href={p.url} target="_blank" rel="noreferrer">{p.sku || 'Карточка товара'}</a>}</header>
+        <span className="category-badge">{p.category}</span><h3>{p.name}</h3><p>{p.models.join(' · ')}{p.quality ? ` · ${p.quality}` : ''}</p>
+        <footer><div><strong>{money(p.price)}</strong><span>{p.priceType} · {p.availability}</span>{p.retailPrice && <span>Розничная {money(p.retailPrice)}</span>}</div><button className="secondary-button" onClick={() => {
+          const inferred = inferPart(p.name)
+          const issue = p.category === 'Дисплеи' ? 'Замена дисплейного модуля' : p.category === 'Аккумуляторы' ? 'Замена аккумулятора' : p.category === 'Разъёмы' ? 'Замена разъема' : p.category === '3D-аналоги' ? 'Дрейф стика' : ''
+          setOrderPreset({ brand: inferred.brand === 'Универсальное' ? '' : inferred.brand, model: p.models[0] ?? inferred.models[0] ?? '', issue, partId: p.id }); setNewOrder(true)
+        }}>В заказ <ArrowRight size={16} /></button></footer>
+      </article>)}</div>
+      {!filtered.length && <div className="empty-state">Совместимые товары не найдены.</div>}
+    </>
   }
 
   const renderPayroll = () => <Payroll orders={orders} accounts={cashState.accounts} transactions={cashState.transactions} onPay={paySalary} onOpenOrder={setSelectedOrderId} onExport={downloadCsv} />
 
-  const renderFinance = () => <Finance state={cashState} orders={orders} onChange={setCashState} onOpenOrder={setSelectedOrderId} onNotify={setToast} onExport={downloadCsv} />
+  const updateFinance = (next: CashState) => {
+    const payments = (state: CashState) => state.transactions.reduce((result, transaction) => {
+      if (transaction.orderId) result.set(transaction.orderId, (result.get(transaction.orderId) ?? 0) + transaction.amount)
+      return result
+    }, new Map<string, number>())
+    const before = payments(cashState)
+    const after = payments(next)
+    setCashState(next)
+    setOrders(current => current.map(order => {
+      const previousAmount = before.get(order.id) ?? 0
+      const nextAmount = after.get(order.id) ?? 0
+      const difference = Math.round((nextAmount - previousAmount) * 100) / 100
+      if (!difference) return order
+      return {
+        ...order,
+        prepayment: Math.max(0, Math.round((order.prepayment + difference) * 100) / 100),
+        history: [...order.history, {
+          id: crypto.randomUUID(),
+          at: new Date().toISOString(),
+          text: nextAmount === 0 ? `Кассовая оплата ${money(previousAmount)} удалена` : `Оплата изменена через журнал: ${difference > 0 ? '+' : '−'}${money(Math.abs(difference))}`,
+        }],
+      }
+    }))
+  }
+
+  const renderFinance = () => <Finance state={cashState} orders={orders} onChange={updateFinance} onOpenOrder={setSelectedOrderId} onNotify={setToast} onExport={downloadCsv} />
 
   const renderSettings = () => <div className="settings-layout">
     <section className="panel settings-section"><header><span><Store size={20} /></span><div><h2>Реквизиты и печать</h2><p>Используются в квитанциях, актах и гарантийных талонах.</p></div></header><div className="simple-form"><label>Название компании<input value={settings.company} onChange={e => setSettings({ ...settings, company: e.target.value })} /></label><label>Адрес<input value={settings.address} onChange={e => setSettings({ ...settings, address: e.target.value })} /></label><div className="form-grid two"><label>Телефон<input value={settings.phone} onChange={e => setSettings({ ...settings, phone: e.target.value })} /></label><label>Бесплатное хранение, дней<input type="number" min="0" value={settings.storageDays} onChange={e => setSettings({ ...settings, storageDays: Number(e.target.value) })} /></label></div></div></section>
@@ -293,12 +371,14 @@ export default function App() {
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav ? 'mobile-open' : ''}`}><div className="brand"><span className="brand-mark"><Wrench size={21} /></span><span><strong>Remobile</strong><small>управление сервисом</small></span><button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Закрыть меню"><X size={19} /></button></div><nav>{nav.map(item => { const Icon = item.icon; return <button key={item.page} className={page === item.page ? 'active' : ''} onClick={() => navigate(item.page)}><Icon size={19} /><span>{item.label}</span>{item.page === 'orders' && <b>{activeOrders.length}</b>}{item.page === 'warehouse' && lowParts.length > 0 && <b className="warning-count">{lowParts.length}</b>}</button>})}</nav><div className="sidebar-bottom"><div className="sync-status"><span /><div><strong>Локальное рабочее пространство</strong><small>Изменения сохраняются на устройстве</small></div></div><div className="user-card"><span className="avatar">ДБ</span><div><strong>Данил Баннов</strong><small>Владелец</small></div></div></div></aside>
     {mobileNav && <button className="nav-scrim" onClick={() => setMobileNav(false)} aria-label="Закрыть меню" />}
-    <main className="main-area"><header className="topbar"><button className="icon-button menu-button" onClick={() => setMobileNav(true)} aria-label="Открыть меню"><Menu size={21} /></button><div className="global-search"><Search size={18} /><input value={globalQuery} onChange={e => setGlobalQuery(e.target.value)} placeholder="Поиск по заказам и складу…" aria-label="Глобальный поиск" />{globalQuery && <button className="icon-button" onClick={() => setGlobalQuery('')} aria-label="Очистить"><X size={16} /></button>}{globalResults.length > 0 && <div className="global-results">{globalResults.map(result => <button key={result.kind === 'order' ? result.order.id : result.part.id} onClick={() => { if (result.kind === 'order') setSelectedOrderId(result.order.id); else { setPage('warehouse'); setQuery(result.part.name) }; setGlobalQuery('') }}><span>{result.kind === 'order' ? <ClipboardList size={17} /> : <Package size={17} />}</span><div><strong>{result.title}</strong><small>{result.subtitle}</small></div><ChevronRight size={16} /></button>)}</div>}</div><button className="icon-button notification-button" onClick={() => { navigate('dashboard'); setToast(`${readyOrders.length + lowParts.length} событий требуют внимания`) }} aria-label="Уведомления"><Bell size={19} />{readyOrders.length + lowParts.length > 0 && <span />}</button><button className="primary-button top-create" onClick={() => setNewOrder(true)}><Plus size={18} />Новый заказ</button></header>
+    <main className="main-area"><header className="topbar"><button className="icon-button menu-button" onClick={() => setMobileNav(true)} aria-label="Открыть меню"><Menu size={21} /></button><div className="global-search"><Search size={18} /><input value={globalQuery} onChange={e => setGlobalQuery(e.target.value)} placeholder="Поиск по заказам и складу…" aria-label="Глобальный поиск" />{globalQuery && <button className="icon-button" onClick={() => setGlobalQuery('')} aria-label="Очистить"><X size={16} /></button>}{globalResults.length > 0 && <div className="global-results">{globalResults.map(result => <button key={result.kind === 'order' ? result.order.id : result.part.id} onClick={() => { if (result.kind === 'order') setSelectedOrderId(result.order.id); else { setPage('warehouse'); setSelectedWarehousePartId(result.part.id) }; setGlobalQuery('') }}><span>{result.kind === 'order' ? <ClipboardList size={17} /> : <Package size={17} />}</span><div><strong>{result.title}</strong><small>{result.subtitle}</small></div><ChevronRight size={16} /></button>)}</div>}</div><button className="icon-button notification-button" onClick={() => { navigate('dashboard'); setToast(`${readyOrders.length + lowParts.length} событий требуют внимания`) }} aria-label="Уведомления"><Bell size={19} />{readyOrders.length + lowParts.length > 0 && <span />}</button><button className="primary-button top-create" onClick={() => setNewOrder(true)}><Plus size={18} />Новый заказ</button></header>
       <div className="page-content">{page !== 'orders' && <header className="page-heading"><div><h1>{titles[page][0]}</h1><p>{titles[page][1]}</p></div></header>}{page === 'dashboard' && renderDashboard()}{page === 'orders' && renderOrders()}{page === 'warehouse' && renderWarehouse()}{page === 'customers' && renderCustomers()}{page === 'suppliers' && renderSuppliers()}{page === 'payroll' && renderPayroll()}{page === 'finance' && renderFinance()}{page === 'settings' && renderSettings()}</div>
     </main>
-    {newOrder && <NewOrder parts={parts} rules={priceRules} settings={settings} accounts={cashState.accounts} nextNumber={nextNumber} preset={orderPreset} onClose={() => { setNewOrder(false); setOrderPreset(null) }} onCreate={createOrder} />}
-    {selectedOrder && <OrderDetails order={selectedOrder} parts={parts} rules={priceRules} settings={settings} accounts={cashState.accounts} onClose={() => setSelectedOrderId(null)} onUpdate={updateOrder} onPrint={(type, order) => setPrint({ type, order })} onPayment={recordOrderPayment} />}
-    {warehouseForm && <WarehouseForm onClose={() => setWarehouseForm(false)} onSave={part => { setParts(current => [part, ...current]); setWarehouseForm(false); setToast(`${part.name} добавлен в «${part.category}»`) }} />}
+    {newOrder && <NewOrder parts={parts} catalogParts={catalogParts} rules={priceRules} settings={settings} accounts={cashState.accounts} nextNumber={nextNumber} preset={orderPreset} onClose={() => { setNewOrder(false); setOrderPreset(null) }} onCreate={createOrder} />}
+    {selectedOrder && <OrderDetails order={selectedOrder} parts={parts} catalogParts={catalogParts} rules={priceRules} settings={settings} accounts={cashState.accounts} onClose={() => setSelectedOrderId(null)} onUpdate={updateOrder} onPrint={(type, order) => setPrint({ type, order })} onPayment={recordOrderPayment} />}
+    {warehouseForm && <WarehouseForm onClose={() => setWarehouseForm(false)} onSave={part => { setParts(current => [createPartWithMovement(part), ...current]); setWarehouseForm(false); setToast(`${part.name} добавлен в «${part.category}»`) }} />}
+    {selectedWarehousePart && <WarehouseDetails part={selectedWarehousePart} onClose={() => setSelectedWarehousePartId(null)} onChange={part => { setParts(current => current.map(item => item.id === part.id ? part : item)); setToast(`Остаток «${part.name}»: ${part.stock} шт.`) }} onEdit={() => { setWarehouseEdit(selectedWarehousePart); setSelectedWarehousePartId(null) }} onOpenOrder={id => { setSelectedWarehousePartId(null); setPage('orders'); setSelectedOrderId(id) }} />}
+    {warehouseEdit && <WarehouseForm part={warehouseEdit} onClose={() => setWarehouseEdit(null)} onSave={part => { setParts(current => current.map(item => item.id === part.id ? part : item)); setWarehouseEdit(null); setSelectedWarehousePartId(part.id); setToast('Товар обновлён') }} />}
     {print && <PrintDocument type={print.type} order={print.order} settings={settings} onClose={() => setPrint(null)} />}
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} />{toast}<button onClick={() => setToast('')} aria-label="Закрыть"><X size={15} /></button></div>}
   </div>
