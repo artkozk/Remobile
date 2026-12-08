@@ -82,7 +82,11 @@ export function refreshIntakeStock(form,state,order=null,real=false){
     stopIntakeRecommendations();
     const search=real&&canSearch(device,model,service);
     const controller=new AbortController();
-    recommendations={form,key,controller,offers:[],pending:search?2:0,errors:[],selection:null,basePrice:fields.namedItem('repairTotalKopeks').defaultValue};
+    const basePrice=fields.namedItem('repairTotalKopeks').defaultValue;
+    const sameRepair=order&&(order.deviceType||'Смартфон')===type&&(order.serviceId||'')===service
+      &&deviceInputValues(order.brand,order.deviceModel||order.device).device===device;
+    const keepSavedPrice=sameRepair&&(Number(basePrice)>0||order.status==='ready');
+    recommendations={form,key,controller,offers:[],pending:search?2:0,errors:[],selection:null,basePrice,keepSavedPrice};
     if(search){
       const request=recommendations;
       request.timer=setTimeout(()=>void fetchIntakeOffers(request,device,service),220);
@@ -116,7 +120,7 @@ function renderRecommendations(form,id,rows,selection){
   const row=({part,key,note,price,source})=>{
     const selected=selection===key,own=source==='stock';
     const attrs=`data-id="${e(key)}" aria-pressed="${selected}"`;
-    return `<div class="intake-stock-row"><div><strong>${e(part.name)}</strong><small>${e(note)} · деталь ${rub(own?part.saleKopeks:part.price)}</small></div><div class="intake-quote-price"><strong>Клиенту ${rub(price)}</strong>${btn('intake-stock-use',selected?'Выбрано':own?'Использовать':'Подставить цену',attrs,selected?'sm':'sm primary')}</div></div>`;
+    return `<div class="intake-stock-row"><div><strong>${e(part.name)}</strong><small>${e(note)} · деталь ${rub(own?part.saleKopeks:part.price)}</small></div><div class="intake-quote-price"><strong>Клиенту ${rub(price)}</strong>${btn('intake-part-choose',selected?'Запчасть выбрана':'Выбрать запчасть',attrs,selected?'sm':'sm primary')}</div></div>`;
   };
   const html=rows.slice(0,3).map(row).join('')+(rows.length>3?`<details><summary>Ещё ${rows.length-3}</summary>${rows.slice(3).map(row).join('')}</details>`:'');
   if(list.dataset.content!==html){list.innerHTML=html;list.dataset.content=html;}
@@ -128,7 +132,8 @@ function renderIntakeParts(request){
   const canReserve=!order||order.status!=='ready';
   const stock=eligible&&canReserve?matchingAvailableParts(state,device,service,type)
     .filter(({part})=>!order?.parts.some(line=>line.stockId===part.id&&line.status==='reserved'))
-    .map(({part,free})=>({part,key:'stock:'+part.id,source:'stock',note:free+' шт.',price:roundRepairQuote(part.saleKopeks+existing+state.settings.defaultLabor)})):[];
+    .map(({part,free,score})=>({part,key:'stock:'+part.id,source:'stock',note:free+' шт.',price:roundRepairQuote(part.saleKopeks+existing+state.settings.defaultLabor),score}))
+    .sort((left,right)=>right.score-left.score||left.price-right.price):[];
   const catalog=eligible?state.catalog.filter(part=>part.source!=='public-live'&&part.stock>0&&partService(part)===service
     &&(fitsModel(part,device)||adaptiveScore(device,part.model||part.name,{protectModel:true}))):[];
   const suppliers=eligible?[...request.offers.filter(part=>part.availability==='in_stock'&&part.stock!==0&&!part.stale),...catalog]
@@ -138,7 +143,10 @@ function renderIntakeParts(request){
   request.rows=new Map([...stock,...suppliers].map(row=>[row.key,row]));
   const selected=request.rows.get(request.selection);
   form.elements.namedItem('partId').value=selected?.source==='stock'?selected.part.id:'';
-  if(priceField.dataset.manual!=='true')priceField.value=selected?selected.price/100:request.basePrice;
+  if(priceField.dataset.manual!=='true'){
+    const quote=selected||(request.keepSavedPrice?null:stock[0]||suppliers[0]);
+    priceField.value=quote?quote.price/100:request.basePrice;
+  }
   renderRecommendations(form,'intake-stock',stock,request.selection);
   renderRecommendations(form,'intake-supplier',suppliers,request.selection);
   const status=form.querySelector('#intake-supplier-status');

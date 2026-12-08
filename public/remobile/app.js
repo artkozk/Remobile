@@ -182,7 +182,7 @@ function showMutationError(error){
 installDeviceSuggestions(()=>state);
 const attrs=el=>({id:el.dataset.id,source:el.dataset.source,orderId:el.dataset.order,lineId:el.dataset.line});
 async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=attrs(el);if(busy)return;
-  if(a==='intake-stock-use'){
+  if(a==='intake-part-choose'){
     chooseIntakePart(el.closest('form'),id);
   }
   else if(a==='orders-page'){ui.orderOffset=Number(el.dataset.offset);render();}
