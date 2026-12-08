@@ -1,4 +1,5 @@
 import {e,icon} from './ui-utils.js';
+import {ordersLayout} from './orders-shell.js';
 
 const navigation=[
   ['overview','Главная','grid'],['orders','Заказы','orders'],['sales','Продажи','tag'],
@@ -6,14 +7,14 @@ const navigation=[
   ['finance','Финансы','wallet'],['reports','Аналитика','chart'],['clients','Клиенты','users'],
   ['archive','Архив импорта','table'],['settings','Настройки','settings'],
 ];
+const financeSections=[['cash','Кассы'],['payroll','Зарплата'],['transactions','Транзакции']];
 
 export function layout(s,u,mode,body){
+  if(u.page==='orders')return ordersLayout(u,mode,body,navigation,financeSections);
   const activePage=navigation.find(([key])=>u.page===key)?.[1]||(u.page==='payroll'?'Зарплата':'Remobile');
   const nav=navigation.map(([key,name,glyph])=>{
     const active=u.page===key||key==='finance'&&u.page==='payroll';
-    const children=key==='finance'?`<div class="workspace-subnav" aria-label="Финансы">${[
-      ['cash','Кассы'],['payroll','Зарплата'],['transactions','Транзакции'],
-    ].map(([tab,label])=>{
+    const children=key==='finance'?`<div class="workspace-subnav" aria-label="Финансы">${financeSections.map(([tab,label])=>{
       const selected=tab==='payroll'?u.page==='payroll':u.page==='finance'&&(u.financeTab||'cash')===tab;
       return `<button type="button" class="nav-item ${selected?'active':''}" data-action="finance-section" data-tab="${tab}"${selected?' aria-current="page"':''}>${label}</button>`;
     }).join('')}</div>`:'';

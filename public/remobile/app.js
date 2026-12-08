@@ -27,7 +27,7 @@ let mode='real';try{mode=localStorage.getItem('remobile.mode')||'real';}catch{}i
 let publicResult=null,publicLoading=false,publicError='',supplierRequest=0,supplierController=null,supplierTimer;
 let state=null,revision=0,busy=false,loadError='',ui={page:'orders',status:'repair',q:'',view:'table',master:'',showFilters:false,stockTab:'stock',low:false,supplier:'',purchaseStatus:'active',financeTab:'cash',financeRange:'month',reportRange:'month',archiveReady:false,mobile:false},open=null;
 ui.orderColumns=loadOrderColumns();
-const stagePopover=document.createElement('div');stagePopover.id='status-popover';stagePopover.className='stage-popover';stagePopover.setAttribute('role','menu');stagePopover.hidden=true;document.body.append(stagePopover);
+const stagePopover=document.createElement('div');stagePopover.id='status-popover';stagePopover.className='stage-popover desk-stage-popover';stagePopover.setAttribute('role','menu');stagePopover.hidden=true;document.body.append(stagePopover);
 let stageAnchor=null,stageOrderId=null;
 let loadVersion=0,archiveFetch,reportFetch,historyFetch,renderedPage='';
 function hideStageMenu(restore=false){const anchor=stageAnchor;stageAnchor?.setAttribute('aria-expanded','false');stagePopover.hidden=true;stagePopover.innerHTML='';stageAnchor=null;stageOrderId=null;if(restore&&anchor?.isConnected)anchor.focus();}
