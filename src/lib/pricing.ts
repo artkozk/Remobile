@@ -1,6 +1,8 @@
 import type { DeviceType, OrderItem, Part, PricingSettings, RepairRule, SupplierPart } from '../types'
 import { normalize } from './search'
 
+export const roundRepairQuote = (rubles: number) => Math.ceil(Math.round(rubles * 100) / 50_000) * 500
+
 export type PricePart = Part | SupplierPart | Pick<OrderItem, 'name' | 'cost'> | null
 
 export interface WorkPrice {

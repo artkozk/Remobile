@@ -6,12 +6,13 @@ export type Supplier = string
 export interface StockMovement {
   id: string
   at: string
-  type: 'Поступление' | 'Списание' | 'Установка в заказ' | 'Возврат из заказа' | 'Инвентаризация'
+  type: 'Поступление' | 'Списание' | 'Установка в заказ' | 'Возврат из заказа' | 'Инвентаризация' | 'Продажа' | 'Возврат продажи'
   quantity: number
   before: number
   after: number
   orderId?: string
   orderNumber?: string
+  saleId?: string
   comment?: string
 }
 
@@ -49,6 +50,7 @@ export interface SupplierPart {
   quality?: string
   availability?: string
   priceType?: string
+  priceBasis?: 'personal' | 'base'
   retailPrice?: number
 }
 
@@ -75,6 +77,7 @@ export interface RepairRule {
 
 export interface OrderItem {
   id: string
+  code?: string
   kind: 'work' | 'part'
   refId?: string
   name: string
@@ -101,6 +104,10 @@ export interface RepairOrder {
   dueDate: string
   readyAt?: string
   issuedAt?: string
+  returnedAt?: string
+  returnReason?: string
+  receivedPrepayment?: number
+  refundedAfterIssue?: number
   status: OrderStatus
   orderType?: string
   customer: { name: string; phone: string; inn?: string }
@@ -147,6 +154,7 @@ export interface PricingSettings {
 }
 
 export interface AppSettings {
+  supplierDiscounts?: Partial<Record<SupplierPart['supplier'], number>>
   company: string
   address: string
   phone: string
@@ -175,6 +183,8 @@ export interface CashTransaction {
   category: string
   balanceAfter: number
   orderId?: string
+  locked?: boolean
+  saleId?: string
   employeeId?: string
   employeeName?: string
   recipient?: string
@@ -189,4 +199,25 @@ export interface CashState {
   transactions: CashTransaction[]
 }
 
-export type Page = 'dashboard' | 'orders' | 'warehouse' | 'customers' | 'suppliers' | 'payroll' | 'finance' | 'settings'
+export interface SaleLine {
+  partId: string
+  name: string
+  code: string
+  quantity: number
+  price: number
+  cost: number
+}
+
+export interface Sale {
+  id: string
+  number: string
+  at: string
+  customer: string
+  accountId: string
+  method: PaymentMethod
+  lines: SaleLine[]
+  total: number
+  returnedAt?: string
+}
+
+export type Page = 'dashboard' | 'orders' | 'sales' | 'warehouse' | 'customers' | 'suppliers' | 'payroll' | 'finance' | 'settings'

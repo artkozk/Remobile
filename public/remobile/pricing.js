@@ -1,0 +1,52 @@
+import {partService} from './shared.js';
+import {canonicalDevice} from './device-model.js';
+
+export const GRADE_LABELS={ref:'Переклеенный оригинал',hardoled:'Hard OLED',softoled:'Soft OLED',original:'Заводской оригинал',servicepack:'Service Pack',incell:'InCell',lcd:'LCD / TFT',copy:'Копия',unknown:'Качество не указано'};
+export function partGrade(p){
+  if(GRADE_LABELS[p.grade])return p.grade;
+  const name=String(p.quality||'')+' '+String(p.name||'');
+  if(/перекле|восстанов|refurb|\bref\b/iu.test(name))return 'ref';
+  if(/soft\s*oled/iu.test(name))return 'softoled';
+  if(/hard\s*oled/iu.test(name))return 'hardoled';
+  if(/service\s*pack|сервис.{0,10}пак/iu.test(name))return 'servicepack';
+  if(/ориг(?:инал)?(?=$|[^\p{L}])|\borig(?:inal)?\b/iu.test(name))return 'original';
+  if(/in[\s-]*cell/iu.test(name))return 'incell';
+  if(/\blcd\b|\btft\b|\bips\b/iu.test(name))return 'lcd';
+  if(/копи|\bcopy\b/iu.test(name))return 'copy';
+  return 'unknown';
+}
+export function partFrame(p){if(['with','without'].includes(p.frame))return p.frame;return /без\s*рам/iu.test(p.name)?'without':/(?:с\s*рам|в\s*рам)/iu.test(p.name)?'with':'unknown';}
+export function blockedPart(part,device){let model='';try{model=canonicalDevice(device);}catch{}return /^iphone\b/.test(model)&&partService(part)==='display'&&['incell','lcd','copy'].includes(partGrade(part));}
+const quoteStepKopeks=50000;
+export const roundRepairQuote=value=>Math.ceil(value/quoteStepKopeks)*quoteStepKopeks;
+function policyCharge(device,service,price,grade){
+  if(service==='glass')return {charge:Math.max(0,50000-price),minimum:50000};
+  if(service==='battery')return {charge:200000,minimum:price+150000};
+  if(service!=='display')return {charge:({housing:250000,charging:200000,camera:250000,speaker:150000,joystick:200000})[service]??250000,minimum:0};
+  const iphone=/^iphone\s+(\d+)(.*)/.exec(device),flagship=iphone&&Number(iphone[1])>=16;
+  let charge=price<=100000?150000:price<=300000?250000:price<=800000?350000:price<=2000000?450000:550000;
+  if(['ref','hardoled','softoled','original','servicepack'].includes(grade))charge=Math.max(charge,250000);
+  if(flagship)charge=Math.max(charge,/pro/.test(iphone[2])?(['ref','original','servicepack'].includes(grade)?700000:600000):500000);
+  return {charge,minimum:price<=100000?250000:0};
+}
+export function estimateRepair({device,part,source='supplier',history=[],manualLaborKopeks=null,otherPartsKopeks=0}={}){
+  const model=canonicalDevice(device),service=partService(part),grade=partGrade(part),price=source==='stock'?part.unitCost:part.price;
+  if(!Number.isSafeInteger(price)||price<0)throw new Error('Цена детали не подтверждена.');
+  const delivery=source==='stock'||service==='glass'?0:15000,policy=policyCharge(model,service,price,grade);
+  let samples=history.filter(h=>h.model===model&&h.serviceId===service&&Number.isSafeInteger(h.partCostKopeks)&&h.partCostKopeks>=0&&h.repairKopeks>h.partCostKopeks);
+  const frame=partFrame(part);samples=samples.filter(h=>frame==='unknown'||h.frame==='unknown'||h.frame===frame);
+  const sameGrade=samples.filter(h=>h.grade===grade);if(sameGrade.length)samples=sameGrade;
+  samples.sort((a,b)=>String(b.at).localeCompare(String(a.at)));const anchor=samples[0];
+  let laborCharge=policy.charge,total,basis='Правила сервиса',explanation='Работа зависит от модели, вида ремонта и цены детали.';
+  if(Number.isSafeInteger(manualLaborKopeks)&&manualLaborKopeks>=0){total=price+manualLaborKopeks+delivery;basis='Цена работы задана вручную';}
+  else if(anchor){
+    laborCharge=anchor.repairKopeks-anchor.partCostKopeks;
+    if(price>anchor.partCostKopeks||grade!==anchor.grade)laborCharge=Math.max(laborCharge,policy.charge);
+    total=price===anchor.partCostKopeks&&grade===anchor.grade?anchor.repairKopeks:Math.max(policy.minimum,price+laborCharge);
+    basis='По прошлому ремонту';explanation=`Та же модель и работа: деталь ${anchor.partCostKopeks/100} ₽, ремонт ${anchor.repairKopeks/100} ₽. Учтена разница закупки.`;
+  }else{total=Math.max(policy.minimum,price+laborCharge);}
+  const labor=Math.max(0,total-price-delivery);
+  const subtotal=total+otherPartsKopeks;
+  const repairKopeks=roundRepairQuote(subtotal);
+  return {partKopeks:price,laborKopeks:labor,deliveryKopeks:Math.min(delivery,total-price),roundingKopeks:repairKopeks-subtotal,repairKopeks,otherPartsKopeks,basis,explanation,historyAt:anchor?.at||null,grade,blocked:blockedPart(part,device)};
+}

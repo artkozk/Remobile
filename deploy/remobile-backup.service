@@ -1,0 +1,18 @@
+[Unit]
+Description=Back up the ReMobile SQLite workspace
+After=remobile.service
+
+[Service]
+Type=oneshot
+User=remobile
+Group=remobile
+WorkingDirectory=/opt/remobile/current
+Environment=REMOBILE_DB=/var/lib/remobile/remobile.sqlite REMOBILE_BACKUPS=/var/lib/remobile/backups
+ExecStart=/usr/bin/node scripts/backup-self-host.mjs
+StateDirectory=remobile
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

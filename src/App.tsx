@@ -1,26 +1,36 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowDownToLine, ArrowRight, BadgeRussianRuble, Bell, Box, CheckCircle2, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, Columns3, LayoutDashboard, Menu, Package, PackagePlus, Plus, RefreshCw, Search, Settings, ShoppingCart, SlidersHorizontal, Store, Upload, Users, WalletCards, Wrench, X } from 'lucide-react'
-import { initialCashState, initialSettings, supplierParts } from './data'
-import { inferredRepairRules } from './generated/repairPrices'
-import { inferDeviceType, inferPart, orderTotals, ruleFor } from './lib/domain'
-import { readDatabaseValue, writeDatabaseValue } from './lib/database'
-import { fuzzyFilter, money, shortDate } from './lib/search'
-import type { AppSettings, CashState, OrderStatus, Page, Part, PaymentMethod, RepairOrder, RepairRule, SupplierPart } from './types'
-import { PriceSettings } from './components/PriceSettings'
-import { NewOrder } from './components/NewOrder'
-import { OrderDetails } from './components/OrderDetails'
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { ArrowDownToLine, ArrowRight, BadgeRussianRuble, Bell, Box, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Columns3, LayoutDashboard, Menu, Package, PackagePlus, Plus, ReceiptText, RefreshCw, Search, Settings, ShoppingCart, SlidersHorizontal, Store, Upload, Users, WalletCards, Wrench, X } from 'lucide-react'
+import { initialSettings } from './data'
+import { inferPart, orderTotals, ruleFor } from './lib/domain'
+import { useWorkspaceOrders } from './lib/useWorkspaceOrders'
+import { useOperations } from './lib/useOperations'
+import { returnSale, sellParts, type SaleInput } from './lib/sales'
+import { fuzzyFilter, money, normalize, shortDate } from './lib/search'
+import type { AppSettings, CashState, OrderStatus, Page, Part, PaymentMethod, RepairOrder, RepairRule } from './types'
 import { StatusControl } from './components/StatusControl'
-import { PrintDocument, type DocumentType } from './components/PrintDocument'
-import { WarehouseForm } from './components/WarehouseForm'
-import { WarehouseDetails } from './components/WarehouseDetails'
-import { Finance } from './components/Finance'
-import { Payroll, type SalaryPayment } from './components/Payroll'
+import type { DocumentType } from './components/PrintDocument'
+import type { SalaryPayment } from './components/Payroll'
 import { orderDay } from './lib/date'
-import { appendTransaction, mergeImportedCash, transactionId } from './lib/finance'
-import { createPartWithMovement, mergeImportedPartPrices, reconcileOrderStock } from './lib/inventory'
-import { mergeSupplierParts, requestSupplierParts } from './lib/useSuppliers'
+import { appendTransaction, transactionId } from './lib/finance'
+import { createPartWithMovement, reconcileOrderStock } from './lib/inventory'
+import { applyOrderAction, isClosedOrder, postOrderTenders, type OrderAction } from './lib/orderClosure'
+import type { ClosureMode } from './components/OrderClosureDialog'
+import { PeriodReport } from './components/PeriodReport'
+import { mergeSupplierParts, pricedSupplierPart, requestSupplierParts, useSupplierCatalog } from './lib/useSuppliers'
 import { parseSupplierPriceFile } from './lib/supplierImport'
+import type { SupplierImportOptions } from './components/SupplierImportDialog'
 import './App.css'
+
+const PriceSettings = lazy(() => import('./components/PriceSettings').then(module => ({ default: module.PriceSettings })))
+const NewOrder = lazy(() => import('./components/NewOrder').then(module => ({ default: module.NewOrder })))
+const OrderDetails = lazy(() => import('./components/OrderDetails').then(module => ({ default: module.OrderDetails })))
+const WarehouseForm = lazy(() => import('./components/WarehouseForm').then(module => ({ default: module.WarehouseForm })))
+const WarehouseDetails = lazy(() => import('./components/WarehouseDetails').then(module => ({ default: module.WarehouseDetails })))
+const Finance = lazy(() => import('./components/Finance').then(module => ({ default: module.Finance })))
+const Payroll = lazy(() => import('./components/Payroll').then(module => ({ default: module.Payroll })))
+const Sales = lazy(() => import('./components/Sales').then(module => ({ default: module.Sales })))
+const SupplierImportDialog = lazy(() => import('./components/SupplierImportDialog').then(module => ({ default: module.SupplierImportDialog })))
+const PrintDocument = lazy(() => import('./components/PrintDocument').then(module => ({ default: module.PrintDocument })))
 
 function useStored<T>(key: string, initial: T, normalize?: (value: T) => T) {
   const [value, setValue] = useState<T>(() => {
@@ -34,32 +44,6 @@ function useStored<T>(key: string, initial: T, normalize?: (value: T) => T) {
   return [value, setValue] as const
 }
 
-const legacyStatuses: Record<string, OrderStatus> = {
-  'Диагностика': 'Новый', 'В работе': 'На ремонте', 'Согласование': 'На согласовании',
-  'Ожидает запчасть': 'Ждет запчасть', 'Отказ': 'Без ремонта',
-}
-
-function migrateOrders(value: RepairOrder[]): RepairOrder[] {
-  if (!Array.isArray(value)) return []
-  const ids = new Set<string>()
-  return value.map((order, index) => {
-    const baseId = order.id || `order-${index}`
-    const id = ids.has(baseId) ? `${baseId}-${index}` : baseId
-    ids.add(id)
-    return {
-      ...order,
-      id,
-      device: { ...order.device, type: inferDeviceType(order.device.type, order.device.brand, order.device.model) },
-      number: order.number.replace(/^R(?=\d)/, 'A'),
-      dueDate: order.dueDate || '',
-      items: (order.items || []).map(item => item.kind === 'work' && !item.salaryPercent ? { ...item, salaryPercent: ruleFor(inferredRepairRules, item.name, inferDeviceType(order.device.type, order.device.brand, order.device.model), order.device.model)?.salaryPercent ?? 20 } : item),
-      master: ['Артемий Кожакин', 'Кожакин Артемий'].includes(order.master) ? 'Кожакин Артемий' : ['Данил Баннов', 'Баннов Данил'].includes(order.master) ? 'Данил Баннов' : order.master,
-      history: (order.history || []).filter(entry => entry.text !== 'Импортировано из LiveSklad'),
-      status: legacyStatuses[order.status] ?? order.status,
-    }
-  })
-}
-
 const orderDate = (value: string) => {
   if (!value) return '—'
   const date = new Date(value)
@@ -70,14 +54,14 @@ const orderDate = (value: string) => {
 
 const nav: { page: Page; label: string; icon: typeof Box }[] = [
   { page: 'dashboard', label: 'Главная', icon: LayoutDashboard }, { page: 'orders', label: 'Заказы', icon: ClipboardList },
-  { page: 'warehouse', label: 'Склад', icon: Box }, { page: 'customers', label: 'Клиенты', icon: Users },
+  { page: 'sales', label: 'Продажи', icon: ReceiptText }, { page: 'warehouse', label: 'Склад', icon: Box }, { page: 'customers', label: 'Клиенты', icon: Users },
   { page: 'suppliers', label: 'Поставщики', icon: ShoppingCart }, { page: 'payroll', label: 'Зарплата', icon: BadgeRussianRuble },
   { page: 'finance', label: 'Финансы', icon: WalletCards }, { page: 'settings', label: 'Настройки', icon: Settings },
 ]
 const titles: Record<Page, [string, string]> = {
   dashboard: ['Главная', 'Всё важное по сервисному центру'], orders: ['Заказы', 'Приём, ремонт и выдача устройств'],
-  warehouse: ['Склад', 'Остатки, совместимость и автоматические группы'], customers: ['Клиенты', 'Контакты и история обращений'],
-  suppliers: ['Поставщики', 'Smart48 и Liberty в одном поиске'], payroll: ['Зарплата', 'Начисления мастерам за выполненные работы'],
+  sales: ['Продажи', 'Розница со склада, оплата и возвраты'], warehouse: ['Склад', 'Остатки, совместимость и автоматические группы'], customers: ['Клиенты', 'Контакты и история обращений'],
+  suppliers: ['Поставщики', 'Smart48 и Liberty Project в одном поиске'], payroll: ['Зарплата', 'Начисления мастерам за выполненные работы'],
   finance: ['Финансы', 'Касса, оплаты и валовая прибыль'], settings: ['Настройки', 'Компания, цены и правила автоматизации'],
 }
 
@@ -88,14 +72,14 @@ function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 
 export default function App() {
-  const [orders, setOrders] = useState<RepairOrder[]>([])
-  const [parts, setParts] = useState<Part[]>([])
-  const [dataReady, setDataReady] = useState(false)
-  const [dataError, setDataError] = useState('')
+  const { orders, updateOrders: setOrders, commitOrder, maxNumber, currentReady, archiveReady, loadError, archiveError, saveError } = useWorkspaceOrders()
+  const { parts, cash: cashState, sales, ready: operationsReady, error: operationsError, change: changeOperations, setParts, setCashState } = useOperations(currentReady)
   const [settings, setSettings] = useStored<AppSettings>('remobile-settings-v1', initialSettings, value => ({ ...initialSettings, ...value, pricing: { ...initialSettings.pricing, ...value?.pricing } }))
-  const [cashState, setCashState] = useStored('remobile-cash-v1', initialCashState, value => ({ accounts: Array.isArray(value?.accounts) && value.accounts.length ? value.accounts : initialCashState.accounts, transactions: Array.isArray(value?.transactions) ? value.transactions : [] }))
-  const [priceRules, setPriceRules] = useStored<RepairRule[]>('remobile-repair-rules-v1', inferredRepairRules)
-  const [catalogParts, setCatalogParts] = useStored<SupplierPart[]>('remobile-supplier-catalog-v1', supplierParts, value => Array.isArray(value) && value.length ? value : supplierParts)
+  const [savedPriceRules, setPriceRules] = useStored<RepairRule[] | null>('remobile-repair-rules-v1', null)
+  const [baseRules, setBaseRules] = useState<RepairRule[] | null>(null)
+  const [pricingError, setPricingError] = useState('')
+  const priceRules = savedPriceRules ?? baseRules ?? []
+  const { parts: catalogParts, save: saveCatalog, ready: catalogReady, error: catalogError } = useSupplierCatalog(currentReady)
   const [page, setPage] = useState<Page>('orders')
   const [newOrder, setNewOrder] = useState(false)
   const [orderPreset, setOrderPreset] = useState<{ brand: string; model: string; issue: string; partId: string } | null>(null)
@@ -103,13 +87,19 @@ export default function App() {
   const [warehouseEdit, setWarehouseEdit] = useState<Part | null>(null)
   const [selectedWarehousePartId, setSelectedWarehousePartId] = useState<string | null>(null)
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
-  const [print, setPrint] = useState<{ type: DocumentType; order: RepairOrder } | null>(null)
+  const [print, setPrint] = useState<{ types: DocumentType[]; order: RepairOrder } | null>(null)
+  const [closure, setClosure] = useState<{ orderId: string; mode: ClosureMode } | null>(null)
   const [query, setQuery] = useState('')
   const [globalQuery, setGlobalQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState('Все заказы')
+  const deferredQuery = useDeferredValue(query)
+  const deferredGlobalQuery = useDeferredValue(globalQuery)
+  const [statusFilter, setStatusFilter] = useState('Актуальные')
   const [category, setCategory] = useState('Все группы')
   const [lowStock, setLowStock] = useState(false)
   const [supplier, setSupplier] = useState('Все')
+  const [supplierPage, setSupplierPage] = useState(1)
+  const [availableOnly, setAvailableOnly] = useState(false)
+  const [showSupplierImport, setShowSupplierImport] = useState(false)
   const [supplierLoading, setSupplierLoading] = useState(false)
   const [supplierError, setSupplierError] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
@@ -121,85 +111,122 @@ export default function App() {
   const [showTableSettings, setShowTableSettings] = useState(false)
   const [deviceFilter, setDeviceFilter] = useState('Все типы')
   const [compactRows, setCompactRows] = useState(false)
-  const selectedOrder = orders.find(o => o.id === selectedOrderId)
   const selectedWarehousePart = parts.find(part => part.id === selectedWarehousePartId)
 
   useEffect(() => {
+    if (!currentReady) return
     let active = true
-    const load = async () => {
-      try {
-        const response = await fetch('/data/livesklad.json')
-        if (!response.ok) throw new Error('Не удалось загрузить импортированную базу')
-        const imported = await response.json() as { orders: RepairOrder[]; parts: Part[]; cash?: CashState }
-        const [savedOrders, savedParts] = await Promise.all([
-          readDatabaseValue<RepairOrder[]>('orders'), readDatabaseValue<Part[]>('parts'),
-        ])
-        if (!active) return
-        setOrders(migrateOrders(savedOrders ?? imported.orders))
-        const initialParts = savedParts ?? imported.parts
-        const migratePrices = Boolean(savedParts) && localStorage.getItem('remobile-stock-prices-v2') !== 'done'
-        setParts(migratePrices ? mergeImportedPartPrices(initialParts, imported.parts) : initialParts)
-        localStorage.setItem('remobile-stock-prices-v2', 'done')
-        setCashState(current => mergeImportedCash(current, imported.cash))
-      } catch {
-        if (active) setDataError('База не загрузилась. Проверьте файл данных и обновите страницу.')
-      } finally {
-        if (active) setDataReady(true)
-      }
-    }
-    void load()
+    void import('./generated/repairPrices').then(({ inferredRepairRules }) => {
+      if (active) setBaseRules(inferredRepairRules)
+    }, () => {
+      if (active) setPricingError('Прайс работ не загрузился. Обновите страницу.')
+    })
     return () => { active = false }
-  }, [setCashState])
-  useEffect(() => { if (dataReady && orders.length) void writeDatabaseValue('orders', orders) }, [dataReady, orders])
-  useEffect(() => { if (dataReady && parts.length) void writeDatabaseValue('parts', parts) }, [dataReady, parts])
+  }, [currentReady])
   useEffect(() => { if (toast) { const id = setTimeout(() => setToast(''), 3000); return () => clearTimeout(id) } }, [toast])
-  useEffect(() => { setQuery(''); setGlobalQuery('') }, [page])
   useEffect(() => { setOrderPage(1); setWarehousePage(1); setCustomerPage(1) }, [query, statusFilter, category, lowStock, deviceFilter])
 
-  const totals = useMemo(() => orders.reduce((acc, order) => {
-    const t = orderTotals(order); acc.revenue += t.total; acc.cost += t.cost; acc.payroll += t.payroll
-    if (order.status === 'Выдан') acc.paid += t.total
-    return acc
-  }, { revenue: 0, cost: 0, payroll: 0, paid: 0 }), [orders])
-  const activeOrders = orders.filter(o => !['Выдан', 'Без ремонта'].includes(o.status))
-  const readyOrders = orders.filter(o => o.status === 'Готов')
-  const lowParts = parts.filter(p => p.stock <= p.minStock)
-  const nextNumber = `A${String(Math.max(3008, ...orders.map(o => Number(o.number.replace(/\D/g, '')) || 0)) + 1).padStart(6, '0')}`
+  const pricedOrders = useMemo(() => {
+    if (!baseRules) return orders
+    const byName = new Map<string, RepairRule[]>()
+    for (const rule of baseRules) {
+      for (const name of new Set([rule.issue, rule.workName, ...(rule.aliases ?? [])].map(normalize))) {
+        const rules = byName.get(name)
+        if (rules) rules.push(rule)
+        else byName.set(name, [rule])
+      }
+    }
+    const rates = new Map<string, number>()
+    return orders.map(order => ({
+      ...order,
+      items: order.items.map(item => {
+        if (item.kind !== 'work' || item.salaryPercent) return item
+        const key = JSON.stringify([item.name, order.device.type, order.device.model])
+        let salaryPercent = rates.get(key)
+        if (salaryPercent === undefined) {
+          const candidates = byName.get(normalize(item.name)) ?? []
+          salaryPercent = ruleFor(candidates, item.name, order.device.type, order.device.model)?.salaryPercent ?? 20
+          rates.set(key, salaryPercent)
+        }
+        return { ...item, salaryPercent }
+      }),
+    }))
+  }, [orders, baseRules])
+  const activeOrders = useMemo(() => orders.filter(o => !['Выдан', 'Без ремонта'].includes(o.status)), [orders])
+  const readyOrders = useMemo(() => orders.filter(o => o.status === 'Готов'), [orders])
+  const lowParts = useMemo(() => parts.filter(p => p.stock <= p.minStock), [parts])
+  const nextNumber = `A${String(maxNumber + 1).padStart(6, '0')}`
+  const selectedOrder = pricedOrders.find(order => order.id === selectedOrderId)
+  const canCreateOrder = operationsReady && Boolean(baseRules)
+  const hasReports = archiveReady && Boolean(baseRules)
+  const openNewOrder = () => { if (canCreateOrder) setNewOrder(true) }
 
-  const navigate = (target: Page) => { setPage(target); setMobileNav(false); setSelectedOrderId(null) }
-  const recordOrderPayment = (order: RepairOrder, amount: number, accountId: string, method: PaymentMethod) => {
-    if (amount <= 0) return 'Введите сумму больше нуля'
-    const balance = orderTotals(order).balance
-    if (amount > balance + 0.001) return 'Сумма превышает остаток оплаты по заказу'
-    if (!cashState.accounts.some(account => account.id === accountId && !account.archived)) return 'Выберите действующую кассу'
-    setCashState(current => appendTransaction(current, { id: transactionId(), document: order.number, at: new Date().toISOString(), accountId, amount, method, category: 'Оплата за заказ', orderId: order.id, recipient: order.customer.name, comment: amount < balance ? 'Частичная оплата' : undefined }))
-    setOrders(current => current.map(item => item.id === order.id ? { ...item, prepayment: item.prepayment + amount, history: [...item.history, { id: crypto.randomUUID(), at: new Date().toISOString(), text: `Оплата ${money(amount)} · ${method}` }] } : item))
-    setToast(`Оплата ${money(amount)} проведена`)
+  const navigate = (target: Page) => { setPage(target); setMobileNav(false); setSelectedOrderId(null); setClosure(null); setQuery(''); setGlobalQuery('') }
+  const openClosure = (order: RepairOrder, mode: ClosureMode) => {
+    setSelectedOrderId(order.id)
+    setClosure({ orderId: order.id, mode })
+  }
+  const executeOrderAction = async (order: RepairOrder, action: OrderAction, documents: DocumentType[] = []) => {
+    const previous = orders.find(item => item.id === order.id)
+    if (!previous) return 'Заказ не найден'
+    const at = new Date().toISOString()
+    try {
+      const result = applyOrderAction(order, action, at)
+      const error = await commitOrder(previous, result.order, write => changeOperations(ledger => {
+        const cash = postOrderTenders(ledger.cash, result.order, result.events, at, result.comment, action.kind !== 'pay')
+        const parts = action.kind === 'return' ? reconcileOrderStock(ledger.parts, previous, result.order) : ledger.parts
+        return { ...ledger, parts, cash }
+      }, write))
+      if (error) return error
+      setToast(result.note.split(' · ')[0])
+      setClosure(null)
+      if (documents.length) setPrint({ types: documents, order: result.order })
+      return ''
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Операцию не удалось провести'
+    }
+  }
+  const recordOrderPayment = (order: RepairOrder, amount: number, accountId: string, method: PaymentMethod) =>
+    executeOrderAction(order, { kind: 'pay', payment: { amount, accountId, method } })
+  const saveStockPart = async (part: Part) => {
+    const error = await changeOperations(ledger => {
+      if (ledger.parts.some(item => item.code.toLowerCase() === part.code.toLowerCase())) throw new Error('Товар с таким кодом уже есть на складе')
+      return { ...ledger, parts: [createPartWithMovement(part), ...ledger.parts] }
+    })
+    if (!error) setToast(`Товар «${part.name}» добавлен на склад`)
+    return error
+  }
+  const createOrder = async (order: RepairOrder, printReceipt = false, payment?: { accountId: string; method: PaymentMethod }): Promise<string> => {
+    const error = await commitOrder(undefined, order, write => changeOperations(ledger => {
+      const nextParts = reconcileOrderStock(ledger.parts, null, order)
+      const cash = payment && order.prepayment > 0 ? postOrderTenders(ledger.cash, order, [{ ...payment, amount: order.prepayment }], order.createdAt, 'Предоплата при приёме') : ledger.cash
+      return nextParts === ledger.parts && cash === ledger.cash ? ledger : { ...ledger, parts: nextParts, cash }
+    }, write))
+    if (error) return error
+    navigate('orders')
+    setStatusFilter('Актуальные')
+    setOrderPage(1)
+    setNewOrder(false); setOrderPreset(null); setSelectedOrderId(order.id); setToast(`Заказ ${order.number} создан, остатки обновлены`)
+    if (printReceipt) setPrint({ types: ['Квитанция о приёме'], order })
     return ''
   }
-  const createOrder = (order: RepairOrder, printReceipt = false, payment?: { accountId: string; method: PaymentMethod }): string => {
-    let nextParts: Part[]
-    try { nextParts = reconcileOrderStock(parts, null, order) } catch (cause) { return cause instanceof Error ? cause.message : 'Не удалось списать запчасти' }
-    setOrders(current => [order, ...current])
-    if (payment && order.prepayment > 0) setCashState(current => appendTransaction(current, { id: transactionId(), document: order.number, at: new Date().toISOString(), accountId: payment.accountId, amount: order.prepayment, method: payment.method, category: 'Оплата за заказ', orderId: order.id, recipient: order.customer.name, comment: 'Предоплата при приёме' }))
-    setParts(nextParts)
-    setNewOrder(false); setOrderPreset(null); setSelectedOrderId(order.id); setPage('orders'); setToast(`Заказ ${order.number} создан, остатки обновлены`)
-    if (printReceipt) setPrint({ type: 'Квитанция о приёме', order })
-    return ''
-  }
-  const updateOrder = (next: RepairOrder): string => {
+  const updateOrder = async (next: RepairOrder): Promise<string> => {
     const previous = orders.find(o => o.id === next.id)
     if (!previous) return 'Заказ не найден'
-    const itemsChanged = JSON.stringify(previous.items) !== JSON.stringify(next.items)
+    const priorItems = pricedOrders.find(o => o.id === next.id)?.items ?? previous.items
+    const itemsChanged = JSON.stringify(priorItems) !== JSON.stringify(next.items)
+    if (isClosedOrder(previous) && itemsChanged) return 'Позиции закрытого заказа доступны для просмотра'
     const savedOrder = itemsChanged ? { ...next, totalOverride: null, costOverride: null } : next
-    let nextParts: Part[]
-    try { nextParts = reconcileOrderStock(parts, previous, savedOrder) } catch (cause) { const message = cause instanceof Error ? cause.message : 'Не удалось обновить остатки'; setToast(message); return message }
-    setParts(nextParts)
-    setOrders(current => current.map(o => o.id === next.id ? savedOrder : o)); setToast('Заказ сохранён')
+    const error = await commitOrder(previous, savedOrder, write => changeOperations(ledger => {
+      const nextParts = reconcileOrderStock(ledger.parts, previous, savedOrder)
+      return nextParts === ledger.parts ? ledger : { ...ledger, parts: nextParts }
+    }, write))
+    if (error) { setToast(error); return error }
+    setToast('Заказ сохранён')
     return ''
   }
   const paySalary = (payment: SalaryPayment): string => {
-    const dayOrders = orders.filter(order => order.master === payment.employee.name && order.status !== 'Без ремонта' && orderDay(order) === payment.day)
+    const dayOrders = pricedOrders.filter(order => order.master === payment.employee.name && order.status !== 'Без ремонта' && orderDay(order) === payment.day)
     const accrued = dayOrders.reduce((sum, order) => sum + orderTotals(order).payroll, 0)
     const paid = cashState.transactions.filter(transaction => transaction.category === 'Выплата заработной платы' && transaction.employeeId === payment.employee.id && transaction.payrollKey === payment.day).reduce((sum, transaction) => sum + Math.abs(transaction.amount), 0)
     const due = Math.max(0, accrued - paid)
@@ -211,17 +238,30 @@ export default function App() {
   }
 
   const globalResults = useMemo(() => {
-    if (!globalQuery.trim()) return []
-    const orderResults = fuzzyFilter(orders, globalQuery, o => `${o.number} ${o.customer.name} ${o.customer.phone} ${o.device.brand} ${o.device.model} ${o.problem}`).slice(0, 4).map(o => ({ kind: 'order' as const, order: o, title: `${o.device.brand} ${o.device.model}`, subtitle: `${o.number} · ${o.customer.name}` }))
-    const partResults = fuzzyFilter(parts, globalQuery, p => `${p.code} ${p.name} ${p.brand} ${p.models.join(' ')} ${p.category}`).slice(0, 3).map(p => ({ kind: 'part' as const, part: p, title: p.name, subtitle: `${p.category} · ${p.stock} шт.` }))
+    if (!deferredGlobalQuery.trim()) return []
+    const orderResults = fuzzyFilter(orders, deferredGlobalQuery, o => `${o.number} ${o.customer.name} ${o.customer.phone} ${o.device.brand} ${o.device.model} ${o.problem}`).slice(0, 4).map(o => ({ kind: 'order' as const, order: o, title: `${o.device.brand} ${o.device.model}`, subtitle: `${o.number} · ${o.customer.name}` }))
+    const partResults = fuzzyFilter(parts, deferredGlobalQuery, p => `${p.code} ${p.name} ${p.brand} ${p.models.join(' ')} ${p.category}`).slice(0, 3).map(p => ({ kind: 'part' as const, part: p, title: p.name, subtitle: `${p.category} · ${p.stock} шт.` }))
     return [...orderResults, ...partResults]
-  }, [globalQuery, orders, parts])
+  }, [deferredGlobalQuery, orders, parts])
 
-  const changeOrderStatus = (order: RepairOrder, status: OrderStatus) => updateOrder({
-    ...order,
-    status,
-    history: [...order.history, { id: crypto.randomUUID(), at: new Date().toISOString(), text: `Статус изменён на «${status}»` }],
-  })
+  const changeOrderStatus = (order: RepairOrder, status: OrderStatus) => {
+    if (!operationsReady) { setToast('Склад и касса ещё загружаются'); return '' }
+    const current = pricedOrders.find(item => item.id === order.id) ?? order
+    if (status === 'Выдан' || status === 'Без ремонта') {
+      if (isClosedOrder(current)) { setToast('Заказ уже закрыт'); return '' }
+      openClosure(current, status === 'Выдан' ? 'issue' : 'return')
+      return ''
+    }
+    const at = new Date().toISOString()
+    return updateOrder({
+      ...current,
+      status,
+      readyAt: status === 'Готов' ? at : undefined,
+      issuedAt: isClosedOrder(current) ? undefined : current.issuedAt,
+      returnedAt: isClosedOrder(current) ? undefined : current.returnedAt,
+      history: [...current.history, { id: crypto.randomUUID(), at, text: `Статус изменён на «${status}»` }],
+    })
+  }
 
   const orderTable = (rows: RepairOrder[]) => <div className="table-wrap orders-table-wrap"><table className={`data-table orders-table ${compactRows ? 'compact-rows' : ''}`}><thead><tr><th>Заказ</th><th>Быстрые фильтры</th><th>Статус</th><th>Крайний срок</th><th>Тип заказа</th><th>Тип устройства</th><th>Устройство</th><th>Неисправность</th><th>Контрагент</th><th>Сумма</th></tr></thead><tbody>{rows.map(order => <tr key={order.id} onClick={() => setSelectedOrderId(order.id)} tabIndex={0} onKeyDown={e => e.currentTarget === e.target && e.key === 'Enter' && setSelectedOrderId(order.id)}>
     <td><strong>{order.number}</strong><small>{orderDate(order.createdAt)}</small></td>
@@ -233,23 +273,26 @@ export default function App() {
   </tr>)}</tbody></table>{!rows.length && <div className="empty-state"><Search size={24} /><strong>Ничего не найдено</strong><span>Измените запрос или фильтр.</span></div>}</div>
 
   const renderDashboard = () => <>
-    <div className="metrics"><button onClick={() => navigate('orders')}><span className="metric-icon blue"><Wrench size={20} /></span><div><small>Сейчас в работе</small><strong>{activeOrders.length}</strong><span>{readyOrders.length} готовы к выдаче</span></div><ArrowRight size={18} /></button><button onClick={() => navigate('finance')}><span className="metric-icon green"><CircleDollarSign size={20} /></span><div><small>Оплачено</small><strong>{money(totals.paid)}</strong><span>По выданным заказам</span></div><ArrowRight size={18} /></button><button onClick={() => navigate('warehouse')}><span className="metric-icon amber"><Package size={20} /></span><div><small>Склад</small><strong>{parts.reduce((s, p) => s + p.stock, 0)}</strong><span>{lowParts.length} требуют пополнения</span></div><ArrowRight size={18} /></button><button onClick={() => navigate('payroll')}><span className="metric-icon slate"><BadgeRussianRuble size={20} /></span><div><small>Начислено мастерам</small><strong>{money(totals.payroll)}</strong><span>За все заказы</span></div><ArrowRight size={18} /></button></div>
-    <div className="dashboard-grid"><section className="panel"><header className="panel-header"><div><h2>Устройства в работе</h2><p>Быстрый доступ к текущим заказам</p></div><button className="text-button" onClick={() => navigate('orders')}>Все заказы <ArrowRight size={16} /></button></header>{orderTable(activeOrders.slice(0, 5))}</section><aside className="dashboard-side"><section className="panel"><header className="panel-header"><div><h2>Требуют внимания</h2><p>Склад и выдача</p></div></header><div className="attention-list">{readyOrders.map(o => <button key={o.id} onClick={() => setSelectedOrderId(o.id)}><span className="attention-icon green"><CheckCircle2 size={18} /></span><span><strong>{o.device.model}</strong><small>{o.number} · готов к выдаче</small></span><ChevronRight size={16} /></button>)}{lowParts.map(p => <button key={p.id} onClick={() => { setPage('warehouse'); setSelectedWarehousePartId(p.id) }}><span className="attention-icon amber"><Package size={18} /></span><span><strong>{p.name}</strong><small>Осталось {p.stock} шт. · минимум {p.minStock}</small></span><ChevronRight size={16} /></button>)}{!readyOrders.length && !lowParts.length && <div className="empty-state">Всё под контролем.</div>}</div></section><section className="panel quick-panel"><span className="quick-icon"><Plus size={23} /></span><h3>Новое устройство</h3><p>Модель и поломка сразу подставят цену и подходящие запчасти.</p><button className="primary-button full" onClick={() => setNewOrder(true)}>Принять в ремонт</button></section></aside></div>
+    <PeriodReport orders={pricedOrders} transactions={cashState.transactions} ready={hasReports && operationsReady} />
+    <div className="dashboard-grid"><section className="panel"><header className="panel-header"><div><h2>Устройства в работе</h2><p>Быстрый доступ к текущим заказам</p></div><button className="text-button" onClick={() => navigate('orders')}>Все заказы <ArrowRight size={16} /></button></header>{orderTable(activeOrders.slice(0, 5))}</section><aside className="dashboard-side"><section className="panel"><header className="panel-header"><div><h2>Требуют внимания</h2><p>Склад и выдача</p></div></header><div className="attention-list">{readyOrders.map(o => <button key={o.id} onClick={() => setSelectedOrderId(o.id)}><span className="attention-icon green"><CheckCircle2 size={18} /></span><span><strong>{o.device.model}</strong><small>{o.number} · готов к выдаче</small></span><ChevronRight size={16} /></button>)}{lowParts.map(p => <button key={p.id} onClick={() => { setPage('warehouse'); setSelectedWarehousePartId(p.id) }}><span className="attention-icon amber"><Package size={18} /></span><span><strong>{p.name}</strong><small>Осталось {p.stock} шт. · минимум {p.minStock}</small></span><ChevronRight size={16} /></button>)}{!readyOrders.length && !lowParts.length && <div className="empty-state">Всё под контролем.</div>}</div></section><section className="panel quick-panel"><span className="quick-icon"><Plus size={23} /></span><h3>Новое устройство</h3><p>Модель и поломка сразу подставят цену и подходящие запчасти.</p><button className="primary-button full" disabled={!canCreateOrder} onClick={openNewOrder}>Принять в ремонт</button></section></aside></div>
   </>
 
   const renderOrders = () => {
-    const filters = ['Все заказы', 'Готовые', 'Выданные', 'В работе', 'Без ремнота']
+    const filters = ['Актуальные', 'Все заказы', 'Готовые', 'Выданные', 'В работе', 'Без ремонта']
     const inWork = (order: RepairOrder) => ['Новый', 'На ремонте', 'На согласовании', 'Ждет запчасть'].includes(order.status)
     const matchesTab = (order: RepairOrder) => statusFilter === 'Все заказы'
+      || (statusFilter === 'Актуальные' && !['Выдан', 'Без ремонта'].includes(order.status))
       || (statusFilter === 'Готовые' && order.status === 'Готов')
       || (statusFilter === 'Выданные' && order.status === 'Выдан')
       || (statusFilter === 'В работе' && inWork(order))
-      || (statusFilter === 'Без ремнота' && order.status === 'Без ремонта')
-    const filtered = fuzzyFilter(orders.filter(o => matchesTab(o) && (deviceFilter === 'Все типы' || o.device.type === deviceFilter)), query, o => `${o.number} ${o.customer.name} ${o.customer.phone} ${o.device.brand} ${o.device.model} ${o.problem} ${o.master}`)
+      || (statusFilter === 'Без ремонта' && order.status === 'Без ремонта')
+    const filtered = fuzzyFilter(orders.filter(o => matchesTab(o) && (deviceFilter === 'Все типы' || o.device.type === deviceFilter)), deferredQuery, o => `${o.number} ${o.customer.name} ${o.customer.phone} ${o.device.brand} ${o.device.model} ${o.problem} ${o.master}`)
     const pageRows = filtered.slice((orderPage - 1) * 20, orderPage * 20)
-    const tabCount = (filter: string) => filter === 'Готовые' ? orders.filter(o => o.status === 'Готов').length : filter === 'В работе' ? orders.filter(inWork).length : null
+    const tabCount = (filter: string) => filter === 'Актуальные' ? activeOrders.length : filter === 'Готовые' ? readyOrders.length : filter === 'В работе' ? orders.filter(inWork).length : null
     return <>
-      <header className="page-heading orders-heading"><h1>Заказы</h1><div className="page-actions"><button className="secondary-button export-button" onClick={() => downloadCsv('remobile-orders.csv', [['Номер', 'Статус', 'Устройство', 'Клиент', 'Сумма'], ...filtered.map(o => [o.number, o.status, `${o.device.brand} ${o.device.model}`, o.customer.name, orderTotals(o).total])])}><ArrowDownToLine size={16} />Экспорт</button><button className="primary-button" onClick={() => setNewOrder(true)}><Plus size={17} />Создать</button></div></header>
+      <header className="page-heading orders-heading"><h1>Заказы</h1><div className="page-actions"><button className="secondary-button export-button" disabled={!archiveReady} onClick={() => downloadCsv('remobile-orders.csv', [['Номер', 'Статус', 'Устройство', 'Клиент', 'Сумма'], ...filtered.map(o => [o.number, o.status, `${o.device.brand} ${o.device.model}`, o.customer.name, orderTotals(o).total])])}><ArrowDownToLine size={16} />Экспорт</button><button className="primary-button" disabled={!canCreateOrder} onClick={openNewOrder}><Plus size={17} />Создать</button></div></header>
+      {!currentReady && <p className="workspace-status" role="status">{loadError || 'Загружаются актуальные заказы…'}</p>}
+      {currentReady && !archiveReady && <p className="workspace-status" role="status">{archiveError || 'Архив подгружается в фоне. Доступны актуальные и последние заказы.'}</p>}
       <div className="order-search input-with-icon"><Search size={17} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Поиск…" aria-label="Поиск по заказам" /></div>
       <div className="orders-controls"><div className="filter-chips">{filters.map(filter => <button className={statusFilter === filter ? 'active' : ''} key={filter} onClick={() => setStatusFilter(filter)}>{filter}{tabCount(filter) !== null && <span>{tabCount(filter)}</span>}</button>)}</div><div className="table-actions"><button className="text-button" onClick={() => { setShowOrderFilters(!showOrderFilters); setShowTableSettings(false) }}><SlidersHorizontal size={16} />Фильтры</button><button className="icon-button" onClick={() => { setShowTableSettings(!showTableSettings); setShowOrderFilters(false) }} aria-label="Настройка таблицы" title="Настройка таблицы"><Columns3 size={18} /></button></div></div>
       {showOrderFilters && <div className="inline-settings"><label>Тип устройства<select value={deviceFilter} onChange={e => setDeviceFilter(e.target.value)}><option>Все типы</option>{[...new Set(orders.map(o => o.device.type))].filter(Boolean).sort().map(type => <option key={type}>{type}</option>)}</select></label><button className="text-button" onClick={() => { setDeviceFilter('Все типы'); setQuery('') }}>Сбросить</button></div>}
@@ -269,7 +312,7 @@ export default function App() {
     const customers = [...new Map(orders.map(o => [o.customer.phone || o.customer.name, o.customer])).values()]
     const filtered = fuzzyFilter(customers, query, c => `${c.name} ${c.phone}`)
     const pageRows = filtered.slice((customerPage - 1) * 48, customerPage * 48)
-    return <><div className="toolbar"><div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Имя или телефон…" /></div><button className="primary-button" onClick={() => setNewOrder(true)}><Plus size={18} />Новый заказ</button></div><div className="customer-grid">{pageRows.map(c => { const history = orders.filter(o => (o.customer.phone || o.customer.name) === (c.phone || c.name)); return <button className="customer-card" key={c.phone || c.name} onClick={() => { setPage('orders'); setQuery(c.phone || c.name); setStatusFilter('Все заказы') }}><span className="avatar">{c.name.split(' ').map(x => x[0]).join('').slice(0, 2)}</span><div><strong>{c.name}</strong><span>{c.phone}</span><small>{history.length} {history.length === 1 ? 'заказ' : 'заказа'} · {money(history.reduce((s, o) => s + orderTotals(o).total, 0))}</small></div><ChevronRight size={18} /></button>})}</div><Pagination page={customerPage} total={filtered.length} pageSize={48} onChange={setCustomerPage} /></>
+    return <><div className="toolbar"><div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Имя или телефон…" /></div><button className="primary-button" disabled={!canCreateOrder} onClick={openNewOrder}><Plus size={18} />Новый заказ</button></div><div className="customer-grid">{pageRows.map(c => { const history = orders.filter(o => (o.customer.phone || o.customer.name) === (c.phone || c.name)); return <button className="customer-card" key={c.phone || c.name} onClick={() => { setPage('orders'); setQuery(c.phone || c.name); setStatusFilter('Все заказы') }}><span className="avatar">{c.name.split(' ').map(x => x[0]).join('').slice(0, 2)}</span><div><strong>{c.name}</strong><span>{c.phone}</span><small>{history.length} {history.length === 1 ? 'заказ' : 'заказа'} · {money(history.reduce((s, o) => s + orderTotals(o).total, 0))}</small></div><ChevronRight size={18} /></button>})}</div><Pagination page={customerPage} total={filtered.length} pageSize={48} onChange={setCustomerPage} /></>
   }
 
   const refreshSupplierCatalog = async () => {
@@ -277,46 +320,73 @@ export default function App() {
     setSupplierLoading(true); setSupplierError('')
     try {
       const result = await requestSupplierParts(query.trim())
-      setCatalogParts(current => mergeSupplierParts(current, result.items))
+      if (result.items.length) await saveCatalog(current => mergeSupplierParts(current, result.items))
       setSupplierError(result.errors.map(item => `${item.supplier}: ${item.message}`).join(' · '))
-      setToast(`Каталог обновлён: ${result.items.length} товаров`)
+      if (result.items.length || !result.errors.length) setToast(`В открытых каталогах найдено товаров: ${result.items.length}`)
     } catch (cause) {
       setSupplierError(cause instanceof Error ? cause.message : 'Не удалось обновить каталоги')
     } finally { setSupplierLoading(false) }
   }
-  const importSupplierCatalog = async (file: File) => {
-    setSupplierError('')
+  const importSupplierCatalog = async (file: File, options: SupplierImportOptions) => {
+    const bytes = await file.arrayBuffer()
+    let contents: string
     try {
-      const imported = parseSupplierPriceFile(await file.text(), supplier === 'Liberty' ? 'Liberty' : 'Smart48')
-      setCatalogParts(current => mergeSupplierParts(current, imported))
-      setToast(`Импортировано товаров: ${imported.length}`)
-    } catch (cause) { setSupplierError(cause instanceof Error ? cause.message : 'Не удалось импортировать прайс') }
+      contents = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    } catch { contents = new TextDecoder('windows-1251').decode(bytes) }
+    const imported = parseSupplierPriceFile(contents, options.supplier).map(part => ({
+      ...part, priceBasis: options.basis, priceType: options.basis === 'personal' ? 'Персональная цена из файла' : 'Базовая цена из файла',
+    }))
+    if (imported.some(part => part.supplier !== options.supplier)) throw new Error('Файл содержит позиции другого поставщика')
+    await saveCatalog(current => mergeSupplierParts(options.full ? current.filter(part => part.supplier !== options.supplier) : current, imported))
+    setSupplier(options.supplier)
+    setSupplierPage(1)
+    setQuery('')
+    setAvailableOnly(false)
+    setSupplierError('')
+    setToast(`Импортировано товаров: ${imported.length}`)
   }
+  const filteredSuppliers = useMemo(() => page === 'suppliers'
+    ? fuzzyFilter(catalogParts.filter(part => (supplier === 'Все' || part.supplier === supplier) && (!availableOnly || part.stock > 0)),
+      deferredQuery, part => `${part.name} ${part.supplier} ${part.sku ?? ''} ${part.quality ?? ''} ${part.models.join(' ')} ${part.category}`)
+    : [], [page, catalogParts, supplier, availableOnly, deferredQuery])
   const renderSuppliers = () => {
-    const filtered = fuzzyFilter(catalogParts.filter(p => supplier === 'Все' || p.supplier === supplier), query, p => `${p.name} ${p.supplier} ${p.sku ?? ''} ${p.quality ?? ''} ${p.models.join(' ')} ${p.category}`)
+    const suppliers = ['Smart48', 'Liberty'] as const
+    const pageSize = 24
+    const shownPage = Math.min(supplierPage, Math.max(1, Math.ceil(filteredSuppliers.length / pageSize)))
+    const visible = filteredSuppliers.slice((shownPage - 1) * pageSize, shownPage * pageSize)
     return <>
       <div className="toolbar supplier-toolbar">
-        <div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Например: iPhone 13 дисплей…" aria-label="Поиск у поставщиков" /></div>
-        <div className="segmented">{['Все', 'Smart48', 'Liberty'].map(s => <button key={s} className={supplier === s ? 'active' : ''} onClick={() => setSupplier(s)}>{s}</button>)}</div>
-        <button className="secondary-button" disabled={supplierLoading} onClick={() => void refreshSupplierCatalog()}><RefreshCw size={16} className={supplierLoading ? 'spinning' : ''} />{supplierLoading ? 'Обновление…' : 'Обновить цены'}</button>
-        <label className="secondary-button supplier-import"><Upload size={16} />Импорт цен<input type="file" accept=".json,.csv,application/json,text/csv" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importSupplierCatalog(file) }} /></label>
+        <div className="input-with-icon toolbar-search"><Search size={18} /><input value={query} onChange={e => { setQuery(e.target.value); setSupplierPage(1) }} placeholder="Модель, запчасть или артикул…" aria-label="Поиск у поставщиков" /></div>
+        <div className="segmented">{['Все', ...suppliers].map(s => <button key={s} className={supplier === s ? 'active' : ''} onClick={() => { setSupplier(s); setSupplierPage(1) }}>{s === 'Liberty' ? 'Liberty Project' : s}</button>)}</div>
+        <button className="secondary-button" disabled={!catalogReady || supplierLoading} onClick={() => void refreshSupplierCatalog()}><RefreshCw size={16} className={supplierLoading ? 'spinning' : ''} />{supplierLoading ? 'Обновление…' : 'Обновить цены'}</button>
+        <button className="secondary-button" disabled={!catalogReady} onClick={() => setShowSupplierImport(true)}><Upload size={16} />Импорт прайса</button>
       </div>
-      {supplierError && <p className="supplier-search-status error" role="alert">{supplierError}</p>}
-      {!supplierError && <p className="supplier-search-status">В каталоге {filtered.length} товаров. Цены сохраняются на этом устройстве и используются при создании заказа.</p>}
-      <div className="supplier-grid">{filtered.map(p => <article className="supplier-card" key={p.id}>
+      <div className="supplier-options">
+        <label className="supplier-option"><input type="checkbox" checked={availableOnly} onChange={event => { setAvailableOnly(event.target.checked); setSupplierPage(1) }} />Только в наличии</label>
+        {suppliers.map(name => <label className="supplier-option" key={name}>Скидка {name === 'Liberty' ? 'Liberty Project' : name}, %<input type="number" min="0" max="99" step="0.1" value={settings.supplierDiscounts?.[name] ?? 0} onChange={event => {
+          const discount = Math.max(0, Math.min(99, Number(event.target.value) || 0))
+          setSettings(current => ({ ...current, supplierDiscounts: { ...current.supplierDiscounts, [name]: discount } }))
+        }} /></label>)}
+      </div>
+      {(supplierError || catalogError) && <p className="supplier-search-status error" role="alert">{supplierError || catalogError}</p>}
+      <p className="supplier-search-status">Найдено товаров: {filteredSuppliers.length}. Скидка применяется к базовым и публичным ценам.</p>
+      <div className="supplier-grid">{visible.map(p => <article className="supplier-card" key={p.id}>
         <header><span className={`supplier-logo ${p.supplier.toLowerCase()}`}>{p.supplier === 'Smart48' ? 'S48' : 'LB'}</span>{p.url && <a href={p.url} target="_blank" rel="noreferrer">{p.sku || 'Карточка товара'}</a>}</header>
         <span className="category-badge">{p.category}</span><h3>{p.name}</h3><p>{p.models.join(' · ')}{p.quality ? ` · ${p.quality}` : ''}</p>
-        <footer><div><strong>{money(p.price)}</strong><span>{p.priceType} · {p.availability}</span>{p.retailPrice && <span>Розничная {money(p.retailPrice)}</span>}</div><button className="secondary-button" onClick={() => {
+        <footer><div><strong>{money(pricedSupplierPart(p, settings.supplierDiscounts).price)}</strong><span>{pricedSupplierPart(p, settings.supplierDiscounts).priceType} · {p.availability}</span><span>Проверено {shortDate(p.updatedAt)}</span>{p.retailPrice && <span>Розничная {money(p.retailPrice)}</span>}</div><button className="secondary-button" disabled={!canCreateOrder} onClick={() => {
           const inferred = inferPart(p.name)
           const issue = p.category === 'Дисплеи' ? 'Замена дисплейного модуля' : p.category === 'Аккумуляторы' ? 'Замена аккумулятора' : p.category === 'Разъёмы' ? 'Замена разъема' : p.category === '3D-аналоги' ? 'Дрейф стика' : ''
+          if (!canCreateOrder) return
           setOrderPreset({ brand: inferred.brand === 'Универсальное' ? '' : inferred.brand, model: p.models[0] ?? inferred.models[0] ?? '', issue, partId: p.id }); setNewOrder(true)
         }}>В заказ <ArrowRight size={16} /></button></footer>
       </article>)}</div>
-      {!filtered.length && <div className="empty-state">Совместимые товары не найдены.</div>}
+      {!visible.length && <div className="empty-state">Товары не найдены.</div>}
+      {visible.length > 0 && <footer className="table-footer supplier-catalog-footer"><Pagination page={shownPage} total={filteredSuppliers.length} pageSize={pageSize} onChange={setSupplierPage} /></footer>}
+      {showSupplierImport && <SupplierImportDialog initialSupplier={supplier === 'Liberty' ? 'Liberty' : 'Smart48'} onImport={importSupplierCatalog} onClose={() => setShowSupplierImport(false)} />}
     </>
   }
 
-  const renderPayroll = () => <Payroll orders={orders} accounts={cashState.accounts} transactions={cashState.transactions} onPay={paySalary} onOpenOrder={setSelectedOrderId} onExport={downloadCsv} />
+  const renderPayroll = () => <Payroll orders={pricedOrders} accounts={cashState.accounts} transactions={cashState.transactions} onPay={paySalary} onOpenOrder={setSelectedOrderId} onExport={downloadCsv} />
 
   const updateFinance = (next: CashState) => {
     const payments = (state: CashState) => state.transactions.reduce((result, transaction) => {
@@ -343,7 +413,7 @@ export default function App() {
     }))
   }
 
-  const renderFinance = () => <Finance state={cashState} orders={orders} onChange={updateFinance} onOpenOrder={setSelectedOrderId} onNotify={setToast} onExport={downloadCsv} />
+  const renderFinance = () => <Finance state={cashState} orders={pricedOrders} reportReady={hasReports} onChange={updateFinance} onOpenOrder={setSelectedOrderId} onNotify={setToast} onExport={downloadCsv} />
 
   const renderSettings = () => <div className="settings-layout">
     <section className="panel settings-section"><header><span><Store size={20} /></span><div><h2>Реквизиты и печать</h2><p>Используются в квитанциях, актах и гарантийных талонах.</p></div></header><div className="simple-form"><label>Название компании<input value={settings.company} onChange={e => setSettings({ ...settings, company: e.target.value })} /></label><label>Адрес<input value={settings.address} onChange={e => setSettings({ ...settings, address: e.target.value })} /></label><div className="form-grid two"><label>Телефон<input value={settings.phone} onChange={e => setSettings({ ...settings, phone: e.target.value })} /></label><label>Бесплатное хранение, дней<input type="number" min="0" value={settings.storageDays} onChange={e => setSettings({ ...settings, storageDays: Number(e.target.value) })} /></label></div></div></section>
@@ -365,21 +435,31 @@ export default function App() {
     <button className="primary-button settings-save" onClick={() => setToast('Настройки сохранены')}>Сохранить настройки</button>
   </div>
 
-  if (!dataReady) return <div className="data-loading"><strong>Remobile</strong><span>Загрузка базы LiveSklad…</span></div>
-  if (dataError) return <div className="data-loading"><strong>Remobile</strong><span>{dataError}</span><button className="primary-button" onClick={() => location.reload()}>Обновить</button></div>
+  const submitSale = (input: SaleInput) => changeOperations(ledger => sellParts(ledger, input, new Date().toISOString()))
+  const refundSale = (id: string) => changeOperations(ledger => returnSale(ledger, id, new Date().toISOString()))
+  const operationsPending = <p className="workspace-status" role="status">{operationsError || 'Загружаются склад и касса…'}</p>
+  const loadingSection = <p className="workspace-status" role="status">Загрузка раздела…</p>
 
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav ? 'mobile-open' : ''}`}><div className="brand"><span className="brand-mark"><Wrench size={21} /></span><span><strong>Remobile</strong><small>управление сервисом</small></span><button className="icon-button mobile-close" onClick={() => setMobileNav(false)} aria-label="Закрыть меню"><X size={19} /></button></div><nav>{nav.map(item => { const Icon = item.icon; return <button key={item.page} className={page === item.page ? 'active' : ''} onClick={() => navigate(item.page)}><Icon size={19} /><span>{item.label}</span>{item.page === 'orders' && <b>{activeOrders.length}</b>}{item.page === 'warehouse' && lowParts.length > 0 && <b className="warning-count">{lowParts.length}</b>}</button>})}</nav><div className="sidebar-bottom"><div className="sync-status"><span /><div><strong>Локальное рабочее пространство</strong><small>Изменения сохраняются на устройстве</small></div></div><div className="user-card"><span className="avatar">ДБ</span><div><strong>Данил Баннов</strong><small>Владелец</small></div></div></div></aside>
     {mobileNav && <button className="nav-scrim" onClick={() => setMobileNav(false)} aria-label="Закрыть меню" />}
-    <main className="main-area"><header className="topbar"><button className="icon-button menu-button" onClick={() => setMobileNav(true)} aria-label="Открыть меню"><Menu size={21} /></button><div className="global-search"><Search size={18} /><input value={globalQuery} onChange={e => setGlobalQuery(e.target.value)} placeholder="Поиск по заказам и складу…" aria-label="Глобальный поиск" />{globalQuery && <button className="icon-button" onClick={() => setGlobalQuery('')} aria-label="Очистить"><X size={16} /></button>}{globalResults.length > 0 && <div className="global-results">{globalResults.map(result => <button key={result.kind === 'order' ? result.order.id : result.part.id} onClick={() => { if (result.kind === 'order') setSelectedOrderId(result.order.id); else { setPage('warehouse'); setSelectedWarehousePartId(result.part.id) }; setGlobalQuery('') }}><span>{result.kind === 'order' ? <ClipboardList size={17} /> : <Package size={17} />}</span><div><strong>{result.title}</strong><small>{result.subtitle}</small></div><ChevronRight size={16} /></button>)}</div>}</div><button className="icon-button notification-button" onClick={() => { navigate('dashboard'); setToast(`${readyOrders.length + lowParts.length} событий требуют внимания`) }} aria-label="Уведомления"><Bell size={19} />{readyOrders.length + lowParts.length > 0 && <span />}</button><button className="primary-button top-create" onClick={() => setNewOrder(true)}><Plus size={18} />Новый заказ</button></header>
-      <div className="page-content">{page !== 'orders' && <header className="page-heading"><div><h1>{titles[page][0]}</h1><p>{titles[page][1]}</p></div></header>}{page === 'dashboard' && renderDashboard()}{page === 'orders' && renderOrders()}{page === 'warehouse' && renderWarehouse()}{page === 'customers' && renderCustomers()}{page === 'suppliers' && renderSuppliers()}{page === 'payroll' && renderPayroll()}{page === 'finance' && renderFinance()}{page === 'settings' && renderSettings()}</div>
+    <main className="main-area"><header className="topbar"><button className="icon-button menu-button" onClick={() => setMobileNav(true)} aria-label="Открыть меню"><Menu size={21} /></button><div className="global-search"><Search size={18} /><input value={globalQuery} onChange={e => setGlobalQuery(e.target.value)} placeholder="Поиск по заказам и складу…" aria-label="Глобальный поиск" />{globalQuery && <button className="icon-button" onClick={() => setGlobalQuery('')} aria-label="Очистить"><X size={16} /></button>}{globalResults.length > 0 && <div className="global-results">{globalResults.map(result => <button key={result.kind === 'order' ? result.order.id : result.part.id} onClick={() => { if (result.kind === 'order') setSelectedOrderId(result.order.id); else { setPage('warehouse'); setSelectedWarehousePartId(result.part.id) }; setGlobalQuery('') }}><span>{result.kind === 'order' ? <ClipboardList size={17} /> : <Package size={17} />}</span><div><strong>{result.title}</strong><small>{result.subtitle}</small></div><ChevronRight size={16} /></button>)}</div>}</div><button className="icon-button notification-button" onClick={() => { navigate('dashboard'); setToast(`${readyOrders.length + lowParts.length} событий требуют внимания`) }} aria-label="Уведомления"><Bell size={19} />{readyOrders.length + lowParts.length > 0 && <span />}</button><button className="primary-button top-create" disabled={!canCreateOrder} onClick={openNewOrder}><Plus size={18} />Новый заказ</button></header>
+      <div className="page-content"><Suspense fallback={loadingSection}>{page !== 'orders' && <header className="page-heading"><div><h1>{titles[page][0]}</h1><p>{titles[page][1]}</p></div></header>}{(operationsError || pricingError || saveError) && <p className="workspace-status workspace-error" role="alert">{operationsError || pricingError || saveError}</p>}{page === 'dashboard' && renderDashboard()}{page === 'orders' && renderOrders()}{page === 'sales' && (operationsReady ? <Sales parts={parts} accounts={cashState.accounts} sales={sales} onSale={submitSale} onReturn={refundSale} /> : operationsPending)}{page === 'warehouse' && (operationsReady ? renderWarehouse() : operationsPending)}{page === 'customers' && renderCustomers()}{page === 'suppliers' && renderSuppliers()}{page === 'payroll' && (operationsReady && hasReports ? renderPayroll() : <p className="workspace-status" role="status">{operationsError || archiveError || pricingError || 'Загружаются данные для начислений…'}</p>)}{page === 'finance' && (operationsReady ? renderFinance() : operationsPending)}{page === 'settings' && (baseRules ? renderSettings() : <p className="workspace-status" role="status">{pricingError || 'Загружается прайс работ…'}</p>)}</Suspense></div>
     </main>
-    {newOrder && <NewOrder parts={parts} catalogParts={catalogParts} rules={priceRules} settings={settings} accounts={cashState.accounts} nextNumber={nextNumber} preset={orderPreset} onClose={() => { setNewOrder(false); setOrderPreset(null) }} onCreate={createOrder} />}
-    {selectedOrder && <OrderDetails order={selectedOrder} parts={parts} catalogParts={catalogParts} rules={priceRules} settings={settings} accounts={cashState.accounts} onClose={() => setSelectedOrderId(null)} onUpdate={updateOrder} onPrint={(type, order) => setPrint({ type, order })} onPayment={recordOrderPayment} />}
-    {warehouseForm && <WarehouseForm onClose={() => setWarehouseForm(false)} onSave={part => { setParts(current => [createPartWithMovement(part), ...current]); setWarehouseForm(false); setToast(`${part.name} добавлен в «${part.category}»`) }} />}
+    <Suspense fallback={null}>
+    {newOrder && <NewOrder parts={parts} catalogParts={catalogParts} rules={priceRules} settings={settings} accounts={cashState.accounts} nextNumber={nextNumber} preset={orderPreset} onClose={() => { setNewOrder(false); setOrderPreset(null) }} onCreate={createOrder} onSaveStock={saveStockPart} />}
+    {selectedOrder && !canCreateOrder && <div className="workspace-status" role="status">{operationsError || pricingError || 'Загружаются данные заказа…'}</div>}
+    {selectedOrder && canCreateOrder && <OrderDetails key={selectedOrder.id} order={selectedOrder} parts={parts} catalogParts={catalogParts} rules={priceRules} settings={settings} accounts={cashState.accounts}
+      recentPayment={cashState.transactions.find(transaction => transaction.orderId === selectedOrder.id && transaction.amount > 0)}
+      closureMode={closure?.orderId === selectedOrder.id ? closure.mode : undefined}
+      onOpenClosure={mode => openClosure(selectedOrder, mode)} onCloseClosure={() => setClosure(null)} onClosure={executeOrderAction} onSaveStock={saveStockPart}
+      onClose={() => { setSelectedOrderId(null); setClosure(null) }} onUpdate={updateOrder} onStatus={status => changeOrderStatus(selectedOrder, status)}
+      onPrint={(type, order) => setPrint({ types: [type], order })} onPayment={recordOrderPayment} />}
+    {warehouseForm && <WarehouseForm onClose={() => setWarehouseForm(false)} onSave={async part => { const error = await saveStockPart(part); if (!error) setWarehouseForm(false); return error }} />}
     {selectedWarehousePart && <WarehouseDetails part={selectedWarehousePart} onClose={() => setSelectedWarehousePartId(null)} onChange={part => { setParts(current => current.map(item => item.id === part.id ? part : item)); setToast(`Остаток «${part.name}»: ${part.stock} шт.`) }} onEdit={() => { setWarehouseEdit(selectedWarehousePart); setSelectedWarehousePartId(null) }} onOpenOrder={id => { setSelectedWarehousePartId(null); setPage('orders'); setSelectedOrderId(id) }} />}
     {warehouseEdit && <WarehouseForm part={warehouseEdit} onClose={() => setWarehouseEdit(null)} onSave={part => { setParts(current => current.map(item => item.id === part.id ? part : item)); setWarehouseEdit(null); setSelectedWarehousePartId(part.id); setToast('Товар обновлён') }} />}
-    {print && <PrintDocument type={print.type} order={print.order} settings={settings} onClose={() => setPrint(null)} />}
+    {print && <PrintDocument types={print.types} order={print.order} settings={settings} onClose={() => setPrint(null)} />}
+    </Suspense>
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} />{toast}<button onClick={() => setToast('')} aria-label="Закрыть"><X size={15} /></button></div>}
   </div>
 }

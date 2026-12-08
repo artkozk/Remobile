@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 import { inspectAttr } from 'kimi-plugin-inspect-react'
 import { searchSuppliers } from './server/suppliers'
+import { workspaceSeed } from './server/workspaceSeed'
 
 function supplierApi(): Plugin {
   const cache = new Map<string, { at: number; result: Awaited<ReturnType<typeof searchSuppliers>> }>()
@@ -34,7 +35,7 @@ function supplierApi(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   base: './',
-  plugins: [inspectAttr(), react(), supplierApi()],
+  plugins: [inspectAttr(), react(), supplierApi(), workspaceSeed()],
   server: {
     port: 3000,
   },

@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core'
 import fs from 'node:fs'
 
-const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true })
+const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true })
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 })
 const errors = []
 const badResponses = []
@@ -29,16 +29,19 @@ const nav = name => page.locator('.sidebar nav').getByRole('button', { name, exa
 const numeric = async locator => Number((await locator.innerText()).replace(/\D/g, ''))
 
 try {
-  await page.goto(process.env.BASE_URL ?? 'http://localhost:7100/', { waitUntil: 'networkidle' })
+  await page.goto(process.env.BASE_URL ?? 'http://127.0.0.1:7100/', { waitUntil: 'networkidle' })
   await page.getByRole('heading', { name: 'Заказы', exact: true }).waitFor()
+  await page.locator('.order-summary-footer').getByText('3073', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Все заказы', exact: true }).click()
   assert((await page.locator('.order-summary-footer').innerText()).includes('3073'), 'Не загружены 3 073 заказа')
   assert(await page.locator('.orders-table tbody tr').count() === 20, 'На странице не 20 заказов')
   const tabs = await page.locator('.filter-chips button').allInnerTexts()
-  const expectedTabs = ['Все заказы', 'Готовые', 'Выданные', 'В работе', 'Без ремнота']
-  assert(tabs.length === 5 && expectedTabs.every((name, index) => tabs[index].startsWith(name)), 'Вкладки заказов отличаются')
+  const expectedTabs = ['Актуальные', 'Все заказы', 'Готовые', 'Выданные', 'В работе', 'Без ремонта']
+  assert(tabs.length === expectedTabs.length && expectedTabs.every((name, index) => tabs[index].startsWith(name)), 'Вкладки заказов отличаются')
   const body = await page.locator('body').innerText()
   assert(!body.includes('Слился'), 'На экране остался запрещённый статус')
   assert(!body.includes('Менеджер'), 'В рабочем интерфейсе остался менеджер')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('remobile-cash-v1') || '{}').transactions?.length === 6975)
   const importedCash = await cash()
   assert(importedCash.transactions.length === 6975 && new Set(importedCash.transactions.map(item => item.id)).size === 6975, 'Кассовая история импортирована не полностью или с дублями')
   assert(importedCash.accounts[0].cashBalance === 10235 && importedCash.accounts[0].bankBalance === -697.2, 'Импортированные остатки не совпадают с LiveSklad')
@@ -64,7 +67,8 @@ try {
   const partPrice = await numeric(page.locator('.auto-line').nth(1).locator('b').first())
   const cost = Number(partLine.match(/себестоимость\s+([\d\s]+)/i)?.[1].replace(/\D/g, '') ?? 0)
   const expectedWork = cost > 10000 ? 5000 : cost > 3000 ? 3500 : 2500
-  assert(workPrice === expectedWork, `Работа не рассчитана от детали: ${workPrice} вместо ${expectedWork}`)
+  const expectedRounded = Math.ceil((expectedWork + partPrice) / 500) * 500
+  assert(workPrice === expectedRounded - partPrice, `Сумма не округлена после учёта работы ${expectedWork} и детали ${partPrice}`)
   assert(await numeric(page.locator('.new-order-total strong')) === workPrice + partPrice, 'Итог не равен работе и детали')
   const supplierText = await page.locator('.part-options').innerText()
   assert(supplierText.includes('Smart48') && supplierText.includes('Liberty'), 'Нет двух поставщиков')
@@ -137,9 +141,14 @@ try {
   await page.getByLabel('Поиск у поставщиков').fill('iPhone 13 дисплей')
   await page.getByRole('button', { name: 'Обновить цены', exact: true }).click()
   await page.getByRole('button', { name: 'Обновить цены', exact: true }).waitFor({ timeout: 45000 })
-  const catalog = await page.evaluate(() => JSON.parse(localStorage.getItem('remobile-supplier-catalog-v1') || '[]'))
+  const catalog = await readDatabase('supplier-catalog-v2')
   assert(catalog.length > 50 && catalog.some(item => item.supplier === 'Smart48') && catalog.some(item => item.supplier === 'Liberty'), 'Живой каталог поставщиков не сохранён')
-  await page.locator('.supplier-import input[type=file]').setInputFiles({ name: 'personal-price.csv', mimeType: 'text/csv', buffer: Buffer.from('название;цена;артикул;остаток;совместимость\nДисплей для iPhone 13 персональный;1234;TEST-PERSONAL;2;iPhone 13') })
+  await page.getByRole('button', { name: 'Импорт прайса' }).click()
+  const importDialog = page.getByRole('dialog', { name: 'Импорт прайс-листа' })
+  await importDialog.getByLabel('Цены в файле').selectOption('personal')
+  await importDialog.getByLabel('Файл CSV, TSV или JSON').setInputFiles({ name: 'personal-price.csv', mimeType: 'text/csv', buffer: Buffer.from('название;цена;артикул;остаток;совместимость\nДисплей для iPhone 13 персональный;1234;TEST-PERSONAL;2;iPhone 13') })
+  await importDialog.getByRole('button', { name: 'Импортировать' }).click()
+  await importDialog.waitFor({ state: 'detached' })
   await page.getByLabel('Поиск у поставщиков').fill('персональный')
   const personalCard = page.locator('.supplier-card').filter({ hasText: 'Дисплей для iPhone 13 персональный' })
   await personalCard.waitFor()
@@ -230,7 +239,7 @@ try {
   assert(cashState.accounts[0].cashBalance === cashBeforePaymentEdit + 25, 'Изменение оплаты заказа не пересчитало кассу')
   await page.waitForFunction(() => new Promise(resolve => {
     const request = indexedDB.open('remobile-workspace', 1)
-    request.onsuccess = () => { const get = request.result.transaction('data').objectStore('data').get('orders'); get.onsuccess = () => resolve(get.result?.find(order => order.customer.name === 'Тестовый клиент iPhone')?.prepayment === 625) }
+    request.onsuccess = () => { const get = request.result.transaction('data').objectStore('data').get('orders-current-v2'); get.onsuccess = () => resolve(get.result?.orders.find(order => order.customer.name === 'Тестовый клиент iPhone')?.prepayment === 625) }
   }))
   await page.getByRole('button', { name: `Изменить транзакцию ${orderPayment.id}`, exact: true }).click()
   await page.locator('.cash-operation').getByRole('button', { name: 'Удалить', exact: true }).click()
@@ -240,12 +249,13 @@ try {
   assert((await cash()).accounts[0].cashBalance === cashAfterPaymentDelete, 'Удаление оплаты заказа не восстановило кассу')
   await page.waitForFunction(() => new Promise(resolve => {
     const request = indexedDB.open('remobile-workspace', 1)
-    request.onsuccess = () => { const get = request.result.transaction('data').objectStore('data').get('orders'); get.onsuccess = () => resolve(get.result?.find(order => order.customer.name === 'Тестовый клиент iPhone')?.prepayment === 500) }
+    request.onsuccess = () => { const get = request.result.transaction('data').objectStore('data').get('orders-current-v2'); get.onsuccess = () => resolve(get.result?.orders.find(order => order.customer.name === 'Тестовый клиент iPhone')?.prepayment === 500) }
   }))
   await page.screenshot({ path: 'tmp-transactions.jpg', type: 'jpeg', quality: 85, fullPage: true })
 
   await nav('Зарплата')
-  await page.locator('.payroll-toolbar input[type=date]').fill('2026-12-07')
+  const today = await page.evaluate(() => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()))
+  await page.locator('.payroll-toolbar input[type=date]').fill(today)
   const payButton = page.locator('.payroll-table').getByRole('button', { name: 'Выплатить', exact: true }).first()
   assert(await payButton.isEnabled(), 'Нет начислений для проверки выплаты')
   const beforeSalary = (await cash()).accounts[0].cashBalance
@@ -264,11 +274,11 @@ try {
   await page.getByRole('button', { name: 'Подтвердить удаление', exact: true }).click()
   assert((await cash()).accounts[0].cashBalance === cashBeforeSalaryDelete + salaryAmount, 'Удаление зарплаты не восстановило кассу')
   await nav('Зарплата')
-  await page.locator('.payroll-toolbar input[type=date]').fill('2026-12-07')
+  await page.locator('.payroll-toolbar input[type=date]').fill(today)
   assert(await page.locator('.payroll-table').getByRole('button', { name: 'Выплатить', exact: true }).first().isEnabled(), 'Удалённая зарплата не вернулась к выплате')
 
-  await page.locator('.orders-table tbody tr').count()
   await nav('Заказы')
+  await page.getByRole('button', { name: 'Все заказы', exact: true }).click()
   await page.locator('.orders-table tbody tr').filter({ hasText: 'A003006' }).click()
   await page.getByRole('button', { name: 'Редактировать', exact: true }).click()
   await input('Комплектация').fill('Проверка редактирования')
@@ -277,7 +287,7 @@ try {
   assert((await page.locator('.info-list').innerText()).includes('Проверка редактирования'), 'Выданный заказ не редактируется')
   await page.locator('.modal').getByRole('button', { name: 'Статус заказа: Выдан', exact: true }).click()
   await page.locator('.status-menu').getByRole('menuitem', { name: 'На ремонте', exact: true }).click()
-  assert(await page.locator('.modal').getByRole('button', { name: 'Статус заказа: На ремонте', exact: true }).isVisible(), 'Статус выданного заказа не меняется')
+  await page.locator('.modal').getByRole('button', { name: 'Статус заказа: На ремонте', exact: true }).waitFor()
   await closeModal()
 
   const testPartName = 'Дисплей Xiaomi Redmi Note 13 тестовый'
@@ -345,15 +355,12 @@ try {
   assert(linkedHistory.includes('Установка в заказ') && linkedHistory.includes('Возврат из заказа'), 'Движения установки и возврата не сохранены')
   await closeModal()
 
-  await page.waitForFunction(() => new Promise(resolve => {
-    const request = indexedDB.open('remobile-workspace', 1)
-    request.onsuccess = () => { const get = request.result.transaction('data').objectStore('data').get('orders'); get.onsuccess = () => resolve(get.result?.length === 3077) }
-  }))
-  const savedOrders = await readDatabase('orders')
+  const savedOrders = [...(await readDatabase('orders-current-v2')).orders, ...await readDatabase('orders-archive-v2')]
   const savedParts = await readDatabase('parts')
   assert(savedOrders.length === 3077 && savedParts.length === 1546, 'IndexedDB не сохранила заказы и склад')
   await page.reload({ waitUntil: 'networkidle' })
   await page.getByRole('heading', { name: 'Заказы', exact: true }).waitFor()
+  await page.locator('.order-summary-footer').getByText('3077', { exact: true }).waitFor()
   assert((await page.locator('.order-summary-footer').innerText()).includes('3077'), 'Заказы не сохранились после перезагрузки')
   await nav('Финансы')
   assert((await page.locator('.cash-grid').innerText()).includes('Тестовая касса'), 'Кассы не сохранились после перезагрузки')

@@ -7,6 +7,7 @@ import { fuzzyFilter, money, shortDate } from '../lib/search'
 import type { CashAccount, CashState, CashTransaction, PaymentMethod, RepairOrder } from '../types'
 import { Modal } from './Modal'
 import { Select } from './Select'
+import { PeriodReport, reportDay } from './PeriodReport'
 
 const methods: PaymentMethod[] = ['Наличными', 'Безналом']
 const withdrawalTypes = ['Выдача денежных средств из кассы работнику', 'Выдача денежных средств из кассы учредителю', 'Инкассация', 'Оплата за товар поставщику', 'Прочее']
@@ -20,9 +21,10 @@ const toDateTimeInput = (value?: string) => {
 type OperationKind = 'withdraw' | 'deposit' | 'transfer'
 type OperationRequest = { kind: OperationKind; accountId: string; transaction?: CashTransaction }
 
-export function Finance({ state, orders, onChange, onOpenOrder, onNotify, onExport }: {
+export function Finance({ state, orders, reportReady, onChange, onOpenOrder, onNotify, onExport }: {
   state: CashState
   orders: RepairOrder[]
+  reportReady: boolean
   onChange: (state: CashState) => void
   onOpenOrder: (id: string) => void
   onNotify: (message: string) => void
@@ -44,7 +46,7 @@ export function Finance({ state, orders, onChange, onOpenOrder, onNotify, onExpo
   const activeAccounts = state.accounts.filter(account => !account.archived)
   const transactions = useMemo(() => {
     const rows = state.transactions.filter(transaction => {
-      const day = transaction.at.slice(0, 10)
+      const day = from || to ? reportDay(transaction.at) : ''
       return (accountFilter === 'Все' || transaction.accountId === accountFilter)
         && (methodFilter === 'Все' || transaction.method === methodFilter)
         && (categoryFilter === 'Все' || transaction.category === categoryFilter)
@@ -59,13 +61,6 @@ export function Finance({ state, orders, onChange, onOpenOrder, onNotify, onExpo
   const currentPage = Math.min(page, pages)
   const visibleTransactions = transactions.slice((currentPage - 1) * 50, currentPage * 50)
   const orderReport = useMemo(() => orders.slice(0, 100), [orders])
-  const totals = useMemo(() => orders.reduce((result, order) => {
-    const value = orderTotals(order)
-    result.revenue += value.total
-    result.cost += value.cost
-    if (order.status === 'Выдан') result.paid += value.total
-    return result
-  }, { revenue: 0, cost: 0, paid: 0 }), [orders])
   const filtersActive = Boolean(query || from || to || accountFilter !== 'Все' || methodFilter !== 'Все' || categoryFilter !== 'Все')
 
   const openOperation = (kind: OperationKind, accountId = activeAccounts[0]?.id ?? '') => {
@@ -76,6 +71,7 @@ export function Finance({ state, orders, onChange, onOpenOrder, onNotify, onExpo
     setDialog({ kind, accountId })
   }
   const openEditor = (transaction: CashTransaction) => {
+    if (transaction.saleId || transaction.locked || (transaction.orderId && !reportReady)) return
     const outgoing = transaction.transferId
       ? state.transactions.find(item => item.transferId === transaction.transferId && item.amount < 0) ?? transaction
       : transaction
@@ -118,7 +114,7 @@ export function Finance({ state, orders, onChange, onOpenOrder, onNotify, onExpo
     <div className="finance-tabs">
       <button className={tab === 'cash' ? 'active' : ''} onClick={() => setTab('cash')}><WalletCards size={16} />Кассы</button>
       <button className={tab === 'transactions' ? 'active' : ''} onClick={() => setTab('transactions')}><ReceiptText size={16} />Транзакции</button>
-      <button className={tab === 'report' ? 'active' : ''} onClick={() => setTab('report')}>Отчёт по заказам</button>
+      <button className={tab === 'report' ? 'active' : ''} disabled={!reportReady} onClick={() => setTab('report')}>Отчёт по заказам</button>
     </div>
 
     {tab === 'cash' && <>
@@ -168,16 +164,16 @@ export function Finance({ state, orders, onChange, onOpenOrder, onNotify, onExpo
           <td>{cashMoney(transaction.balanceAfter)}</td><td>{transaction.employeeName ?? '—'}</td>
           <td>{transaction.recipient ?? (transaction.relatedAccountId ? state.accounts.find(account => account.id === transaction.relatedAccountId)?.name : '') ?? '—'}</td>
           <td>{transaction.comment ?? ''}</td>
-          <td><div className="transaction-row-actions">
+          <td>{!transaction.saleId && !transaction.locked && (!transaction.orderId || reportReady) && <div className="transaction-row-actions">
             <button className="icon-button" aria-label={`Изменить транзакцию ${transaction.id}`} onClick={event => { event.stopPropagation(); openEditor(transaction) }}><Pencil size={15} /></button>
             <button className="icon-button danger-icon" aria-label={`Удалить транзакцию ${transaction.id}`} onClick={event => { event.stopPropagation(); setDeleting(transaction) }}><Trash2 size={15} /></button>
-          </div></td>
+          </div>}</td>
         </tr>)}</tbody>
       </table>{!transactions.length && <div className="empty-state">Транзакции не найдены.</div>}</div>
       <footer className="table-footer transaction-footer"><span>{transactions.length} операций · поступления {cashMoney(transactions.filter(item => item.amount > 0).reduce((sum, item) => sum + item.amount, 0))} · выдачи {cashMoney(Math.abs(transactions.filter(item => item.amount < 0).reduce((sum, item) => sum + item.amount, 0)))}</span><div><button className="secondary-button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>Назад</button><span>{currentPage} / {pages}</span><button className="secondary-button" disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}>Далее</button></div></footer>
     </section>}
 
-    {tab === 'report' && <><div className="finance-metrics"><div><span>Оплачено по выданным</span><strong>{money(totals.paid)}</strong></div><div><span>Оборот</span><strong>{money(totals.revenue)}</strong></div><div><span>Себестоимость</span><strong>{money(totals.cost)}</strong></div><div className="positive-card"><span>Валовая прибыль</span><strong>{money(totals.revenue - totals.cost)}</strong></div></div><section className="panel table-panel"><header className="panel-header"><div><h2>Последние 100 заказов</h2></div><button className="secondary-button" onClick={() => onExport('remobile-finance.csv', [['Дата', 'Заказ', 'Статус', 'Сумма', 'Себестоимость', 'Прибыль'], ...orders.map(order => [shortDate(order.createdAt), order.number, order.status, orderTotals(order).total, orderTotals(order).cost, orderTotals(order).gross])])}><ArrowDownToLine size={15} />Экспорт</button></header><div className="table-wrap"><table className="data-table"><thead><tr><th>Дата</th><th>Заказ</th><th>Клиент</th><th>Статус</th><th>Сумма</th><th>Себестоимость</th><th>Прибыль</th></tr></thead><tbody>{orderReport.map(order => { const value = orderTotals(order); return <tr key={order.id} onClick={() => onOpenOrder(order.id)}><td>{shortDate(order.createdAt)}</td><td>{order.number}</td><td>{order.customer.name}</td><td>{order.status}</td><td>{money(value.total)}</td><td>{money(value.cost)}</td><td>{money(value.gross)}</td></tr> })}</tbody></table></div></section></>}
+    {tab === 'report' && <><PeriodReport orders={orders} transactions={state.transactions} ready={reportReady} details onExport={onExport} /><section className="panel table-panel"><header className="panel-header"><div><h2>Последние 100 заказов по всем периодам</h2></div><button className="secondary-button" onClick={() => onExport('remobile-finance.csv', [['Дата', 'Заказ', 'Статус', 'Сумма', 'Себестоимость', 'Прибыль'], ...orders.map(order => [shortDate(order.createdAt), order.number, order.status, orderTotals(order).total, orderTotals(order).cost, orderTotals(order).gross])])}><ArrowDownToLine size={15} />Экспорт</button></header><div className="table-wrap"><table className="data-table"><thead><tr><th>Дата</th><th>Заказ</th><th>Клиент</th><th>Статус</th><th>Сумма</th><th>Себестоимость</th><th>Прибыль</th></tr></thead><tbody>{orderReport.map(order => { const value = orderTotals(order); return <tr key={order.id} onClick={() => onOpenOrder(order.id)}><td>{shortDate(order.createdAt)}</td><td>{order.number}</td><td>{order.customer.name}</td><td>{order.status}</td><td>{money(value.total)}</td><td>{money(value.cost)}</td><td>{money(value.gross)}</td></tr> })}</tbody></table></div></section></>}
 
     {dialog && <OperationDialog key={dialog.transaction?.id ?? `${dialog.kind}-${dialog.accountId}`} state={state} operation={dialog} onClose={() => setDialog(null)} onSave={saveOperation} onDelete={transaction => { setDialog(null); setDeleting(transaction) }} />}
     {deleting && <Modal title={deleting.transferId ? 'Удалить перевод' : 'Удалить операцию'} onClose={() => setDeleting(null)}><div className="cash-operation"><p>Будет удалена операция на <strong>{cashMoney(Math.abs(deleting.amount))}</strong> от {shortDate(deleting.at)}.</p>{deleting.transferId && <p className="field-hint">Обе стороны перевода будут удалены.</p>}{deleting.orderId && <p className="field-hint">Внесённая оплата в заказе {deleting.document} будет уменьшена автоматически.</p>}<p className="field-hint">Остатки этой и последующих операций будут пересчитаны.</p><footer><button className="danger-button" onClick={deleteOperation}><Trash2 size={15} />Подтвердить удаление</button><button className="secondary-button" onClick={() => setDeleting(null)}>Отмена</button></footer></div></Modal>}

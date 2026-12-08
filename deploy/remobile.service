@@ -1,0 +1,24 @@
+[Unit]
+Description=ReMobile service center
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=remobile
+Group=remobile
+WorkingDirectory=/opt/remobile/current
+ExecStart=/usr/bin/node server/self-host/index.mjs
+Environment=HOST=127.0.0.1 PORT=2160 REMOBILE_DB=/var/lib/remobile/remobile.sqlite REMOBILE_TRUST_PROXY=1
+EnvironmentFile=/etc/remobile/app.env
+StateDirectory=remobile
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

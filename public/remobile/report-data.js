@@ -1,0 +1,83 @@
+import {total} from './shared.js';
+
+const moscowDate = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Moscow', year:'numeric', month:'2-digit', day:'2-digit'});
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+export function validDay(value){
+  return typeof value==='string' && datePattern.test(value)
+    && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value;
+}
+export function reportDay(value){
+  if(validDay(value))return value;
+  if(!value || !Number.isFinite(Date.parse(value)))return '';
+  const parts=Object.fromEntries(moscowDate.formatToParts(new Date(value)).map(p=>[p.type,p.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+function shift(value,days){
+  const date=new Date(value+'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate()+days);
+  return date.toISOString().slice(0,10);
+}
+export function periodFor(preset,from='',to='',now=new Date().toISOString()){
+  const today=reportDay(now),start=today.slice(0,7)+'-01';
+  if(preset==='custom')return {from,to,valid:validDay(from)&&validDay(to)&&from<=to};
+  if(preset==='all')return {from:'',to:'',valid:true};
+  if(preset==='today')return {from:today,to:today,valid:true};
+  if(preset==='week')return {from:shift(today,-6),to:today,valid:true};
+  if(preset==='year')return {from:today.slice(0,4)+'-01-01',to:today,valid:true};
+  if(preset==='lastMonth'){const end=shift(start,-1);return {from:end.slice(0,7)+'-01',to:end,valid:true};}
+  return {from:start,to:today,valid:true};
+}
+export function includesDay(period,day){
+  return !!day&&(!period.from||day>=period.from)&&(!period.to||day<=period.to);
+}
+export const periodOptions=[['today','Сегодня'],['week','За 7 дней'],['month','Этот месяц'],['lastMonth','Прошлый месяц'],['year','Этот год'],['all','За всё время'],['custom','Выбранный период']];
+const row=month=>({month,received:0,issued:0,unrepaired:0,repairValue:0,sales:0,saleValue:0,cashIn:0,cashOut:0,transfer:0,opening:0,legacyIn:0,legacyOut:0,legacyTransfer:0});
+export function summarizePeriods(state,legacyTransactions,period){
+  const months=new Map(),totals=row('');
+  const apply=(value,field,amount=1)=>{
+    const day=reportDay(value);
+    if(!includesDay(period,day))return;
+    const month=day.slice(0,7);
+    if(!months.has(month))months.set(month,row(month));
+    months.get(month)[field]+=amount;
+    totals[field]+=amount;
+  };
+  for(const order of state.orders){
+    apply(order.createdAt,'received');
+    if(order.status==='issued'){
+      apply(order.issuedAt,'issued');
+      const value=total(order);
+      if(Number.isSafeInteger(value))apply(order.issuedAt,'repairValue',value);
+    }
+    if(['cancelled','lost'].includes(order.status))apply(order.cancelledAt||order.closedAt||order.updatedAt||order.createdAt,'unrepaired');
+  }
+  for(const sale of state.sales||[]){
+    apply(sale.at,'sales');
+    apply(sale.at,'saleValue',sale.totalKopeks||0);
+    for(const refund of sale.refunds||[])apply(refund.at,'saleValue',-(refund.amountKopeks??refund.amount??0));
+  }
+  for(const tx of state.transactions){
+    if(tx.kind==='transfer'){if(tx.direction==='out')apply(tx.at,'transfer',tx.amount);continue;}
+    if(tx.kind==='opening'){apply(tx.at,'opening',tx.direction==='in'?tx.amount:-tx.amount);continue;}
+    apply(tx.at,tx.direction==='in'?'cashIn':'cashOut',tx.amount);
+  }
+  for(const tx of legacyTransactions){
+    if(!Number.isSafeInteger(tx.signedKopeks))continue;
+    if(/перевод|перемещение|между кассами/i.test(tx.category||'')){
+      if(tx.signedKopeks<0)apply(tx.at,'legacyTransfer',-tx.signedKopeks);
+      continue;
+    }
+    apply(tx.at,tx.signedKopeks>=0?'legacyIn':'legacyOut',Math.abs(tx.signedKopeks));
+  }
+  if(period.from&&period.to){
+    let month=period.from.slice(0,7)+'-01';
+    for(let i=0;i<120&&month<=period.to;i++){
+      const key=month.slice(0,7);
+      if(!months.has(key))months.set(key,row(key));
+      const next=new Date(month+'T00:00:00Z');
+      next.setUTCMonth(next.getUTCMonth()+1);
+      month=next.toISOString().slice(0,10);
+    }
+  }
+  return {totals,months:[...months.values()].sort((a,b)=>b.month.localeCompare(a.month))};
+}

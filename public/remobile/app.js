@@ -1,0 +1,347 @@
+import {saleForm,readSaleDraft,salePayload,refreshSaleTotals,saleDetail,saleRefundForm,saleReceipt} from './sales-ui.js';
+import {canonicalDevice} from './device-model.js';
+import {installDeviceSuggestions} from './device-suggestions.js';
+import {procurementPane} from './procurement-ui.js';
+import {matchingParts} from './repair-flow.js';
+import {publicOffers} from './supplier-ui.js';
+import {STATUS,ACTIVE,total,paid,available,purchaseTotal,purchasePaid,rub} from './shared.js';
+import {e,icon,download,csvDownload,today} from './ui-utils.js';
+import {layout,renderPage,filteredOrders,clientGroups} from './views.js';
+import {focusedTransactions,reportCsv,reversible} from './reports.js';
+import {periodFor} from './report-data.js';
+import {payrollForm,payrollPaymentForm,payrollPayload,payrollPaymentPayload,readPayrollDraft,refreshPayrollEditor,refreshPayrollPayment} from './payroll.js';
+import {archiveDetail,fetchArchive,importBundle} from './legacy-ui.js';
+import {issuePrintKinds,printDocument,printMarkup,printTitles} from './print.js';
+import {stageMenu} from './orders-list.js';
+import {orderDetail,paymentForm,stockIntake,stockDetail,writeoffForm,purchaseForm,financeForm,importForm,clientDetail,activityDetail,helpDetail,frame} from './forms.js';
+import {intakeForm} from './intake.js';
+import {receiveForOrderForm,refreshIntakeStock,stockReceiptPayload} from './linked-stock.js';
+import {editOrder,partsPicker,attachForm} from './repair-flow.js';
+const root=document.getElementById('app'),dialog=document.getElementById('drawer'),drawer=document.getElementById('drawer-body');
+let mode='real';try{mode=localStorage.getItem('remobile.mode')||'real';}catch{}if(!['demo','real'].includes(mode))mode='demo';
+let publicResult=null,publicLoading=false,publicError='',supplierRequest=0,supplierController=null,supplierTimer,supplierLastAttempt=0,pricingRequest=0,pricingController=null;
+let state=null,revision=0,busy=false,loadError='',ui={page:'orders',status:'active',q:'',view:'table',master:'',showFilters:false,stockTab:'stock',low:false,supplier:'',purchaseStatus:'active',financeRange:'month',reportRange:'month',archiveReady:false,mobile:false},open=null;
+const stagePopover=document.createElement('div');stagePopover.id='status-popover';stagePopover.className='stage-popover';stagePopover.setAttribute('role','menu');stagePopover.hidden=true;document.body.append(stagePopover);
+let stageAnchor=null,stageOrderId=null;
+let loadVersion=0,archiveFetch,reportFetch,historyFetch,renderedPage='';
+function hideStageMenu(restore=false){const anchor=stageAnchor;stageAnchor?.setAttribute('aria-expanded','false');stagePopover.hidden=true;stagePopover.innerHTML='';stageAnchor=null;stageOrderId=null;if(restore&&anchor?.isConnected)anchor.focus();}
+function showStageMenu(anchor){
+  const order=state.orders.find(o=>o.id===anchor.dataset.id);if(!order)return;
+  if(stageOrderId===order.id){hideStageMenu(true);return;}hideStageMenu();
+  stageAnchor=anchor;stageOrderId=order.id;anchor.setAttribute('aria-expanded','true');
+  stagePopover.innerHTML=stageMenu(order);stagePopover.setAttribute('aria-label','Этап заказа '+order.number);stagePopover.hidden=false;
+  const rect=anchor.getBoundingClientRect(),width=stagePopover.offsetWidth,height=stagePopover.offsetHeight;
+  stagePopover.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-width-8))+'px';
+  stagePopover.style.top=Math.max(8,rect.bottom+height+8<window.innerHeight?rect.bottom+5:rect.top-height-5)+'px';
+  stagePopover.querySelector('button:not(:disabled)')?.focus();
+}
+function toast(message,error=false){const el=document.createElement('div');el.className='toast'+(error?' error':'');el.textContent=message;document.getElementById('toasts').append(el);setTimeout(()=>el.remove(),6500);}
+async function api(options={},query=''){const res=await fetch('/api/workspace?mode='+mode+query,{cache:'no-store',...options});let data;try{data=await res.json();}catch{throw new Error('Сервер не вернул данные. Проверьте подключение и обновите страницу.');}if(res.status===409){state=data.state;revision=data.revision;ui.archiveReady=true;render(true);throw new Error('Данные изменились у другого сотрудника. База обновлена — проверьте заказ и повторите действие.');}if(!res.ok)throw Object.assign(new Error(data.error||'Не удалось выполнить действие.'),{code:data.code,latestOffer:data.latestOffer,latestPriceKopeks:data.latestPriceKopeks});return data;}
+async function load(){
+  const version=++loadVersion,initial=mode==='real'&&!state;
+  historyFetch?.abort();
+  try{
+    const d=await api({},initial?'&view=active':'');
+    if(version!==loadVersion)return;
+    state=d.state;revision=d.revision;loadError='';ui.archiveReady=!initial;
+    render(Boolean(renderedPage));
+    if(initial)requestAnimationFrame(()=>setTimeout(()=>void loadHistory(version),100));
+    if(ui.page==='reports')void refreshReport();if(ui.page==='overview')void refreshOverview();
+  }catch(err){if(version!==loadVersion)return;loadError=err.message;if(!state)root.innerHTML='<div class="error-screen"><h1>Не удалось открыть Remobile</h1><p>'+e(loadError)+'</p><button class="btn primary" data-action="refresh">Обновить</button></div>';else toast(err.message,true);}
+}
+async function loadHistory(version){
+  if(version!==loadVersion||ui.archiveReady)return;
+  const controller=new AbortController();historyFetch=controller;
+  try{
+    const d=await api({signal:controller.signal});
+    if(version!==loadVersion||controller.signal.aborted||d.revision<revision||ui.archiveReady)return;
+    state=d.state;revision=d.revision;ui.archiveReady=true;
+    if(ui.page==='orders'&&ui.status==='active')render(true);else if(ui.page!=='reports')render(true);
+  }catch(err){if(!controller.signal.aborted&&version===loadVersion&&!ui.archiveReady){ui.archiveError='Архив не загрузился. Обновите базу.';if(ui.page==='orders')render(true);}}
+}
+function stableScroll(element){
+  return element?[element.scrollLeft,element.scrollTop]:null;
+}
+function applyScroll(element,position){if(element&&position){element.scrollLeft=position[0];element.scrollTop=position[1];}}
+function render(preserve=false){
+  if(!state)return;
+  ui.mode=mode;hideStageMenu();
+  const focused=document.activeElement,focusId=preserve?focused?.id:'';
+  const selection=focusId&&typeof focused.selectionStart==='number'?[focused.selectionStart,focused.selectionEnd]:null;
+  const same=renderedPage===ui.page,sidebar=stableScroll(root.querySelector('.sidebar'));
+  const table=same?stableScroll(root.querySelector('.table-scroll')):null;
+  const y=window.scrollY;
+  root.innerHTML=layout(state,ui,mode,renderPage(state,ui));
+  renderedPage=ui.page;
+  applyScroll(root.querySelector('.sidebar'),sidebar);
+  applyScroll(root.querySelector('.table-scroll'),table);
+  if(same&&window.scrollY!==y)window.scrollTo(0,y);
+  if(focusId){const field=document.getElementById(focusId);field?.focus({preventScroll:true});if(selection&&field?.setSelectionRange)field.setSelectionRange(...selection);}
+}
+function renderRegion(selector){
+  const current=root.querySelector(selector);
+  if(!current){render(true);return;}
+  const template=document.createElement('template');template.innerHTML=renderPage(state,ui);
+  const next=template.content.querySelector(selector);
+  if(!next)return;
+  const x=current.querySelector('.table-scroll')?.scrollLeft||0;
+  current.replaceWith(next);
+  if(next.querySelector('.table-scroll'))next.querySelector('.table-scroll').scrollLeft=x;
+}
+function show(config){hideStageMenu();stopSupplierRequest();if(config.type==='picker'){publicResult=null;publicError='';publicLoading=mode==='real'&&!!state.orders.find(x=>x.id===config.id)?.device;}if(config.type==='attach'){const part=(config.source==='stock'?state.stock:config.source==='supplier'?(publicResult?.offers||[]):state.catalog).find(p=>p.id===config.id);config.part=part?structuredClone(part):null;if(part?.source==='public-live'||config.source==='supplier'){config.expectedPriceKopeks=part?.price;config.supplierId=part?.supplierId;config.query=part?.query||config.query;}}open=config;renderDrawer();if(!dialog.open)dialog.showModal();if(config.type==='picker'&&mode==='real'){const o=state.orders.find(x=>x.id===config.id);if(o?.device){void lookupSuppliers(o.device,o.id,{fresh:true});void lookupPricing(o.device,o.id);}}}
+function close(){if(busy)return;stopSupplierRequest();dialog.close();open=null;}
+function stopSupplierRequest(){clearTimeout(supplierTimer);pricingRequest++;pricingController?.abort();supplierRequest++;supplierController?.abort();publicLoading=false;ui.publicLoading=false;}
+function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.id===open.id),p=state.stock.find(p=>p.id===open.id),b=state.purchases.find(b=>b.id===open.id);let html='';
+  if(open.type==='sale')html=saleForm(state,open.draft);
+  if(open.type==='sale-detail')html=saleDetail(state,(state.sales||[]).find(x=>x.id===open.id));
+  if(open.type==='sale-refund')html=saleRefundForm(state,(state.sales||[]).find(x=>x.id===open.id));
+  if(open.type==='intake')html=intakeForm(state);
+  if(open.type==='order-stock-receipt')html=receiveForOrderForm(state,o);
+  if(open.type==='order')html=o?.legacy?archiveDetail(o):orderDetail(state,o);
+  if(open.type==='print-preview'&&o)html=frame(printTitles[open.kind], 'Предпросмотр печати', '<div class="print-preview">'+printMarkup(state,o,open.kind,mode,open.documents)+'</div>',{back:o.id,footer:'<button type="button" class="btn primary" data-action="print-execute">'+icon('print')+'Печать / PDF</button>'});
+  if(open.type==='finance-reverse'){
+    const tx=state.transactions.find(t=>t.id===open.id);
+    if(reversible(tx))html=frame('Сторнировать операцию',e(tx.category)+' · '+rub(tx.amount),'<p class="receipt-note">В журнале появится обратная операция. Исходная запись сохранится.</p><label class="field"><span>Причина</span><input name="reason" required maxlength="240" autocomplete="off"></label>',{form:'finance-reverse-form',submit:'Провести сторно'});
+  }
+  if(open.type==='archive-record')html=archiveDetail(open.record);
+  if(open.type==='payroll')html=payrollForm(state,o,open.draft??null);
+  if(open.type==='payroll-pay')html=payrollPaymentForm(state,open.employee||'');
+  if(open.type==='edit')html=editOrder(state,o);
+  if(['payment','issue','refund','return'].includes(open.type)){
+    const record=o||open.record;
+    html=paymentForm(o||!record?state:{...state,orders:[{...record,legacy:true},...state.orders]},record,open.type,preferredIssueDocuments());
+  }
+  if(open.type==='picker')html=partsPicker(state,o,open.q||'',{...open,publicResult,publicLoading,publicError});
+  if(open.type==='attach')html=attachForm(state,open.part,open.source,open.orderId,open.quote||{});
+  if(open.type==='procurement')html=frame('Проверка и оформление','З-'+b?.number,procurementPane(state,b,open.prepared,{loading:open.loading,error:open.error}));
+  if(open.type==='stock-intake')html=stockIntake();if(open.type==='stock')html=stockDetail(state,p);if(open.type==='writeoff')html=writeoffForm(state,p);
+  if(['purchase-confirm','purchase-receive','purchase-pay'].includes(open.type))html=purchaseForm(state,b,open.type.slice(9));
+  if(open.type.startsWith('finance-')&&open.type!=='finance-reverse')html=financeForm(state,open.type.slice(8));
+  if(open.type==='import')html=importForm();if(open.type==='client')html=clientDetail(state,open.key);if(open.type==='activity')html=activityDetail(state);if(open.type==='help')html=helpDetail();
+  const preserveScroll=drawer.dataset.view===open.type?drawer.querySelector('.drawer-content')?.scrollTop:0;
+  drawer.innerHTML=html;
+  drawer.dataset.view=open.type;
+  if(open.type==='intake')refreshIntakeStock(drawer.querySelector('#intake-form'),state);
+  if(open.type==='issue')updateIssueTotals(drawer.querySelector('#order-payment-form'));
+  if(preserveScroll&&drawer.querySelector('.drawer-content'))drawer.querySelector('.drawer-content').scrollTop=preserveScroll;
+  if(open.type==='sale')refreshSaleTotals(drawer.querySelector('#sale-form'));
+  if(open.type==='payroll')refreshPayrollEditor(drawer.querySelector('#payroll-form'));
+  if(open.type==='payroll-pay')refreshPayrollPayment(drawer.querySelector('#payroll-payment-form'));
+}
+async function mutate(type,payload,success){if(busy)return null;busy=true;const requestId=crypto.randomUUID();const body=JSON.stringify({revision,requestId,command:{type,payload}});document.querySelectorAll('#drawer button[type=submit]').forEach(b=>b.disabled=true);try{const d=await api({method:'POST',headers:{'Content-Type':'application/json'},body});state=d.state;revision=d.revision;ui.archiveReady=true;render(true);if(ui.page==='reports')void refreshReport();if(ui.page==='overview')void refreshOverview();if(success)toast(success);return d;}catch(error){showMutationError(error);return null;}finally{busy=false;document.querySelectorAll('button[type=submit]').forEach(b=>b.disabled=false);}}
+const amount=v=>Math.round(Number(String(v||0).replace(',','.'))*100);
+function preferredIssueDocuments(){
+  try{
+    const saved=JSON.parse(localStorage.getItem('remobile.issueDocuments')||'[]');
+    return Array.isArray(saved)?issuePrintKinds.filter(item=>saved.includes(item)):[];
+  }catch{return [];}
+}
+function issueSplit(form){
+  const due=Number(form.querySelector('[data-issue-due]').dataset.issueDue);
+  const bank=amount(form.elements.namedItem('bank').value),tendered=amount(form.elements.namedItem('cash').value);
+  const cash=Math.min(tendered,Math.max(0,due-bank));
+  return {cash,bank,change:Math.max(0,tendered-cash),debt:Math.max(0,due-bank-cash),bankExcess:bank>due};
+}
+function updateIssueTotals(form){
+  const row=form?.querySelector('#issue-cash-summary');
+  if(!row)return;
+  const pricing=issueSplit(form);
+  row.textContent=pricing.bankExcess?'Сумма по карте превышает остаток к оплате.':`Сдача: ${rub(pricing.change)} · после оплаты останется ${rub(pricing.debt)}`;
+}
+
+function showMutationError(error){
+  const box=dialog.open?dialog.querySelector('.form-error'):document.querySelector('.form-error');
+  if(!box){toast(error.message,true);return;}box.textContent=error.message;
+  if(open?.type==='attach'&&error.code==='price_changed'&&error.latestOffer){
+    open.latestOffer=error.latestOffer;const message=document.createElement('p');message.textContent=`Было ${rub(open.expectedPriceKopeks)}, сейчас ${rub(error.latestPriceKopeks)}. Итог для клиента сохранён.`;box.append(message);
+    const button=document.createElement('button');button.type='button';button.className='btn sm';button.dataset.action='supplier-price-accept';button.textContent='Принять новую закупочную цену';box.append(button);
+  }
+}
+installDeviceSuggestions(()=>state);
+const attrs=el=>({id:el.dataset.id,source:el.dataset.source,orderId:el.dataset.order,lineId:el.dataset.line});
+async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=attrs(el);if(busy)return;
+  if(a==='orders-page'){ui.orderOffset=Number(el.dataset.offset);render();}
+  else if(a==='status-menu')showStageMenu(el);
+  else if(a==='choose-status'){const status=el.dataset.status;hideStageMenu();if(status==='issued')show({type:'issue',id});else if(status==='cancelled')show({type:'return',id});else await mutate('order.status',{orderId:id,status},'Статус обновлён: '+STATUS[status].label);}
+  else if(a==='order-filters'){ui.showFilters=!ui.showFilters;render();}
+  else if(a==='archive-page'){ui.archiveOffset=Number(el.dataset.offset);await refreshArchive();}
+  else if(a==='archive-record'){const d=await fetch('/api/migration?id='+encodeURIComponent(id)).then(r=>r.json());if(d.record)show({type:'archive-record',record:d.record});}
+  else if(a==='nav'){close();archiveFetch?.abort();reportFetch?.abort();ui={...ui,page:el.dataset.page,q:'',mobile:false};render();window.scrollTo(0,0);if(ui.page==='archive')await refreshArchive();if(ui.page==='reports')await refreshReport();if(ui.page==='overview')await refreshOverview();}
+  else if(a==='mode'){if(el.dataset.mode===mode)return;close();mode=el.dataset.mode;archiveFetch?.abort();reportFetch?.abort();historyFetch?.abort();ui.archive=null;ui.reportData=null;ui.overviewData=null;try{localStorage.setItem('remobile.mode',mode);}catch{}state=null;ui.q='';root.innerHTML='<div class="boot"><span class="brand-symbol">r</span>Открываем '+(mode==='demo'?'учебную':'рабочую')+' базу…</div>';await load();}
+  else if(a==='refresh'){await load();if(open)renderDrawer();if(!loadError)toast('Общая база обновлена');}
+  else if(a==='mobile'||a==='mobile-close'){ui.mobile=a==='mobile'&&!ui.mobile;root.querySelector('.sidebar')?.classList.toggle('open',ui.mobile);root.querySelector('.mobile-nav-backdrop')?.classList.toggle('show',ui.mobile);}
+  else if(a==='close')close();else if(a==='intake')show({type:'intake'});else if(a==='order')show({type:'order',id});else if(a==='order-edit')show({type:'edit',id});else if(a==='order-pay')show({type:'payment',id});else if(a==='order-refund')show({type:'refund',id,record:open?.record});else if(a==='order-return')show({type:'return',id});else if(a==='issue')show({type:'issue',id});
+  else if(a==='status-filter'){ui.status=el.dataset.status;ui.orderOffset=0;render();}else if(a==='view'){ui.view=el.dataset.view;render();}else if(a==='stock-tab'){ui.stockTab=el.dataset.tab;render();}else if(a==='purchase-filter'){ui.purchaseStatus=el.dataset.status;render();}
+  else if(a==='order-transition'){const d=await mutate('order.status',{orderId:id,status:el.dataset.status},'Статус заказа обновлён');if(d)show({type:'order',id});}
+  else if(a==='supplier-search')await lookupSuppliers(el.dataset.query||ui.q,el.dataset.order||'',{fresh:true});
+  else if(a==='supplier-price-accept'){if(open?.latestOffer){const allocation=drawer.querySelector('[name="saleKopeks"]');if(amount(allocation?.value)===open.expectedPriceKopeks)allocation.value=open.latestOffer.price/100;open.expectedPriceKopeks=open.latestOffer.price;open.part=open.latestOffer;open.latestOffer=null;updateSplit();drawer.querySelector('.form-error').textContent='Новая закупочная цена принята. Проверьте стоимость ремонта и сохраните.';}}
+  else if(a==='live-part-select')show({type:'attach',id,source:'supplier',orderId,query:el.dataset.query,supplierId:el.dataset.supplier});
+  else if(a==='quote-select')show({type:'attach',id,source,orderId,query:el.dataset.query,supplierId:el.dataset.supplier,quote:{repairKopeks:Number(el.dataset.total),partKopeks:Number(el.dataset.partPrice)}});
+  else if(a==='sale-new')show({type:'sale'});
+  else if(a==='sale-detail')show({type:'sale-detail',id});
+  else if(a==='sale-refund')show({type:'sale-refund',id});
+  else if(a==='sale-line-add'||a==='sale-line-remove'){const draft=readSaleDraft(drawer.querySelector('#sale-form'));if(a==='sale-line-remove')draft.lines.splice(Number(el.dataset.index),1);else{const kind=el.dataset.kind;draft.lines.push({kind:kind==='assembly'?'service':kind,quantity:'1',price:kind==='glass'?'500':kind==='assembly'?'1500':'',name:kind==='assembly'?'Разбор и сбор':'',stockId:''});}open.draft=draft;renderDrawer();}
+  else if(a==='sale-print'){const sale=(state.sales||[]).find(x=>x.id===id);if(sale){document.getElementById('print-area').innerHTML=saleReceipt(state,sale,mode);window.print();}}
+  else if(a==='order-payroll')show({type:'payroll',id});
+  else if(a==='payroll-pay')show({type:'payroll-pay',employee:el.dataset.employee||''});
+  else if(a==='payroll-add-line'){const draft=readPayrollDraft(drawer.querySelector('#payroll-form'));if(draft.length>=30){toast('Можно добавить до 30 работ.',true);return;}draft.push({id:'',employee:'',workName:'',method:'percent',rate:'',baseKopeks:'',amountKopeks:''});open.draft=draft;renderDrawer();}
+  else if(a==='payroll-remove-line'){const draft=readPayrollDraft(drawer.querySelector('#payroll-form'));draft.splice(Number(el.dataset.index),1);open.draft=draft;renderDrawer();}
+  else if(a==='order-stock-receipt')show({type:a,id});
+  else if(a==='order-parts')show({type:'picker',id,q:''});else if(a==='show-suppliers'){open.showSuppliers=true;renderDrawer();}else if(a==='part-select')show({type:'attach',id,source,orderId:''});else if(a==='attach-form')show({type:'attach',id,source,orderId});
+  else if(a==='remove-part'){const d=await mutate('order.removePart',{orderId:id,lineId},'Деталь удалена из заказа');if(d)show({type:'order',id});}
+  else if(a==='stock-intake')show({type:'stock-intake'});else if(a==='stock-detail')show({type:'stock',id});else if(a==='stock-writeoff')show({type:'writeoff',id});
+  else if(a==='purchase-checkout')show({type:'procurement',id});
+  else if(a==='procurement-refresh')await refreshProcurement(id);
+  else if(a==='procurement-operator-copy'){const b=state.purchases.find(x=>x.id===id);await navigator.clipboard.writeText(b.lines.map(l=>l.name+' — '+l.quantity+' шт.').join('\n'));toast('Список для оператора скопирован.');}
+  else if(['purchase-confirm','purchase-receive','purchase-pay'].includes(a))show({type:a,id});
+  else if(a==='purchase-copy'){const b=state.purchases.find(b=>b.id===id);csvDownload(`Remobile-закупка-З${b.number}.csv`,[['Поставщик','Артикул','Наименование','Количество','Закупка, ₽'],...b.lines.map(l=>[b.supplier,l.sku,l.name,l.quantity,l.unitCost/100])]);toast('Список закупки скачан. Поставщику не отправлен.');}
+  else if(a==='finance-page'){ui.financePage=Number(el.dataset.page);renderRegion('#transaction-list');}
+  else if(a==='finance-reverse')show({type:a,id});
+  else if(a.startsWith('finance-'))show({type:a});else if(a==='catalog-import')show({type:'import'});else if(a==='catalog-template'){download('remobile-price-template.csv','\uFEFFsupplier;sku;name;model;quality;price;stock;updated_at;price_scope\r\n','text/csv;charset=utf-8');}
+  else if(a==='client')show({type:'client',key:el.dataset.key});else if(a==='activity')show({type:'activity'});else if(a==='help')show({type:'help'});
+  else if(a==='backup'){download(`Remobile-${mode}-${today()}.json`,JSON.stringify({exportedAt:new Date().toISOString(),mode,revision,state},null,2));toast('Выгрузка текущей базы скачана');}
+  else if(a==='export-orders')csvDownload('Remobile-заказы.csv',[['Заказ','Дата','Клиент','Телефон','Устройство','Неисправность','Статус','Мастер','Сумма, ₽','Оплачено, ₽'],...filteredOrders(state,ui).map(o=>[o.number,o.createdAt,o.customer,o.phone,o.device,o.fault,STATUS[o.status].label,o.master,total(o)/100,paid(state,o.id)/100])]);
+  else if(a==='export-stock')csvDownload('Remobile-склад.csv',[['Артикул','Деталь','Модель','Остаток','Доступно','Закупка, ₽','Расположение'],...state.stock.map(p=>[p.sku,p.name,p.model,p.quantity,available(state,p),p.unitCost/100,p.location])]);
+  else if(a==='export-finance')csvDownload('Remobile-финансы.csv',[['Дата','Назначение','Статья','Касса','Направление','Сумма, ₽'],...focusedTransactions(state,ui).map(t=>[t.at,t.description,t.category,t.account,t.direction,t.amount/100])]);
+  else if(a==='export-report'&&ui.reportData)csvDownload('Remobile-статистика.csv',reportCsv(ui.reportData));
+  else if(a==='print')show({type:'print-preview',id,kind:el.dataset.kind||'intake'});
+  else if(a==='print-execute'&&open?.type==='print-preview')printDocument(state,state.orders.find(o=>o.id===open.id),open.kind,mode,open.documents);
+}
+document.addEventListener('click',event=>{const el=event.target.closest('[data-action]');if(!el)return;event.preventDefault();void action(el).catch(err=>toast(err.message,true));});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!stagePopover.hidden){event.preventDefault();hideStageMenu(true);return;}if(!stagePopover.hidden&&['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();const items=[...stagePopover.querySelectorAll('button:not(:disabled)')],current=items.indexOf(document.activeElement);const index=event.key==='Home'?0:event.key==='End'?items.length-1:(current+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;items[index]?.focus();return;}if(event.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!dialog.open){event.preventDefault();document.getElementById('main-search')?.focus();}if(event.key==='Enter'&&document.activeElement.matches('tr[data-action],article[data-action]')){event.preventDefault();void action(document.activeElement);}});
+document.addEventListener('pointerdown',event=>{if(!event.target.closest('#status-popover,[data-action="status-menu"]'))hideStageMenu();});
+document.addEventListener('scroll',()=>hideStageMenu(),true);window.addEventListener('resize',()=>hideStageMenu());
+dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();else{stopSupplierRequest();open=null;}});dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left)close();}});
+let searchTimer;
+document.addEventListener('input',event=>{const target=event.target;if(open?.type==='issue'&&['cash','bank'].includes(target.name))updateIssueTotals(target.form);if(target.name==='device'&&open?.type==='intake')refreshIntakeStock(target.form,state);if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.closest('#payroll-payment-form'))refreshPayrollPayment(target.closest('form'));if(target.id==='main-search'){ui.q=target.value;ui.orderOffset=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(ui.page==='orders')renderRegion('.orders-panel');else if(ui.page==='finance'){ui.financePage=0;renderRegion('#transaction-list');}else if(ui.page==='archive'){ui.archiveOffset=0;void refreshArchive();}else render(true);},100);}if(target.id==='picker-search'&&open?.type==='picker'){open.q=target.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{const start=target.selectionStart;renderDrawer();const next=document.getElementById('picker-search');next.focus();next.setSelectionRange(start,start);},120);}if(['repairTotalKopeks','saleKopeks'].includes(target.name))updateSplit();if(target.name==='customer'&&open?.type==='intake'){const c=clientGroups(state).find(c=>c.name===target.value);const phone=dialog.querySelector('[name=phone]');if(c&&phone&&!phone.value)phone.value=c.phone;}});
+document.addEventListener('change',async event=>{const target=event.target;if(open?.type==='intake'&&['serviceId','partSource'].includes(target.name))refreshIntakeStock(target.form,state);if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.id==='payroll-payment-employee'){open.employee=target.value;renderDrawer();}if(target.id==='migration-bundle'&&target.files?.[0]){try{await importBundle(target.files[0],mode,toast);await load();await refreshArchive();}catch(e){toast(e.message,true);}}if(target.id==='archive-kind'){ui.archiveKind=target.value;ui.archiveOffset=0;await refreshArchive();}if(target.id==='picker-component'&&open?.type==='picker'){open.component=target.value;renderDrawer();}if(target.name==='orderId'&&open?.type==='attach'){const order=state.orders.find(o=>o.id===target.value),box=document.getElementById('repair-split');box.dataset.otherParts=String(order.parts.reduce((n,p)=>n+(p.status==='released'?0:p.saleKopeks*p.quantity),0));dialog.querySelector('[name=repairTotalKopeks]').value=total(order)/100;updateSplit();}if(target.id==='location-filter'){ui.location=target.value;ui.orderOffset=0;render();}if(target.id==='master-filter'){ui.master=target.value;ui.orderOffset=0;render();}if(target.id==='low-filter'){ui.low=target.checked;render();}if(target.id==='supplier-filter'){ui.supplier=target.value;render();}if(/^finance-(range|from|to|direction|account|category)$/.test(target.id)){const key=target.id.slice(8);ui['finance'+key[0].toUpperCase()+key.slice(1)]=target.value;ui.financePage=0;if(['direction','account','category'].includes(key))renderRegion('#transaction-list');else render(true);}if(/^report-(range|from|to)$/.test(target.id)){const key=target.id.slice(7);ui['report'+key[0].toUpperCase()+key.slice(1)]=target.value;if(key==='range')render(true);await refreshReport();}if(target.id==='status-select'&&target.value){const id=target.dataset.id;if(target.value==='cancelled'){show({type:'return',id});return;}const d=await mutate('order.status',{orderId:id,status:target.value},'Статус заказа обновлён');if(d)show({type:'order',id});else target.value='';}if(target.id==='catalog-file'&&target.files?.[0]){const f=target.files[0];if(f.size>500000){toast('Максимальный размер файла — 500 КБ.',true);return;}document.getElementById('catalog-csv').value=await f.text();}});
+document.addEventListener('submit',event=>{event.preventDefault();void submit(event.target).catch(err=>toast(err.message,true));});
+async function submit(form){if(busy)return;const d=Object.fromEntries(new FormData(form).entries());let result=null;const id=open?.id;
+  if(form.id==='sale-form'){result=await mutate('sale.create',salePayload(form),'Продажа проведена, склад и касса обновлены');if(result)show({type:'sale-detail',id:result.resultId});}
+  else if(form.id==='sale-refund-form'){const sale=(state.sales||[]).find(x=>x.id===id);const lines=sale.lines.filter(l=>Number(d['qty-'+l.id])>0).map(l=>({lineId:l.id,quantity:Number(d['qty-'+l.id]),restock:d['restock-'+l.id]==='on'}));result=await mutate('sale.refund',{saleId:id,lines,account:d.account,reason:d.reason},'Возврат учтён');if(result)show({type:'sale-detail',id});}
+  else if(form.id==='intake-form'){
+    const order={...d,pricingMode:'included',repairTotalKopeks:d.repairTotalKopeks===''?undefined:amount(d.repairTotalKopeks),laborKopeks:0,deposit:amount(d.deposit),urgent:d.urgent==='on'};
+    const selection=d.partSource==='stock'?{source:'stock',partId:d.partId}:d.partSource==='receive'?{source:'receive',stock:stockReceiptPayload(d,amount)}:null;
+    if(selection){
+      selection.serviceId=d.serviceId;selection.repairTotalKopeks=order.repairTotalKopeks;
+      result=await mutate('order.intakeWithPart',{order,selection},'Устройство принято, запчасть в резерве');
+    }else result=await mutate('order.create',order,'Устройство принято');
+    if(result)show(!selection&&d.serviceId&&d.device?{type:'picker',id:result.resultId,q:''}:{type:'order',id:result.resultId});
+  }
+  else if(form.id==='edit-order-form'){result=await mutate('order.edit',{...d,orderId:id,repairTotalKopeks:amount(d.repairTotalKopeks)},'Данные ремонта сохранены');if(result)show({type:'order',id});}
+  else if(form.id==='payroll-form'){result=await mutate('order.payroll',{orderId:id,...payrollPayload(form)},'Работы и начисления сохранены');if(result)show({type:'order',id});}
+  else if(form.id==='payroll-payment-form'){result=await mutate('payroll.pay',payrollPaymentPayload(form),'Выплата зарплаты учтена');if(result)close();}
+  else if(form.id==='order-payment-form'){
+    const kind=open.type,issue=kind==='issue',cancel=kind==='return',refund=kind==='refund'||cancel;
+    const split=issue?issueSplit(form):{cash:amount(d.cash),bank:amount(d.bank)};
+    const payment={orderId:id,payments:[{account:'cash',amount:split.cash},{account:'bank',amount:split.bank}].filter(p=>p.amount>0),paymentDeferred:issue&&d.paymentDeferred==='on',readyConfirmed:issue&&d.readyConfirmed==='on'};
+    result=await mutate(issue?'order.issue':cancel?'order.returnUnrepaired':refund?'order.refund':'order.payment',refund?{orderId:id,amount:amount(d.amount),account:d.account,reason:d.reason}:payment,issue?'Устройство выдано':cancel?'Устройство возвращено без ремонта':refund?'Возврат проведён':'Оплата сохранена в кассе');
+    if(result&&cancel){show({type:'print-preview',id,kind:'refusal'});return;}
+    if(result&&issue){
+      const documents=issuePrintKinds.filter(item=>d['print-'+item]==='on');
+      try{localStorage.setItem('remobile.issueDocuments',JSON.stringify(documents));}catch{}
+      if(documents.length)show({type:'print-preview',id,kind:'package',documents});
+      else show({type:'order',id});
+    }else if(result)show({type:'order',id});
+  }
+  else if(form.id==='note-form'){result=await mutate('order.note',{orderId:form.dataset.id,text:d.text},'Комментарий сохранён');if(result)show({type:'order',id:form.dataset.id});}
+  else if(form.id==='order-stock-receipt-form'){result=await mutate('order.receivePart',{orderId:id,stock:stockReceiptPayload(d,amount),serviceId:d.serviceId,repairTotalKopeks:d.repairTotalKopeks===''?undefined:amount(d.repairTotalKopeks)},'Запчасть оприходована и зарезервирована');if(result)show({type:'order',id});}
+  else if(form.id==='attach-form'){result=await mutate('order.addPart',{orderId:d.orderId,source:open.source,supplierId:open.supplierId,query:open.query,expectedPriceKopeks:open.expectedPriceKopeks,partId:id,serviceId:d.serviceId,repairTotalKopeks:amount(d.repairTotalKopeks),saleKopeks:amount(d.saleKopeks)},open.source==='stock'?'Работа заполнена, деталь зарезервирована':'Работа заполнена, деталь добавлена в общую корзину');if(result)show({type:'order',id:d.orderId});}
+  else if(form.id==='stock-intake-form'){result=await mutate('stock.receive',{...d,quantity:Number(d.quantity),minStock:Number(d.minStock),unitCost:amount(d.unitCost),saleKopeks:amount(d.saleKopeks),payNow:d.payNow==='on'},'Поступление проведено');if(result)close();}
+  else if(form.id==='writeoff-form'){result=await mutate('stock.writeoff',{stockId:id,quantity:Number(d.quantity),reason:d.reason},'Списание проведено');if(result)show({type:'stock',id});}
+  else if(form.id==='purchase-confirm-form'){result=await mutate('purchase.confirm',{purchaseId:id,...d},'Ручное подтверждение закупки сохранено');if(result)close();}
+  else if(form.id==='purchase-receive-form'){const b=state.purchases.find(b=>b.id===id);const lines=b.lines.filter(l=>l.received<l.quantity).map(l=>({id:l.id,quantity:Number(d['qty-'+l.id]),unitCost:amount(d['cost-'+l.id])}));result=await mutate('purchase.receive',{purchaseId:id,lines},'Поступление учтено. Детали зарезервированы под ремонты.');if(result)close();}
+  else if(form.id==='purchase-pay-form'){result=await mutate('purchase.pay',{purchaseId:id,amount:amount(d.amount),account:d.account},'Оплата поставщику учтена');if(result)close();}
+  else if(form.id==='finance-reverse-form'){result=await mutate('finance.reverse',{transactionId:id,reason:d.reason},'Обратная операция проведена');if(result)close();}
+  else if(form.id==='opening-balance-form')await mutate('finance.opening',{account:d.account,amount:amount(d.amount),reason:d.reason},'Начальный остаток сохранён');
+  else if(['finance-expense-form','finance-contribution-form','finance-transfer-form'].includes(form.id)){const kind=form.id.replace('-form','').replace('finance-','finance.');result=await mutate(kind,{...d,amount:amount(d.amount)},'Финансовая операция сохранена');if(result)close();}
+  else if(form.id==='catalog-import-form'){result=await mutate('catalog.import',{csv:d.csv},'Прайс проверен и загружен');if(result)close();}
+  else if(form.id==='settings-form')await mutate('settings.save',{...d,defaultLabor:amount(d.defaultLabor)},'Настройки сохранены');
+}
+void load();
+
+function updateSplit(){const box=document.getElementById('repair-split');if(!box)return;const full=amount(dialog.querySelector('[name=repairTotalKopeks]').value),parts=amount(dialog.querySelector('[name=saleKopeks]').value)+Number(box.dataset.otherParts);for(const [key,value]of Object.entries({total:full,parts,labor:full-parts})){box.querySelector('[data-split='+key+']').textContent=rub(value);}box.classList.toggle('negative',full<parts);}
+async function refreshArchive(){
+  archiveFetch?.abort();
+  if(mode!=='real'){ui.archive={total:0,records:[]};renderRegion('#archive-results');return;}
+  const controller=new AbortController();archiveFetch=controller;
+  try{
+    const result=await fetchArchive(ui.archiveKind||'transactions',ui.archiveOffset||0,ui.q,controller.signal);
+    if(controller.signal.aborted||ui.page!=='archive')return;
+    ui.archive=result;renderRegion('#archive-results');
+  }catch(err){if(!controller.signal.aborted)toast(err.message,true);}
+}
+async function refreshOverview(){
+  reportFetch?.abort();
+  const controller=new AbortController();reportFetch=controller;
+  ui.overviewLoading=true;ui.overviewError='';renderRegion('#month-overview');
+  try{
+    const res=await fetch('/api/reports?'+new URLSearchParams({mode,period:'month'}),{cache:'no-store',signal:controller.signal});
+    if(!res.ok)throw new Error('Не удалось обновить статистику.');
+    const data=await res.json();
+    if(controller.signal.aborted||ui.page!=='overview')return;
+    ui.overviewData=data;
+  }catch(error){if(controller.signal.aborted)return;ui.overviewError=error.message;}
+  if(controller.signal.aborted||ui.page!=='overview')return;
+  ui.overviewLoading=false;
+  renderRegion('#month-overview');
+}
+async function refreshReport(){
+  reportFetch?.abort();
+  const pending=periodFor(ui.reportRange,ui.reportFrom,ui.reportTo);
+  if(!pending.valid){ui.reportLoading=false;ui.reportError='Укажите обе даты в правильном порядке.';ui.reportData=null;renderRegion('#report-results');root.querySelector('[data-action="export-report"]')?.setAttribute('disabled','');return;}
+  const controller=new AbortController();reportFetch=controller;
+  ui.reportLoading=true;ui.reportError='';renderRegion('#report-results');
+  root.querySelector('[data-action="export-report"]')?.setAttribute('disabled','');
+  try{
+    const q=new URLSearchParams({mode,period:ui.reportRange,from:pending.from,to:pending.to});
+    const res=await fetch('/api/reports?'+q,{cache:'no-store',signal:controller.signal});
+    const data=await res.json();if(!res.ok)throw new Error(data.error||'Не удалось собрать отчёт.');
+    if(controller.signal.aborted||ui.page!=='reports')return;
+    ui.reportData=data;
+  }catch(err){if(controller.signal.aborted)return;ui.reportError=err.message;ui.reportData=null;}
+  if(controller.signal.aborted||ui.page!=='reports')return;
+  ui.reportLoading=false;renderRegion('#report-results');
+  if(ui.reportData)root.querySelector('[data-action="export-report"]')?.removeAttribute('disabled');
+}
+
+function refreshPickerUI(){const field=document.activeElement,id=field?.id,position=field?.selectionStart;renderDrawer();const next=id?document.getElementById(id):null;if(next){next.focus();if(typeof position==='number'&&next.type!=='number')try{next.setSelectionRange(position,position);}catch{}}}
+function refreshQuotePrices(){if(open?.type!=='picker')return;const order=state.orders.find(o=>o.id===open.id),fragment=document.createElement('div');fragment.innerHTML=partsPicker(state,order,open.q||'',{...open,publicResult,publicLoading,publicError});for(const selector of ['.quote-section','.offer-repair-price']){const previous=[...drawer.querySelectorAll(selector)],next=[...fragment.querySelectorAll(selector)];if(previous.length===next.length)previous.forEach((element,i)=>element.replaceWith(next[i]));}}
+async function lookupSuppliers(query,orderId='',{fresh=false,background=false}={}){
+  if(mode!=='real'){toast('В демо используются учебные предложения.');return;}
+  query=String(query||'').trim();if(query.length<2){publicLoading=false;return;}
+  const picker=open?.type==='picker'&&open.id===orderId,order=picker?state.orders.find(o=>o.id===orderId):null;
+  query=canonicalDevice(query);const component='',detail='';
+  const request=++supplierRequest;supplierController?.abort();supplierController=new AbortController();supplierLastAttempt=Date.now();
+  if(!background){publicResult=null;ui.publicResult=null;}publicError='';publicLoading=true;ui.publicLoading=true;ui.publicError='';
+  if(open?.type==='picker')refreshPickerUI();else render(true);
+  try{const res=await fetch('/api/suppliers?'+new URLSearchParams({q:query,supplier:'all',component,detail,fresh:fresh?'1':'0'}),{cache:'no-store',signal:supplierController.signal});const data=await res.json();if(!res.ok)throw new Error(data.error||'Не удалось проверить поставщиков.');if(request!==supplierRequest)return;publicResult=data;ui.publicResult=data;}
+  catch(e){if(request!==supplierRequest||e.name==='AbortError')return;publicError=e.message;ui.publicError=e.message;if(publicResult){publicResult={...publicResult,stale:true,offers:publicResult.offers.map(p=>({...p,stale:true}))};ui.publicResult=publicResult;}}
+  finally{if(request===supplierRequest){publicLoading=false;ui.publicLoading=false;if(open?.type==='picker')refreshPickerUI();else render(true);}}
+}
+document.addEventListener('input',event=>{
+  const target=event.target,context=open?.type==='picker'?open:ui.page==='parts'&&!dialog.open?ui:null;if(!context)return;
+  if(target.id==='quote-labor'){if(target.value==='')delete context.quoteLaborKopeks;else{const value=Number(target.value.replace(',','.'));if(Number.isFinite(value)&&value>=0)context.quoteLaborKopeks=Math.round(value*100);}if(open?.type==='picker')refreshQuotePrices();else render(true);}
+  if(target.id==='picker-search'&&context===ui){ui.detailSearch=target.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>render(true),200);}
+  if(target.id==='main-search'&&context===ui){clearTimeout(supplierTimer);publicResult=null;ui.publicResult=null;ui.pricingHistory=[];supplierTimer=setTimeout(()=>{if(ui.page==='parts'&&!dialog.open&&ui.q.length>=2){void lookupSuppliers(ui.q,'',{fresh:true});void lookupPricing(ui.q);}},650);}
+});
+document.addEventListener('change',event=>{const context=open?.type==='picker'?open:ui.page==='parts'&&!dialog.open?ui:null;if(!context)return;const key=({'picker-component':'component','picker-grade':'grade','picker-frame':'frame'})[event.target.id];if(key){context[key]=event.target.value;if(context===open)refreshPickerUI();else render(true);}});
+async function lookupPricing(device,orderId=''){
+  const request=++pricingRequest;pricingController?.abort();pricingController=new AbortController();
+  try{const model=canonicalDevice(device),res=await fetch('/api/pricing?'+new URLSearchParams({model,mode}),{cache:'no-store',signal:pricingController.signal});const data=await res.json();if(request!==pricingRequest||!res.ok)return;if(open?.type==='picker'&&open.id===orderId){open.pricingHistory=data.samples||[];refreshPickerUI();}else if(!orderId&&ui.page==='parts'){ui.pricingHistory=data.samples||[];render(true);}}
+  catch(error){if(error.name!=='AbortError'&&request===pricingRequest)toast('История недоступна. Пока расчёт по правилам сервиса.',true);}
+}
+function refreshVisibleSuppliers(){
+  if(document.hidden||mode!=='real'||publicLoading||Date.now()-supplierLastAttempt<30000)return;
+  if(open?.type==='picker'&&dialog.open){const o=state?.orders.find(o=>o.id===open.id);if(o?.device)void lookupSuppliers(o.device,o.id,{fresh:true,background:true});}else if(!dialog.open&&ui.page==='parts'&&ui.q.length>=2)void lookupSuppliers(ui.q,'',{fresh:true,background:true});
+}
+setInterval(()=>{
+  document.querySelectorAll('[data-supplier-age]').forEach(el=>{const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(el.dataset.checkedAt))/1000));const stale=el.dataset.expiresAt&&Date.parse(el.dataset.expiresAt)<=Date.now();el.textContent=publicLoading?'Обновляем…':stale?'Цена требует обновления':`Проверено ${seconds} сек. назад`;if(stale)for(const button of drawer.querySelectorAll('button[data-source="supplier"]'))button.disabled=true;});
+  refreshVisibleSuppliers();
+},1000);
+document.addEventListener('visibilitychange',refreshVisibleSuppliers);window.addEventListener('focus',refreshVisibleSuppliers);
+
+async function refreshProcurement(id){const context=open;if(context?.type!=='procurement')return;context.loading=true;context.error='';renderDrawer();try{const res=await fetch('/api/procurement?mode='+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({purchaseId:id,revision})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Не удалось проверить корзину.');if(open===context)context.prepared=data.prepared;}catch(error){if(open===context)context.error=error.message;}finally{if(open===context){context.loading=false;renderDrawer();}}}
+
+document.addEventListener('input',event=>{if(event.target.closest('#sale-form'))refreshSaleTotals(event.target.closest('form'));});
+document.addEventListener('change',event=>{const target=event.target,form=target.closest('#sale-form');if(!form)return;const draft=readSaleDraft(form),index=Number(target.closest('[data-sale-line]')?.dataset.saleLine);if(target.hasAttribute('data-sale-kind')){draft.lines[index].price=target.value==='glass'?'500':'';open.draft=draft;renderDrawer();}else if(target.hasAttribute('data-sale-stock')){const part=state.stock.find(p=>p.id===target.value);if(part){const price=part.retailKopeks>0?part.retailKopeks:part.saleKopeks>part.unitCost?part.saleKopeks:null;if(price!==null)form.querySelector('[name="price-'+index+'"]').value=price/100;}refreshSaleTotals(form);}});

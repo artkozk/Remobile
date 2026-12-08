@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "start:self-host": "node server/self-host/index.mjs",
+    "test:self-host-pricing": "node scripts/test-repair-quotes.mjs",
     "test:ui": "node scripts/verify.mjs",
     "test:domain": "node scripts/test-domain.mjs",
     "test:suppliers": "node scripts/test-suppliers.mjs"

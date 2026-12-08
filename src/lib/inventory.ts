@@ -7,7 +7,7 @@ export function applyStockMovement(
   part: Part,
   quantity: number,
   type: StockMovement['type'],
-  details: { at?: string; orderId?: string; orderNumber?: string; comment?: string } = {},
+  details: { at?: string; orderId?: string; orderNumber?: string; saleId?: string; comment?: string } = {},
 ): Part {
   if (!Number.isInteger(quantity)) throw new Error('Количество должно быть целым числом')
   if (type !== 'Инвентаризация' && quantity === 0) throw new Error('Количество должно отличаться от нуля')
@@ -15,7 +15,7 @@ export function applyStockMovement(
   if (!validQuantity(after)) throw new Error(`Недостаточно товара «${part.name}». Доступно: ${part.stock} шт.`)
   const movement: StockMovement = {
     id: movementId(), at: details.at ?? new Date().toISOString(), type,
-    quantity, before: part.stock, after, orderId: details.orderId, orderNumber: details.orderNumber,
+    quantity, before: part.stock, after, orderId: details.orderId, orderNumber: details.orderNumber, saleId: details.saleId,
     comment: details.comment?.trim() || undefined,
   }
   return { ...part, stock: after, movements: [movement, ...(part.movements ?? [])] }

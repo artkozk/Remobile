@@ -1,0 +1,108 @@
+import {frame} from './forms.js';
+import {workAmount,rub,STATUS,norm,balance} from './shared.js';
+import {e,field,input,options,notice,btn,pageHeading,empty,date,accountSelect} from './ui-utils.js';
+
+export function payrollLines(order){const p=order?.payroll;if(!p)return [];if(p.version===2&&Array.isArray(p.lines))return p.lines;if(p.employee)return [{...p,id:p.id||'payline_single_'+order.id}];return [];}
+export function payrollPaid(transactions,orderId,lineId){return (transactions||[]).filter(t=>t.kind==='salary'&&t.direction==='out'&&!t.legacy).flatMap(t=>t.payrollAllocations||[]).filter(a=>a.orderId===orderId&&a.lineId===lineId).reduce((n,a)=>n+(Number.isSafeInteger(a.amount)&&a.amount>0?a.amount:0),0);}
+
+
+export function payrollProjection(state){
+  const orders=state.orders||[],transactions=state.transactions||[],legacyExcluded=orders.filter(o=>o.legacy).length;
+  const paidByLine=new Map();for(const t of transactions)if(t.kind==='salary'&&t.direction==='out'&&!t.legacy)for(const a of t.payrollAllocations||[])if(Number.isSafeInteger(a.amount)&&a.amount>0){const key=a.orderId+'\0'+a.lineId;paidByLine.set(key,(paidByLine.get(key)||0)+a.amount);}
+  const operating=orders.filter(o=>!o.legacy&&!['cancelled','lost'].includes(o.status));
+  const rows=operating.flatMap(o=>{
+    const agreement=o.payroll,lines=payrollLines(o),currentBase=workAmount(o);
+    const snapshotBase=agreement?.version===2?agreement.workTotalKopeks:agreement?.baseKopeks,snapshotWork=agreement?.sourceWorkName??(o.workName||'');
+    const agreementStale=!!agreement&&(!Number.isSafeInteger(snapshotBase)||snapshotBase!==currentBase||snapshotWork!==(o.workName||'')||o.priceConfirmed===false||lines.reduce((n,l)=>n+(l.baseKopeks||0),0)>currentBase);
+    return lines.map(p=>{
+      const valid=typeof p.employee==='string'&&!!p.employee.trim()&&typeof p.workName==='string'&&!!p.workName.trim()&&['percent','manual'].includes(p.method)&&Number.isSafeInteger(p.baseKopeks)&&p.baseKopeks>=0&&Number.isSafeInteger(p.amountKopeks)&&p.amountKopeks>=0;
+      const stale=agreementStale||!valid,completed=['ready','issued'].includes(o.status),eligible=o.status==='issued'&&!stale,paidKopeks=paidByLine.get(o.id+'\0'+p.id)||0,remainingKopeks=Math.max(0,p.amountKopeks-paidKopeks);
+      return {orderId:o.id,lineId:p.id,number:o.number,device:o.device,employee:p.employee,workName:p.workName,method:p.method,rate:p.rate,baseKopeks:p.baseKopeks,amountKopeks:p.amountKopeks,currentBaseKopeks:currentBase,updatedAt:p.updatedAt||agreement.updatedAt,issuedAt:o.issuedAt,status:o.status,completed,stale,eligible,paidKopeks,remainingKopeks,payableKopeks:eligible?remainingKopeks:0};
+    });
+  });
+  const sum=(test,field='amountKopeks')=>rows.filter(test).reduce((n,r)=>n+r[field],0);
+  return {rows,earnedKopeks:sum(r=>r.completed&&!r.stale),eligibleKopeks:sum(r=>r.eligible),pendingKopeks:sum(r=>r.status==='ready'&&!r.stale),inProgressKopeks:sum(r=>!r.completed&&!r.stale),paidKopeks:sum(()=>true,'paidKopeks'),remainingKopeks:sum(r=>r.eligible,'remainingKopeks'),staleCount:rows.filter(r=>r.stale).length,unconfiguredCount:operating.filter(o=>!payrollLines(o).length).length,legacyExcluded};
+}
+
+
+
+const rubInput=n=>n===null||n===undefined?'':String(n/100);
+const kopeks=value=>value===''?undefined:Math.round(Number(String(value).replace(',','.'))*100);
+export function readPayrollDraft(form){return [...form.querySelectorAll('[data-payroll-line]')].map(row=>({id:row.dataset.lineId||'',...Object.fromEntries([...row.querySelectorAll('[data-payroll-field]')].map(field=>[field.dataset.payrollField,field.value]))}));}
+export function payrollPayload(form){return {workTotalKopeks:Number(form.elements.workTotalKopeks.value),lines:readPayrollDraft(form).map(l=>({...l,baseKopeks:kopeks(l.baseKopeks),amountKopeks:kopeks(l.amountKopeks)}))};}
+
+function payrollRow(s,o,line,index,paidKopeks){
+  const locked=paidKopeks>0,manual=line.method==='manual';
+  const attr=key=>`data-payroll-field="${key}"`,num=(key,value,extra='')=>input(key+'-'+index,value,'number',attr(key)+' min="0" step="0.01" '+extra);
+  return `<section data-payroll-line data-line-id="${e(line.id||'')}" data-paid="${paidKopeks}" class="detail-section" style="margin-top:16px;padding-top:16px"><div class="detail-section-head"><h3>Работа ${index+1}</h3>${!locked?btn('payroll-remove-line','Удалить',`data-index="${index}"`,'sm ghost'):`<span class="small muted">Выплачено ${rub(paidKopeks)} · строка защищена</span>`}</div>
+    <fieldset ${locked?'disabled':''} style="border:0;padding:0;min-width:0"><div class="form-grid">
+      ${field('Сотрудник *',input('employee-'+index,line.employee||'','text',`${attr('employee')} required maxlength="100" list="payroll-employees"`))}
+      ${field('Работа *',input('workName-'+index,line.workName||'','text',`${attr('workName')} required maxlength="500"`))}
+      ${field('Стоимость этой работы, ₽',num('baseKopeks',line.baseKopeks,'required'))}
+      ${field('Начисление',`<select name="method-${index}" ${attr('method')}>${options([['percent','Процент от работы'],['manual','Ручная сумма']],line.method||'percent')}</select>`)}
+      <div data-payroll-rate ${manual?'hidden':''}>${field('Ставка, %',num('rate',line.rate??'','max="100" '+(!manual?'required':'')))}</div>
+      <div data-payroll-manual ${manual?'':'hidden'}>${field('Ручная сумма сотруднику, ₽',num('amountKopeks',line.amountKopeks??'',manual?'required':''))}</div>
+    </div></fieldset><div class="summary-row"><span>Сотруднику за эту работу</span><strong data-payroll-preview>${line.method==='percent'&&line.rate!==''&&line.baseKopeks!==''?rub(Math.round(Number(line.baseKopeks)*Number(line.rate))):manual&&line.amountKopeks!==''?rub(kopeks(line.amountKopeks)):'Ставка не задана'}</strong></div></section>`;
+}
+
+export function payrollForm(s,o,draft=null){
+  if(!o||o.legacy)return frame('Начисление недоступно','',notice('В исторической выгрузке нет подтверждённых начислений и правил зарплаты. История не создаёт долг сотрудникам.'));
+  const base=workAmount(o),old=payrollLines(o),projection=payrollProjection(s),employee=o.master==='Не назначен'?'':o.master||'';
+  const lines=draft||old.map(p=>({...p,baseKopeks:rubInput(p.baseKopeks),amountKopeks:p.method==='manual'?rubInput(p.amountKopeks):'',rate:p.rate??''}));
+  if(!draft&&!lines.length)lines.push({id:'',employee,workName:o.workName||'',method:'percent',rate:'',baseKopeks:rubInput(base),amountKopeks:''});
+  const employees=[...new Set([...(s.settings.employees||[]),employee,...old.map(p=>p.employee)].filter(Boolean))];
+  return frame('Работы и начисления',`#${e(o.number)} · ${e(o.device)}`,`
+    <p class="detail-value">Общая стоимость работ: <strong>${rub(base)}</strong>. Она уже рассчитана за вычетом запчастей. Разделите её между строками.</p>
+    ${projection.rows.some(r=>r.orderId===o.id&&r.stale)?notice('После изменения цены или состава ремонта нужно проверить и пересогласовать начисления. До этого новые выплаты по заказу недоступны.','warning'):''}
+    <input type="hidden" name="workTotalKopeks" value="${base}"><datalist id="payroll-employees">${employees.map(name=>`<option value="${e(name)}"></option>`).join('')}</datalist>
+    ${lines.map((line,i)=>payrollRow(s,o,line,i,projection.rows.find(r=>r.orderId===o.id&&r.lineId===line.id)?.paidKopeks||0)).join('')}
+    ${btn('payroll-add-line','+ Добавить работу','','sm spaced')}
+    <div class="cost-box"><div class="summary-row"><span>Основания по работам</span><strong data-payroll-basis>—</strong></div><div class="summary-row"><span>Не распределено из стоимости работ</span><strong data-payroll-unallocated>—</strong></div><div class="summary-row total"><span>Всего начислено сотрудникам</span><strong data-payroll-total>—</strong></div></div>
+    <p class="analytics-note">Каждой работе можно назначить своего сотрудника и процент либо ручную сумму. Ставки не подставляются автоматически. Готовые устройства не включаются в остаток к выплате до выдачи. Оплаченные строки нельзя удалить или изменить.</p>
+  `,{form:'payroll-form',submit:lines.length?'Согласовать начисления':'Сохранить без начислений',back:o.id});
+}
+
+export function refreshPayrollEditor(form){
+  if(!form)return;let basis=0,total=0;
+  for(const row of form.querySelectorAll('[data-payroll-line]')){
+    const find=key=>row.querySelector('[data-payroll-field="'+key+'"]'),manual=find('method').value==='manual',locked=Number(row.dataset.paid)>0;
+    row.querySelector('[data-payroll-rate]').hidden=manual;row.querySelector('[data-payroll-manual]').hidden=!manual;
+    find('rate').required=!manual&&!locked;find('amountKopeks').required=manual&&!locked;
+    const b=kopeks(find('baseKopeks').value),rate=Number(find('rate').value),explicitRate=find('rate').value.trim()!=='';
+    const amount=manual?kopeks(find('amountKopeks').value):explicitRate&&b!==undefined?Math.round(b*rate/100):undefined;
+    if(Number.isFinite(b))basis+=b;if(Number.isFinite(amount))total+=amount;
+    row.querySelector('[data-payroll-preview]').textContent=amount===undefined||!Number.isFinite(amount)?'Сумма не задана':rub(amount);
+  }
+  const base=Number(form.elements.workTotalKopeks.value);
+  form.querySelector('[data-payroll-basis]').textContent=rub(basis);form.querySelector('[data-payroll-unallocated]').textContent=rub(base-basis);form.querySelector('[data-payroll-total]').textContent=rub(total);form.querySelector('.cost-box').classList.toggle('negative',basis>base);
+}
+
+export function payrollPaymentForm(s,selected=''){
+  const eligible=payrollProjection(s).rows.filter(r=>r.eligible&&r.remainingKopeks>0),employees=[...new Set(eligible.map(r=>r.employee))];
+  const employee=employees.includes(selected)?selected:employees[0]||'',allRows=eligible.filter(r=>r.employee===employee),rows=allRows.slice(0,80),total=rows.reduce((n,r)=>n+r.remainingKopeks,0);
+  if(!rows.length)return frame('Учесть выплату','',notice('Нет согласованных невыплаченных начислений по выданным заказам. Проверьте ставки и статусы устройств.'));
+  return frame('Учесть выплату зарплаты','Запись фактической передачи денег сотруднику',`
+    ${notice('Деньги через сайт не переводятся. Сохранение уменьшит остаток выбранной кассы в учёте и привяжет выплату к конкретным работам. Укажите сумму, которую действительно передали сотруднику.')}
+    <div class="form-grid">${field('Сотрудник',`<select name="employee" id="payroll-payment-employee">${options(employees,employee)}</select>`)}${field('Касса',accountSelect())}</div>
+    <p class="analytics-note">В учёте: наличные ${rub(balance(s,'cash'))}, счёт ${rub(balance(s,'bank'))}.</p>
+    ${rows.map(r=>`<div class="receipt-line"><h4>#${e(r.number)} · ${e(r.device)}</h4><p class="small muted">${e(r.workName)} · начислено ${rub(r.amountKopeks)}, выплачено ${rub(r.paidKopeks)}</p>${field('Выплатить сейчас, ₽',input('pay-'+r.lineId,r.remainingKopeks/100,'number',`data-payroll-payment-line data-order="${e(r.orderId)}" data-line="${e(r.lineId)}" min="0" max="${r.remainingKopeks/100}" step="0.01" required`))}</div>`).join('')}
+    <div class="summary-row total spaced"><span>Итого к передаче</span><strong data-payroll-payment-total>${rub(total)}</strong></div>
+    <p class="analytics-note">Для частичной выплаты измените суммы. Ноль пропускает строку. ${allRows.length>80?'Показаны первые 80 работ; остальные можно оплатить следующим действием.':''}</p>
+  `,{form:'payroll-payment-form',submit:'Учесть переданные деньги'});
+}
+export function payrollPaymentPayload(form){const allocations=[...form.querySelectorAll('[data-payroll-payment-line]')].map(input=>({orderId:input.dataset.order,lineId:input.dataset.line,amount:kopeks(input.value)})).filter(a=>a.amount>0);return {employee:form.elements.employee.value,account:form.elements.account.value,allocations,amount:allocations.reduce((n,a)=>n+a.amount,0)};}
+export function refreshPayrollPayment(form){if(form?.querySelector('[data-payroll-payment-total]'))form.querySelector('[data-payroll-payment-total]').textContent=rub(payrollPaymentPayload(form).amount);}
+
+export function payrollView(s,u={}){
+  const all=payrollProjection(s),query=norm(u.q||''),rows=all.rows.filter(r=>norm([r.number,r.device,r.employee,r.workName].join(' ')).includes(query));
+  const sum=(predicate,key='amountKopeks')=>rows.filter(predicate).reduce((n,r)=>n+r[key],0);
+  const unconfigured=s.orders.filter(o=>!o.legacy&&!payrollLines(o).length&&!['cancelled','lost'].includes(o.status)&&norm([o.number,o.device,o.master,o.workName].join(' ')).includes(query));
+  const payments=(s.transactions||[]).filter(t=>t.kind==='salary'&&!t.legacy&&norm([t.employee,t.description,...(t.payrollAllocations||[]).flatMap(a=>{const o=s.orders.find(o=>o.id===a.orderId);return [o?.number,o?.device,payrollLines(o).find(l=>l.id===a.lineId)?.workName];})].join(' ')).includes(query));
+  const employees=[...new Set(rows.map(r=>r.employee))];
+  return pageHeading('Зарплата','Новые заказы Remobile · работы, начисления и фактические выплаты',btn('payroll-pay','Учесть выплату','','primary'))+`
+    <section class="panel"><div class="panel-body"><div class="summary-row"><span>Заработано по завершённым работам</span><strong>${rub(sum(r=>r.completed&&!r.stale))}</strong></div><div class="summary-row"><span>Готовые, ожидают выдачи</span><strong>${rub(sum(r=>r.status==='ready'&&!r.stale))}</strong></div><div class="summary-row"><span>Начисления по выданным</span><strong>${rub(sum(r=>r.eligible))}</strong></div><div class="summary-row"><span>Учтённые выплаты по этим работам</span><strong>${rub(sum(()=>true,'paidKopeks'))}</strong></div><div class="summary-row total"><span>Осталось по выданным заказам</span><strong>${rub(sum(r=>r.eligible,'remainingKopeks'))}</strong></div><p class="analytics-note">Только явно согласованные начисления новых заказов и выплаты, привязанные к ним. Исторические балансы и долги из LiveSklad не переносятся.${query?' Суммы ограничены поиском.':''}${all.staleCount?` Требуют пересогласования после изменений: ${all.staleCount}.`:''}</p></div></section>
+    ${employees.length?`<section class="panel spaced"><div class="panel-heading"><h2>По сотрудникам</h2></div><div class="panel-body">${employees.map(employee=>{const employeeRows=rows.filter(r=>r.employee===employee),due=employeeRows.reduce((n,r)=>n+r.payableKopeks,0);return `<div class="picker-row"><div><h4>${e(employee)}</h4><p>По выданным осталось ${rub(due)}</p></div>${due>0?btn('payroll-pay','Учесть выплату',`data-employee="${e(employee)}"`,'sm'):''}</div>`;}).join('')}</div></section>`:''}
+    <section class="panel spaced"><div class="table-toolbar"><div class="search-field"><input id="main-search" aria-label="Поиск" value="${e(u.q||'')}" placeholder="Сотрудник, устройство, работа или заказ"></div><span class="small muted">${rows.length} строк работ</span></div>${rows.length?`<div class="table-scroll"><table><thead><tr><th>Заказ / устройство</th><th>Сотрудник / работа</th><th>Основание</th><th>Начислено</th><th>Выплачено</th><th>Осталось по выданным</th><th>Статус</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td><strong>#${e(r.number)}</strong><div class="cell-sub">${e(r.device)}</div></td><td>${e(r.employee)}<div class="cell-sub" title="${e(r.workName)}">${e(r.workName)}</div></td><td>${r.method==='percent'?`${rub(r.baseKopeks)} × ${e(r.rate)}%`:`Ручная сумма<div class="cell-sub">Стоимость работы ${rub(r.baseKopeks)}</div>`}</td><td class="money">${rub(r.amountKopeks)}</td><td class="money">${rub(r.paidKopeks)}</td><td class="money">${r.eligible?rub(r.remainingKopeks):'—'}</td><td>${r.stale?'<strong class="negative">Проверить после изменений</strong>':r.eligible?`Выдан ${date(r.issuedAt,true)}`:r.status==='ready'?'Ожидает выдачи':'Ремонт ещё не завершён'}<div class="cell-sub">${e(STATUS[r.status]?.label||r.status)}</div></td><td>${btn('order-payroll','Работы',`data-id="${e(r.orderId)}"`,'sm')}</td></tr>`).join('')}</tbody></table></div>`:empty('Начисления пока не согласованы','Выберите заказ и задайте работы, сотрудников и ставки. Проценты не назначаются автоматически.')}</section>
+    <section class="panel spaced"><div class="panel-heading"><h2>Не согласовано</h2><span class="small muted">${unconfigured.length} заказов</span></div><div class="panel-body">${unconfigured.slice(0,25).map(o=>`<div class="picker-row"><div><h4>#${e(o.number)} · ${e(o.device)}</h4><p>${e(o.workName||'Работа не заполнена')} · стоимость работ ${rub(workAmount(o))}</p></div>${btn('order-payroll','Согласовать',`data-id="${e(o.id)}"`,'sm')}</div>`).join('')||'<p class="small muted">Нет заказов без согласованного начисления.</p>'}${unconfigured.length>25?'<p class="analytics-note">Остальные доступны из карточки заказа.</p>':''}</div></section>
+    <section class="panel spaced"><div class="panel-heading"><h2>Журнал выплат</h2></div>${payments.length?`<div class="table-scroll"><table><thead><tr><th>Дата</th><th>Сотрудник</th><th>Работы / заказы</th><th>Касса</th><th>Выплачено</th></tr></thead><tbody>${payments.slice(0,200).map(t=>`<tr><td>${date(t.at,true)}</td><td>${e(t.employee)}</td><td>${(t.payrollAllocations||[]).map(a=>{const o=s.orders.find(o=>o.id===a.orderId),line=payrollLines(o).find(l=>l.id===a.lineId);return `#${e(o?.number||'—')} · ${e(line?.workName||'Работа')} — ${rub(a.amount)}`;}).join('<br>')}</td><td>${t.account==='cash'?'Наличные':'Счёт / карта'}</td><td class="money">${rub(t.amount)}</td></tr>`).join('')}</tbody></table></div>`:empty('Выплат пока нет','После фактической передачи денег сотруднику учтите выплату с привязкой к работам.')}</section>`;
+}

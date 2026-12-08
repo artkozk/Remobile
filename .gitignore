@@ -17,6 +17,10 @@ dist-ssr
 tmp-*
 playwright-report
 test-results
+/import/livesklad/
+/public/data/livesklad*.json
+*.sqlite
+*.sqlite-*
 
 # Editor directories and files
 .vscode/*

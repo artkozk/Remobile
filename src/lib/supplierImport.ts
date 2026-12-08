@@ -14,19 +14,21 @@ function normalizePart(source: Record<string, unknown>, index: number, fallbackS
   const row = Object.fromEntries(Object.entries(source).map(([key, value]) => [normalize(key), value]))
   const pick = (...keys: string[]) => keys.map(key => row[normalize(key)]).find(value => value !== undefined && value !== null && value !== '')
   const name = textValue(pick('name', 'Название', 'Наименование', 'Товар'))
-  const price = numberValue(pick('price', 'Цена', 'Оптовая цена'))
+  const price = numberValue(pick('price', 'Ваша цена', 'Цена со скидкой', 'Цена', 'Оптовая цена', 'Цена руб'))
   if (!name || price <= 0) return null
   const supplier = supplierValue(pick('supplier', 'Поставщик'), fallbackSupplier)
   const inferred = inferPart(name)
-  const sku = textValue(pick('sku', 'Артикул', 'Код'))
+  const sku = textValue(pick('sku', 'Артикул', 'Код', 'Код товара'))
   const rawModels = pick('models', 'Совместимость', 'Модели')
   const models = Array.isArray(rawModels) ? rawModels.map(textValue).filter(Boolean) : textValue(rawModels).split(/[,;]/).map(value => value.trim()).filter(Boolean)
-  const stockText = textValue(pick('stock', 'Остаток', 'Наличие'))
-  const stock = /нет|отсутств/i.test(stockText) ? 0 : numberValue(stockText, 1)
+  const stockText = textValue(pick('stock', 'Остаток', 'Количество', 'Доступно', 'Наличие'))
+  const availability = textValue(pick('availability', 'Наличие'))
+  const stock = /нет|отсутств|под заказ/i.test(stockText) ? 0 : Math.max(0, Math.floor(numberValue(stockText, /^(?:да|в наличии|есть)$/i.test(stockText) ? 1 : 0)))
+  const url = textValue(pick('url', 'Ссылка'))
   return {
     id: textValue(pick('id')) || `${supplier.toLowerCase()}-import-${sku || index}`,
-    supplier, name, price, sku: sku || undefined, url: textValue(pick('url', 'Ссылка')) || undefined,
-    stock, availability: textValue(pick('availability', 'Наличие')) || (stock > 0 ? 'По прайсу' : 'Нет в наличии'),
+    supplier, name, price, sku: sku || undefined, url: /^https?:\/\//i.test(url) ? url : undefined,
+    stock, availability: availability || (stock > 0 ? `${stock} шт. по прайсу` : stockText ? 'Нет в наличии' : 'Остаток не указан'),
     priceType: 'Импортированный прайс', updatedAt: new Date().toISOString(),
     retailPrice: numberValue(pick('retailPrice', 'Розничная цена')) || undefined,
     category: textValue(pick('category', 'Категория', 'Группа')) || inferred.category,
@@ -36,7 +38,7 @@ function normalizePart(source: Record<string, unknown>, index: number, fallbackS
 
 function parseCsv(text: string) {
   const firstLine = text.split(/\r?\n/, 1)[0]
-  const delimiter = (firstLine.match(/;/g)?.length ?? 0) >= (firstLine.match(/,/g)?.length ?? 0) ? ';' : ','
+  const delimiter = firstLine.includes('\t') ? '\t' : (firstLine.match(/;/g)?.length ?? 0) >= (firstLine.match(/,/g)?.length ?? 0) ? ';' : ','
   const rows: string[][] = []
   let row: string[] = [], cell = '', quoted = false
   for (let index = 0; index < text.length; index++) {
@@ -63,7 +65,7 @@ export function parseSupplierPriceFile(text: string, fallbackSupplier: 'Smart48'
       rows = Array.isArray(data) ? data : data.items ?? []
     } else rows = parseCsv(text)
   } catch { throw new Error('Не удалось прочитать файл. Используйте JSON или CSV с заголовками.') }
-  const parts = rows.map((row, index) => normalizePart(row, index, fallbackSupplier)).filter((part): part is SupplierPart => Boolean(part))
+  const parts = rows.map((row, index) => row && typeof row === 'object' ? normalizePart(row, index, fallbackSupplier) : null).filter((part): part is SupplierPart => Boolean(part))
   const unique = [...new Map(parts.map(part => [part.id, part])).values()]
   if (!unique.length) throw new Error('Не найдены товары с названием и ценой. Нужны колонки «Название», «Цена», необязательно «Артикул», «Остаток», «Совместимость».')
   return unique

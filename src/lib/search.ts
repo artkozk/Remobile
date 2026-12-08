@@ -1,7 +1,8 @@
 const aliases: Record<string, string> = {
-  aple: 'apple iphone айфон', apple: 'apple iphone айфон', iphone: 'apple iphone айфон', айфон: 'apple iphone',
+  aple: 'apple iphone айфон', apple: 'apple iphone айфон', iphon: 'apple iphone айфон', iphone: 'apple iphone айфон', айфон: 'apple iphone',
   сяоми: 'xiaomi redmi', ксяоми: 'xiaomi redmi', xiaomi: 'xiaomi redmi сяоми', redmi: 'xiaomi redmi сяоми',
-  самсунг: 'samsung', пс5: 'sony playstation ps5', ps5: 'sony playstation пс5', пс4: 'sony playstation ps4',
+  самсунг: 'samsung', samsug: 'samsung', samsng: 'samsung', infnix: 'infinix', инфиникс: 'infinix',
+  пс5: 'sony playstation ps5', ps5: 'sony playstation пс5', пс4: 'sony playstation ps4',
   иксбокс: 'xbox microsoft', xbox: 'xbox microsoft иксбокс', дисплей: 'дисплей экран тачскрин', экран: 'дисплей экран тачскрин',
   батарея: 'аккумулятор батарея', акб: 'аккумулятор батарея', джойстик: 'геймпад контроллер', геймпад: 'геймпад контроллер джойстик',
 }

@@ -1,0 +1,2 @@
+const form=document.getElementById('login-form');
+form.addEventListener('submit',async event=>{event.preventDefault();const button=form.querySelector('button');button.disabled=true;try{const response=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))}),data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось войти.');location.replace('/');}catch(error){document.getElementById('login-error').textContent=error.message;}finally{button.disabled=false;}});

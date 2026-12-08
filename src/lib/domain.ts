@@ -85,9 +85,9 @@ export function inferPart(name: string): { brand: string; category: PartCategory
   return { brand, category, deviceTypes, models }
 }
 
-export function orderTotals(order: { items: { kind: string; price: number; cost: number; qty: number; salaryPercent: number }[]; prepayment: number; totalOverride?: number | null; costOverride?: number | null }) {
+export function orderTotals(order: { items: { kind: string; price: number; cost: number; qty: number; salaryPercent: number }[]; prepayment: number; refundedAfterIssue?: number; totalOverride?: number | null; costOverride?: number | null }) {
   const total = !order.items.length && order.totalOverride != null ? order.totalOverride : order.items.reduce((sum, line) => sum + line.price * line.qty, 0)
   const cost = !order.items.length && order.costOverride != null ? order.costOverride : order.items.reduce((sum, line) => sum + line.cost * line.qty, 0)
   const payroll = order.items.reduce((sum, line) => sum + (line.kind === 'work' ? line.price * line.salaryPercent / 100 : 0) * line.qty, 0)
-  return { total, cost, gross: total - cost, payroll, balance: total - order.prepayment }
+  return { total, cost, gross: total - cost, payroll, balance: total - order.prepayment - (order.refundedAfterIssue ?? 0) }
 }

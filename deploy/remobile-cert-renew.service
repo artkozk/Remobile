@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew the ReMobile HTTPS certificate
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/remobile-certbot/bin/certbot renew --quiet --deploy-hook "/usr/bin/systemctl reload nginx"
