@@ -1,4 +1,4 @@
-import {total,paid,balance,available,reserved,purchaseTotal,purchasePaid,partsAmount,rub} from './shared.js';
+import {total,paid,balance,available,reserved,purchaseTotal,purchasePaid,partsAmount,addedWorkAmount,rub} from './shared.js';
 import {e,icon,btn,statusBadge,date,field,input,accountSelect,options,notice} from './ui-utils.js';
 import {clientGroups} from './views.js';
 const attr=id=>`data-id="${e(id)}"`;
@@ -11,8 +11,13 @@ export function paymentForm(s,o,kind){
   const already=paid(s,o.id),price=issue&&o.priceConfirmed===false?Math.max(total(o),already):total(o);
   const due=Math.max(0,price-already-(o.refundedAfterIssue||0));
   const methodOptions=[['cash','Наличными'],['bank','Картой / на счёт'],['split','Наличными и картой'],...(issue?[['defer','Выдать в долг']]:[])];
+  const originalPayments=refund?s.transactions.filter(t=>t.orderId===o.id&&t.kind==='payment'):[];
+  const paymentAccounts=[['cash','Наличными'],['bank','Картой / на счёт']];
+  const lastAccount=originalPayments[0]?.account||'cash';
+  const paymentHistory=originalPayments.length?`<div class="refund-history"><strong>Оплаты по заказу</strong>${originalPayments.map(t=>
+    `<div>${date(t.at,true)} · ${t.account==='bank'?'Картой / на счёт':'Наличными'} · ${rub(t.amount)}</div>`).join('')}</div>`:'';
   const fields=refund
-    ?`<div class="form-grid">${field('Сумма возврата, ₽',input('amount',already/100,'number',`required min="${cancel?'0':'0.01'}" max="${already/100}" step="0.01"`))}${already>0?field('Касса',accountSelect()):''}</div>`
+    ?paymentHistory+`<div class="form-grid">${field('Сумма возврата, ₽',input('amount',already/100,'number',`required min="${cancel?'0':'0.01'}" max="${already/100}" step="0.01"`))}${already>0?field('Касса возврата',`<select name="account">${options(paymentAccounts,lastAccount)}</select>`):''}</div>`
     :`<div class="payment-controls" data-payment-due="${due}" data-payment-paid="${already}" data-payment-adjustment="${o.refundedAfterIssue||0}" ${issue&&!due?'hidden':''}>
       ${field('Способ оплаты',`<select name="paymentMethod">${options(methodOptions,'cash')}</select>`)}
       <div class="form-grid">
@@ -22,7 +27,7 @@ export function paymentForm(s,o,kind){
       ${issue?'<p class="small muted" id="issue-cash-summary" role="status"></p>':''}
     </div>`;
   const summary=`<section class="order-hero"><h2>${e(o.device)}</h2><div class="summary-row"><span>Стоимость ремонта</span>${issue
-    ?input('finalTotal',price/100,'number',`aria-label="Стоимость ремонта" class="issue-price" required min="${Math.max(already,partsAmount(o))/100}" step="0.01"`)
+    ?input('finalTotal',price/100,'number',`aria-label="Стоимость ремонта" class="issue-price" required min="${Math.max(already,partsAmount(o)+addedWorkAmount(o))/100}" step="0.01"`)
     :`<strong>${rub(price)}</strong>`}</div>
     <div class="summary-row"><span>Уже оплачено</span><strong>${rub(already)}</strong></div>
     <div class="summary-row total"><span>${refund?'Доступно к возврату':'Осталось оплатить'}</span><strong data-payment-remainder>${rub(refund?already:due)}</strong></div></section>`;

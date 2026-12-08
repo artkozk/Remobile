@@ -36,8 +36,12 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
     if(!publicAsset&&!trustedStaff&&!auth.authenticated(request))return path.startsWith('/api/')?json({error:'Войдите в рабочую платформу.',code:'sign_in_required'},401):Response.redirect(origin+'/login',302);
     try{
       if(path==='/api/workspace'){
-        if(request.method==='GET')return json(await loadWorkspace(db,mode,url.searchParams.get('view')==='active'?'active':true));
-        if(request.method==='POST'){const result=await mutateWorkspace(db,mode,await readJSON(request),username);return json(result,result.conflict?409:200);}
+        const view=url.searchParams.get('view');
+        if(request.method==='GET'){
+          const data=await loadWorkspace(db,mode,view==='active'?'active':true);
+          return json(view==='history'?{revision:data.revision,orders:data.state.orders,legacyCounts:data.state.legacyCounts}:data);
+        }
+        if(request.method==='POST'){const result=await mutateWorkspace(db,mode,await readJSON(request),username,{compact:view==='changes'});return json(result,result.conflict?409:200);}
       }
       if(path==='/api/reports'&&request.method==='GET'){
         const preset=url.searchParams.get('period')||'month';

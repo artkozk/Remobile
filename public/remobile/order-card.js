@@ -1,5 +1,5 @@
-import {STATUS,TRANSITIONS,STAGE_OPTIONS,dueFor,isClosed,paid,rub,total,workAmount} from './shared.js';
-import {badge,btn,date,e,empty,icon,options,statusBadge} from './ui-utils.js';
+import {STATUS,TRANSITIONS,STAGE_OPTIONS,dueFor,isClosed,paid,rub,total,orderWorkItems} from './shared.js';
+import {badge,btn,e,empty,field,icon,input,options,statusBadge} from './ui-utils.js';
 import {frame} from './forms.js';
 
 const dataId=id=>`data-id="${e(id)}"`;
@@ -7,6 +7,7 @@ const partStates={
   pending:['Ожидает поступления','orange'],
   reserved:['Со склада','blue'],
   consumed:['Установлена','green'],
+  'needs-stock':['Резерв не восстановлен','orange'],
   released:['Резерв снят','gray'],
 };
 
@@ -22,78 +23,98 @@ function orderDocuments(o){
 
 function orderHistory(s,o){
   const events=s.activity.filter(item=>item.entityId===o.id).slice(0,25);
-  return `<section class="order-history">
-    <h3>История</h3><ol class="order-events">${events.map(event=>`<li><time>${date(event.at,true)}</time><p>${e(event.message)}</p></li>`).join('')
-      ||`<li><time>${date(o.createdAt,true)}</time><p>Заказ создан</p></li>`}</ol>
-    <form id="note-form" class="comment-form" data-id="${e(o.id)}">
-      <input name="text" aria-label="Комментарий к ремонту" placeholder="Добавить комментарий" maxlength="2000" required>
-      <button class="btn" type="submit" aria-label="Добавить комментарий">${icon('arrow','sm')}</button>
-    </form>
-  </section>`;
+  const log=events.length?events:[{at:o.createdAt,message:'Заказ создан'}];
+  return `<aside class="order-history"><h3>История</h3><ol class="order-events">${log.map(event=>
+    `<li><time datetime="${e(event.at)}">${orderDate(event.at)}</time><p>${e(event.message)}</p></li>`).join('')}</ol></aside>`;
 }
 
+const historyDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'});
+const orderDate=value=>value&&Number.isFinite(Date.parse(value))?historyDate.format(new Date(value)):'—';
+const itemsAttrs=(o,line)=>`${dataId(o.id)} data-line="${e(line.id)}"`;
+
 function partRow(o,part,editable){
-  const attrs=`${dataId(o.id)} data-line="${e(part.id)}"`;
+  const attrs=itemsAttrs(o,part);
   const [name,tone]=partStates[part.status]||['','gray'];
-  return `<tr><td><strong>${e(part.name)}</strong><small>${e([part.sku,part.supplier||'Свой склад'].filter(Boolean).join(' · '))}</small></td>
-    <td>${part.quantity}</td><td>${badge(name,tone)}</td><td class="money">${rub(part.saleKopeks*part.quantity)}</td>
+  return `<tr><td>${e(part.name)}<small>${e([part.sku,part.supplier||'Свой склад'].filter(Boolean).join(' · '))} ${badge(name,tone)}</small></td>
+    <td>${part.quantity}</td><td>${e(part.warranty||'—')}</td><td class="money">${rub(part.saleKopeks)}</td><td class="money">${rub(part.saleKopeks*part.quantity)}</td>
     <td><div class="order-row-actions">${editable&&part.status==='pending'&&part.purchaseId?btn('order-part-receive','Деталь получена',attrs,'sm'):''}
+    ${editable&&part.status==='needs-stock'?btn('order-part-reserve','Восстановить резерв',attrs,'sm'):''}
     ${editable&&part.status!=='consumed'?btn('remove-part','Удалить',attrs,'sm ghost'):''}</div></td></tr>`;
 }
 
 function orderItems(s,o,open){
   const editable=open&&o.status!=='ready',parts=o.parts.filter(part=>part.status!=='released');
-  const work=o.workName||((workAmount(o)||o.serviceId)?'Работа по ремонту':'');
+  const work=orderWorkItems(o),attrs=dataId(o.id),master=o.master||'Не назначен';
+  const masters=[...new Set([master,...s.settings.employees])];
+  const masterField=open?`<select id="order-card-master" aria-label="Мастер" ${attrs}>${options(masters,master)}</select>`:`<span>${e(master)}</span>`;
   const add=editable?(parts.length?`<details class="order-add-menu"><summary class="btn">Добавить ещё</summary>
       <div class="order-doc-items">${btn('order-parts','Добавить запчасть',dataId(o.id))}${btn('order-stock-receipt','Принять новую запчасть на склад',dataId(o.id))}</div>
-    </details>`:btn('order-parts',icon('plus')+'Выбрать запчасть',dataId(o.id),'primary')):'';
+    </details>`:btn('order-parts','Выбрать запчасть',attrs,'primary')):'';
   return `<section class="order-items-panel" id="order-items" role="tabpanel" aria-labelledby="order-tab-items">
-    <div class="order-items-toolbar"><h3>Работы и материалы</h3>${add}</div>
-    <div class="table-scroll"><table class="order-items-table"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Наличие</th><th class="money">Сумма</th><th><span class="sr-only">Действия</span></th></tr></thead>
-    <tbody>${work?`<tr><td><strong>${e(work)}</strong><small>Работа</small></td><td>1</td><td>—</td><td class="money">${rub(workAmount(o))}</td><td></td></tr>`:''}
+    <div class="order-items-toolbar"><label class="order-master-field"><span>Мастер</span>${masterField}</label>
+      <div class="order-items-actions">${open?btn('order-work','Добавить работу',attrs):''}${add}</div></div>
+    <div class="table-scroll"><table class="order-items-table"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Гарантия</th><th class="money">Цена, ₽</th><th class="money">Сумма, ₽</th><th><span class="sr-only">Действия</span></th></tr></thead>
+    <tbody>${work.map(line=>`<tr><td>${e(line.name)}</td><td>${line.quantity}</td><td>${e(line.warranty||'—')}</td><td class="money">${rub(line.price)}</td><td class="money">${rub(line.price*line.quantity)}</td>
+      <td>${open&&line.id?`<div class="order-row-actions">${btn('order-work','Изменить',itemsAttrs(o,line),'sm ghost')}${btn('order-work-remove','Удалить',itemsAttrs(o,line),'sm ghost')}</div>`:''}</td></tr>`).join('')}
       ${parts.map(part=>partRow(o,part,open)).join('')}
-      ${work||parts.length?'':'<tr><td colspan="5" class="muted">Работы и запчасти пока не добавлены</td></tr>'}</tbody></table></div>
-    <div class="order-amounts"><div><span>Стоимость ремонта</span><strong>${rub(total(o))}</strong></div>
-      <div><span>Оплачено</span><strong>${rub(paid(s,o.id))}</strong></div>
-      <div class="order-amount-due"><span>К оплате</span><strong>${rub(Math.max(0,dueFor(s,o)))}</strong></div></div>
+      ${work.length||parts.length?'':'<tr><td colspan="6" class="muted">Работы и запчасти пока не добавлены</td></tr>'}</tbody></table></div>
+    <div class="order-amounts"><div><span>Всего</span><strong>${o.priceConfirmed===false?'—':rub(total(o))}</strong></div>
+      ${paid(s,o.id)?`<div><span>Оплачено</span><strong>${rub(paid(s,o.id))}</strong></div>`:''}
+      ${dueFor(s,o)>0?`<div class="order-amount-due"><span>К оплате</span><strong>${rub(dueFor(s,o))}</strong></div>`:''}</div>
+    <form id="note-form" class="order-note-form" ${attrs}>
+      <label class="field"><span>Комментарий к заказу</span><textarea name="text" rows="2" maxlength="2000" required></textarea></label>
+      <button class="btn sm" type="submit">Сохранить комментарий</button>
+    </form>
   </section>`;
 }
 
 function orderInformation(o){
   const fields=[
+    ['Клиент',o.customer],['Телефон',o.phone],['Дата приёма',orderDate(o.createdAt)],['Устройство',o.device],
     ['Тип заказа',o.orderType],['Тип устройства',o.deviceType],['Серийный номер / IMEI',o.serial],
     ['Неисправность',o.fault],['Внешний вид',o.appearance||o.condition],['Комплектация',o.kit],
     ['Цвет',o.color],['Комментарий приёмщика',o.comment],
   ].filter(([,value])=>value);
   return `<section class="order-info-panel" id="order-info" role="tabpanel" aria-labelledby="order-tab-info">
-    <h3>Информация о заказе</h3><dl>${fields.map(([label,value])=>`<div><dt>${label}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>
+    <dl>${fields.map(([label,value])=>`<div><dt>${label}</dt><dd>${label==='Телефон'?`<a href="tel:${e(o.phone.replace(/[^+\d]/g,''))}">${e(value)}</a>`:e(value)}</dd></div>`).join('')}</dl>
     ${o.legacy||o.importSource==='LiveSklad'?btn('archive-record','Исходные данные LiveSklad',dataId(o.id),'sm'):''}
   </section>`;
+}
+
+export function orderWorkForm(o,lineId=''){
+  const line=o.workLines?.find(item=>item.id===lineId);
+  const fields=field('Название работы',input('name',line?.name,'text','required maxlength="300"'),true)
+    +field('Цена за единицу, ₽',input('price',line?line.price/100:'','number','required min="0" step="0.01"'))
+    +field('Количество',input('quantity',line?.quantity||1,'number','required min="1" max="10000" step="1"'))
+    +field('Гарантия',input('warranty',line?.warranty,'text','maxlength="80" placeholder="Например, 1 месяц"'));
+  return frame(line?'Изменить работу':'Добавить работу','Заказ № '+e(o.number),`<div class="form-grid">${fields}</div>`,
+    {form:'order-work-form',submit:'Сохранить работу',back:o.id});
 }
 
 export function orderDetail(s,o,tab='items'){
   if(!o)return frame('Заказ не найден','',empty('Обновите список заказов',''));
   const open=!isClosed(o),attrs=dataId(o.id),stageOptions=(TRANSITIONS[o.status]||[])
     .filter(key=>STAGE_OPTIONS.includes(key)).map(key=>[key,STATUS[key].label]);
-  const tabs=[['items','Работы и материалы'],['info','Информация о заказе']];
-  const status=open?`<select id="status-select" ${attrs} aria-label="Изменить статус"><option value="">${STATUS[o.status].label}</option>
+  const tabs=[['info','Информация о заказе'],['items','Работы и материалы']];
+  const oldInstallation=o.status==='ready'&&o.parts.some(line=>line.status==='consumed');
+  const status=open&&!oldInstallation?`<select id="status-select" ${attrs} aria-label="Изменить статус"><option value="">${STATUS[o.status].label}</option>
     ${options(stageOptions,'')}</select>`:statusBadge(o);
   const paymentAllowed=(open||o.status==='issued'&&o.paymentDeferred)&&(dueFor(s,o)>0||o.priceConfirmed===false);
-  const actions=[open?btn('order-edit',icon('settings')+'Изменить',attrs):'',paymentAllowed?btn('order-pay',icon('wallet')+'Оплата',attrs):'',
+  const actions=[open?btn('order-edit','Изменить',attrs,'ghost'):'',paymentAllowed?btn('order-pay','Оплата',attrs,'ghost'):'',
     orderDocuments(o),open?btn('issue','Выдать',attrs,'primary'):''].join('');
-  const body=`<div class="order-card">
-    <div class="order-card-head"><div><h3>${e(o.device||'Устройство')}</h3>${o.fault?`<p>${e(o.fault)}</p>`:''}</div><div class="order-card-actions">${actions}</div></div>
-    <dl class="order-meta"><div><dt>Клиент</dt><dd>${e(o.customer)}${o.phone?`<a href="tel:${e(o.phone.replace(/[^+\d]/g,''))}">${e(o.phone)}</a>`:''}</dd></div>
-      <div><dt>Мастер</dt><dd>${e(o.master||'Не назначен')}</dd></div><div><dt>Дата приёма</dt><dd>${date(o.createdAt,true)}</dd></div>
-      <div class="order-meta-stage"><dt>Статус</dt><dd>${status}</dd></div></dl>
-    <div class="order-card-grid"><div><div class="order-card-tabs" role="tablist" aria-label="Разделы заказа">
-    ${tabs.map(([key,label])=>`<button type="button" role="tab" id="order-tab-${key}" aria-controls="order-${key}" aria-selected="${tab===key}" data-action="order-tab" data-tab="${key}">${label}</button>`).join('')}
-    </div>${tab==='info'?orderInformation(o):orderItems(s,o,open)}</div>${orderHistory(s,o)}</div>
-  </div>`;
   const footer=`<div class="order-footer-actions">
     ${open?btn('order-delete','Удалить заказ',attrs,'danger-text'):''}
     ${open?btn('order-return','Вернуть без ремонта',attrs,'ghost'):''}
     ${paid(s,o.id)>0?btn('order-refund','Возврат средств',attrs,'ghost'):''}
   </div>`;
-  return frame('Заказ № '+e(o.number),'',body,{footer});
+  return `<div class="order-card"><div class="order-card-main">
+    <header class="drawer-header order-card-head"><div class="order-heading"><button class="icon-button" data-action="close" aria-label="Закрыть карточку">${icon('close','sm')}</button>
+    <h2>Заказ №${e(o.number)}</h2></div><div class="order-card-actions">${actions}</div></header>
+    <div class="drawer-content"><div class="order-card-tabs" role="tablist" aria-label="Разделы заказа">
+    ${tabs.map(([key,label])=>`<button type="button" role="tab" id="order-tab-${key}" aria-controls="order-${key}" aria-selected="${tab===key}" data-action="order-tab" data-tab="${key}">${label}</button>`).join('')}
+    </div><div class="order-stage-row"><div class="order-stage stage-${STATUS[o.status].tone}">${status}</div>
+    ${oldInstallation?btn('order-reopen','Вернуть в работу',attrs,'sm ghost'):''}</div>
+    ${tab==='info'?orderInformation(o):orderItems(s,o,open)}</div>
+    <footer class="drawer-footer order-card-footer"><div class="form-error" role="alert"></div>${footer}</footer>
+    </div>${orderHistory(s,o)}</div>`;
 }

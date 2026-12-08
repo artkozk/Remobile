@@ -1,5 +1,5 @@
 import {e} from './ui-utils.js';
-import {rub,total,paid,dueFor,workAmount} from './shared.js';
+import {rub,total,paid,dueFor,orderWorkItems} from './shared.js';
 import {reportDay} from './report-data.js';
 import {amountInWords,code128Bars,printAmount} from './print-values.js';
 
@@ -9,11 +9,8 @@ const sampleText=mode=>mode==='demo'?'Учебный документ. Данн�
 const amountRow=(label,value)=>`<p><b>${label}:</b> ${rub(value)}</p>`;
 
 function orderLines(o){
-  const work=workAmount(o);
-  const detail=(o.parts||[]).filter(p=>o.status==='issued'?p.status==='consumed':!['pending','released'].includes(p.status));
-  const lineItems=detail.map(p=>({name:p.name,code:p.sku,warranty:p.warranty||'',quantity:p.quantity,price:p.saleKopeks}));
-  if((!o.legacy&&o.status!=='cancelled')||o.workName||lineItems.length)lineItems.unshift({name:o.workName||'Работы по ремонту',code:o.workCode,quantity:1,price:work,warranty:o.warranty||''});
-  return lineItems;
+  const detail=(o.parts||[]).filter(p=>o.status==='issued'?p.status==='consumed':!['pending','released','needs-stock'].includes(p.status));
+  return [...orderWorkItems(o),...detail.map(p=>({name:p.name,code:p.sku,warranty:p.warranty||'',quantity:p.quantity,price:p.saleKopeks}))];
 }
 
 const moneyCell=kopecks=>printAmount(kopecks/100);
@@ -61,7 +58,7 @@ function documentHtml(s,o,kind,mode){
   const client=`<div class="receipt-client">${intake?orderBarcode(o.number):''}<p><b>Заказчик:</b> <span>${e(o.customer)}</span></p><p><b>Телефон:</b> <span>${e(o.phone)}</span></p>${intake?'':`<p><b>Марка/модель:</b> <span>${e(o.device)}${o.serial?' ('+e(o.serial)+')':''}</span></p>`}</div>`;
   const head=`${warranty?heading:''}<header class="receipt-head">${act?logo+company:company+logo}</header>${warranty?'':heading}${client}`;
   const advance=s.transactions.filter(t=>t.kind==='payment'&&t.orderId===o.id&&t.at===o.createdAt).reduce((n,t)=>n+t.amount,0);
-  const intakeDetails=`<p><b>Марка/модель:</b> ${e(o.device)}${o.serial?' ('+e(o.serial)+')':''}</p><p><b>Комплектация:</b> ${e(o.kit||'')}</p><p><b>Внешний вид:</b> ${e(o.condition||'')}</p><p><b>Причина ремонта со слов заказчика:</b> ${e(o.fault||'')}</p>
+  const intakeDetails=`<p><b>Марка/модель:</b> ${e(o.device)}${o.serial?' ('+e(o.serial)+')':''}</p><p><b>Комплектация:</b> ${e(o.kit||'')}</p><p><b>Внешний вид:</b> ${e(o.appearance||o.condition||'')}</p><p><b>Причина ремонта со слов заказчика:</b> ${e(o.fault||'')}</p>
     ${amountRow('Предоплата',o.legacy||o.importSource?o.importedPaidKopeks??paid(s,o.id):advance)}
     <p><b>Ориентировочная стоимость ремонта:</b> ${rub(total(o))}</p><p><b>Ориентировочная дата готовности:</b> ${o.dueAt?russianDate(o.dueAt):''}</p><p><b>Примечание:</b> ${e(o.comment||'')}</p>${printTerms(st.intakeTerms,defaultIntakeTerms)}`;
   const lines=orderLines(o);
@@ -79,7 +76,11 @@ export const issuePrintKinds=['act','warranty','settlement'];
 export function printMarkup(s,o,kind='intake',mode='real',selected){
   if(!o||!Object.hasOwn(printTitles,kind))return '';
   const kinds=kind==='package'?issuePrintKinds.filter(value=>!selected||selected.includes(value)):[kind];
-  return kinds.map(item=>documentHtml(s,o,item,mode)).join('');
+  return kinds.map(item=>{
+    const record=o.documents?.[item==='intake'||item==='refusal'?item:'issue'];
+    return record?documentHtml({orders:[record.order],settings:record.settings,transactions:record.transactions},record.order,item,mode)
+      :documentHtml(s,o,item,mode);
+  }).join('');
 }
 export function printDocument(s,o,kind='intake',mode='real',selected){
   const html=printMarkup(s,o,kind,mode,selected);

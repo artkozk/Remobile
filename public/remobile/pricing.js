@@ -20,9 +20,9 @@ export function partFrame(p){if(['with','without'].includes(p.frame))return p.fr
 export function blockedPart(part,device){let model='';try{model=canonicalDevice(device);}catch{}return /^iphone\b/.test(model)&&partService(part)==='display'&&['incell','lcd','copy'].includes(partGrade(part));}
 const quoteStepKopeks=50000;
 export const roundRepairQuote=value=>Math.ceil(value/quoteStepKopeks)*quoteStepKopeks;
-function policyCharge(device,service,price,grade){
+function policyCharge(device,service,price,grade,baseLabor){
   if(service==='glass')return {charge:Math.max(0,50000-price),minimum:50000};
-  if(service==='battery')return {charge:200000,minimum:price+150000};
+  if(service==='battery')return {charge:baseLabor,minimum:price+baseLabor};
   if(service!=='display')return {charge:({housing:250000,charging:200000,camera:250000,speaker:150000,joystick:200000})[service]??250000,minimum:0};
   const iphone=/^iphone\s+(\d+)(.*)/.exec(device),flagship=iphone&&Number(iphone[1])>=16;
   let charge=price<=100000?150000:price<=300000?250000:price<=800000?350000:price<=2000000?450000:550000;
@@ -30,10 +30,12 @@ function policyCharge(device,service,price,grade){
   if(flagship)charge=Math.max(charge,/pro/.test(iphone[2])?(['ref','original','servicepack'].includes(grade)?700000:600000):500000);
   return {charge,minimum:price<=100000?250000:0};
 }
-export function estimateRepair({device,part,source='supplier',history=[],manualLaborKopeks=null,otherPartsKopeks=0}={}){
-  const model=canonicalDevice(device),service=partService(part),grade=partGrade(part),price=source==='stock'?part.unitCost:part.price;
+export function estimateRepair({device,part,source='supplier',history=[],defaultLaborKopeks=150000,manualLaborKopeks=null,otherPartsKopeks=0,otherWorkKopeks=0}={}){
+  let model='';
+  try{model=canonicalDevice(device);}catch{ /* The same price rules apply to stock with an unrecognized model label. */ }
+  const service=partService(part),grade=partGrade(part),price=source==='stock'?(part.saleKopeks??part.unitCost):part.price;
   if(!Number.isSafeInteger(price)||price<0)throw new Error('Цена детали не подтверждена.');
-  const delivery=source==='stock'||service==='glass'?0:15000,policy=policyCharge(model,service,price,grade);
+  const delivery=source==='stock'||service==='glass'?0:15000,policy=policyCharge(model,service,price,grade,defaultLaborKopeks);
   let samples=history.filter(h=>h.model===model&&h.serviceId===service&&Number.isSafeInteger(h.partCostKopeks)&&h.partCostKopeks>=0&&h.repairKopeks>h.partCostKopeks);
   const frame=partFrame(part);samples=samples.filter(h=>frame==='unknown'||h.frame==='unknown'||h.frame===frame);
   const sameGrade=samples.filter(h=>h.grade===grade);if(sameGrade.length)samples=sameGrade;
@@ -45,9 +47,9 @@ export function estimateRepair({device,part,source='supplier',history=[],manualL
     if(price>anchor.partCostKopeks||grade!==anchor.grade)laborCharge=Math.max(laborCharge,policy.charge);
     total=price===anchor.partCostKopeks&&grade===anchor.grade?anchor.repairKopeks:Math.max(policy.minimum,price+laborCharge);
     basis='По прошлому ремонту';explanation=`Та же модель и работа: деталь ${anchor.partCostKopeks/100} ₽, ремонт ${anchor.repairKopeks/100} ₽. Учтена разница закупки.`;
-  }else{total=Math.max(policy.minimum,price+laborCharge);}
+  }else{total=Math.max(policy.minimum,price+laborCharge)+(service==='battery'?delivery:0);}
   const labor=Math.max(0,total-price-delivery);
-  const subtotal=total+otherPartsKopeks;
+  const subtotal=total+otherPartsKopeks+otherWorkKopeks;
   const repairKopeks=roundRepairQuote(subtotal);
-  return {partKopeks:price,laborKopeks:labor,deliveryKopeks:Math.min(delivery,total-price),roundingKopeks:repairKopeks-subtotal,repairKopeks,otherPartsKopeks,basis,explanation,historyAt:anchor?.at||null,grade,blocked:blockedPart(part,device)};
+  return {partKopeks:price,laborKopeks:labor,deliveryKopeks:Math.min(delivery,total-price),roundingKopeks:repairKopeks-subtotal,repairKopeks,otherPartsKopeks,otherWorkKopeks,basis,explanation,historyAt:anchor?.at||null,grade,blocked:blockedPart(part,device)};
 }

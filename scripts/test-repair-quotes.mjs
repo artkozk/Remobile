@@ -11,6 +11,9 @@ assert.equal(base.partKopeks,69000);
 assert.equal(base.laborKopeks,150000);
 assert.equal(base.roundingKopeks,31000);
 assert.equal(base.repairKopeks,250000);
+assert.equal(estimateRepair({device:'Infinix Note 60',part:battery,source:'stock'}).repairKopeks,250000);
+assert.equal(estimateRepair({device:'Infinix Note 60',part:battery,source:'stock',defaultLaborKopeks:200000}).repairKopeks,300000);
+assert.equal(estimateRepair({device:'Infinix Note 60',part:{...battery,price:69000},source:'supplier'}).laborKopeks,150000);
 assert.equal(roundRepairQuote(250000),250000);
 assert.equal(roundRepairQuote(250001),300000);
 

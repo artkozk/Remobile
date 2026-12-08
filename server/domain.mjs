@@ -1,6 +1,6 @@
 import {applySale,SalesError} from './sales.mjs';
 import {blockedPart,roundRepairQuote} from '../public/remobile/pricing.js';
-import { STATUS, ACTIVE, TRANSITIONS, SERVICE_TYPES, partService, partsAmount, total, paid, dueFor, balance, available, purchaseTotal, purchasePaid, isClosed, norm, parseCSV } from '../public/remobile/shared.js';
+import { STATUS, ACTIVE, TRANSITIONS, SERVICE_TYPES, partService, partsAmount, addedWorkAmount, total, paid, dueFor, balance, available, purchaseTotal, purchasePaid, isClosed, norm, parseCSV } from '../public/remobile/shared.js';
 import {applyPayroll,preparePayrollPayment,PayrollError} from './payroll.mjs';
 import {applyOpeningBalance,LaunchError} from './launch.mjs';
 export class DomainError extends Error { constructor(message,code='validation'){super(message);this.code=code;} }
@@ -14,8 +14,12 @@ const find=(rows,key,label)=>rows.find(r=>r.id===key)||fail(`${label} не на�
 function event(s,entityId,message,actor,now){s.activity.unshift({id:id('ev'),entityId,message,actor,at:now});}
 function transaction(s,{direction,kind,amount:value,account:cashbox,...rest},now){const n=amount(value,'операция');account(cashbox);if(direction==='out'&&balance(s,cashbox)<n)fail('В выбранной кассе недостаточно денег. Сначала внесите средства или выберите другую кассу.');s.transactions.unshift({id:id('tx'),direction,kind,amount:n,account:cashbox,at:now,...rest});}
 function movement(s,p,delta,kind,reason,now,orderId){s.movements.unshift({id:id('mv'),stockId:p.id,name:p.name,sku:p.sku,delta,kind,reason,cost:p.unitCost,at:now,orderId:orderId||null});}
-function finishRepair(s,o,now){
+function checkRepairParts(o){
   if(o.parts.some(line=>line.status==='pending'))fail('Детали ещё не поступили. Сначала примите закупку.');
+  if(o.parts.some(line=>line.status==='needs-stock'))fail('Восстановите резерв деталей или удалите недоступную позицию.');
+}
+function finishRepair(s,o,now){
+  checkRepairParts(o);
   for(const line of o.parts.filter(line=>line.status==='reserved')){
     const part=find(s.stock,line.stockId,'Деталь');
     if(part.quantity<line.quantity)fail('Недостаточно остатка для установки.');
@@ -23,10 +27,28 @@ function finishRepair(s,o,now){
     line.status='consumed';
     movement(s,part,-line.quantity,'installation',`Установка в заказ #${o.number}`,now,o.id);
   }
-  o.readyAt=now;
+  o.readyAt||=now;
+}
+function addDraftPurchase(s,order,line,now){
+  let purchase=s.purchases.find(item=>item.supplier===line.supplier&&item.status==='draft');
+  if(!purchase){
+    purchase={id:id('purchase'),number:s.nextPurchase++,supplier:line.supplier,status:'draft',reference:'',eta:'',createdAt:now,lines:[]};
+    s.purchases.unshift(purchase);
+  }
+  purchase.lines.push({id:id('pl'),orderId:order.id,lineId:line.id,name:line.name,sku:line.sku,quantity:line.quantity,received:0,unitCost:line.unitCost});
+  line.purchaseId=purchase.id;
+}
+function rememberDocument(s,o,kind){
+  const fields=['id','number','customer','phone','device','serial','kit','appearance','condition','fault','comment','master','status',
+    'createdAt','issuedAt','returnedAt','returnReason','dueAt','legacy','importSource','importedPaidKopeks','refundedAfterIssue',
+    'laborKopeks','agreedKopeks','pricingMode','serviceId','workName','workCode','warranty','parts','workLines'];
+  const order=Object.fromEntries(fields.filter(key=>o[key]!==undefined).map(key=>[key,o[key]]));
+  const settings=Object.fromEntries(['name','city','address','phone','intakeTerms','warrantyText','warrantyTerms'].map(key=>[key,s.settings[key]]));
+  const transactions=s.transactions.filter(t=>t.orderId===o.id&&['payment','refund'].includes(t.kind));
+  (o.documents??={})[kind]=structuredClone({order,settings,transactions});
 }
 function setOrderTotal(o,full){
-  if(full<partsAmount(o))fail('Стоимость ремонта ниже стоимости добавленных деталей.');
+  if(full<partsAmount(o)+addedWorkAmount(o))fail('Стоимость ремонта ниже суммы добавленных работ и запчастей.');
   o.agreedKopeks=full;o.laborKopeks=full-partsAmount(o);o.pricingMode='included';o.priceConfirmed=true;
 }
 function updateIntakeFields(order,payload){
@@ -82,6 +104,7 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     updateIntakeFields(o,p);
     s.orders.unshift(o);resultId=o.id;event(s,o.id,'Устройство принято в ремонт',actor,now);
     if(deposit>0){if(deposit>total(o))fail('Предоплата превышает стоимость заказа.');transaction(s,{direction:'in',kind:'payment',amount:deposit,account:p.account||'cash',orderId:o.id,category:'Оплата ремонта',description:`Предоплата по заказу #${o.number}`},now);event(s,o.id,'Принята предоплата',actor,now);}
+    rememberDocument(s,o,'intake');
   }else if(type==='order.edit'){
     const o=order();for(const [key,label,max] of [['customer','клиент',120],['device','устройство',150],['fault','неисправность',1000],['master','мастер',100]])if(p[key]!==undefined)o[key]=text(p[key],label,max,!['device','fault'].includes(key));
     for(const key of ['phone','serial','condition'])if(p[key]!==undefined)o[key]=text(p[key],key,1000,false);
@@ -93,6 +116,19 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     if(p.repairTotalKopeks!==undefined)setOrderTotal(o,amount(p.repairTotalKopeks,'стоимость ремонта',true));
     if(p.serviceId!==undefined){if(p.serviceId&&!SERVICE_TYPES[p.serviceId])fail('Неизвестный вид замены.');o.serviceId=p.serviceId;o.workName=SERVICE_TYPES[p.serviceId]||o.workName;}
     if(total(o)<paid(s,o.id))fail('Цена ниже уже внесённой оплаты.');o.updatedAt=now;event(s,o.id,'Обновлены данные и стоимость ремонта',actor,now);
+  }else if(type==='order.workSave'||type==='order.workRemove'){
+    const o=order(),lines=o.workLines??=[],old=p.lineId?find(lines,p.lineId,'Работа'):null;
+    const next=type==='order.workSave'?{
+      id:old?.id||id('work'),name:text(p.name,'название работы',300),quantity:quantity(p.quantity),
+      price:amount(p.price,'цена за единицу',true),warranty:text(p.warranty||'','гарантия',80,false),
+    }:null;
+    if(!old&&(!next||lines.length>=30))fail('В заказ можно добавить до 30 работ.');
+    const full=total(o)+(next?next.price*next.quantity:0)-(old?old.price*old.quantity:0);
+    if(full<paid(s,o.id))fail('Итог ниже внесённой оплаты.');
+    o.workLines=old?lines.flatMap(line=>line.id===old.id?(next?[next]:[]):[line]):[...lines,next];
+    setOrderTotal(o,amount(full,'стоимость ремонта',true));
+    o.updatedAt=now;
+    event(s,o.id,`${next?old?'Изменена работа':'Добавлена работа':'Удалена работа'}: ${next?.name||old.name}`,actor,now);
   }else if(type==='order.payroll'){
     const o=find(s.orders,p.orderId,'Заказ');try{o.payroll=applyPayroll(o,p,now,s.transactions);}catch(error){if(error instanceof PayrollError)fail(error.message);throw error;}o.updatedAt=now;event(s,o.id,'Согласованы работы и начисления сотрудникам',actor,now);
   }else if(type==='payroll.pay'){
@@ -105,10 +141,22 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     const o=order(),next=p.status;
     const transitions=TRANSITIONS;
     if(!STATUS[next]||!transitions[o.status]?.includes(next))fail('Этот переход статуса недоступен.');
-    if(['cancelled','lost'].includes(next)){if(paid(s,o.id)>0)fail('Сначала верните предоплату в карточке заказа.');if(o.parts.some(l=>l.status==='consumed'||l.status==='pending'))fail('Сначала завершите или отмените закупку. Установленные детали не позволяют отменить ремонт.');o.parts.forEach(l=>{if(l.status==='reserved')l.status='released';});}
-    if(next==='ready'&&o.parts.some(l=>l.status==='pending'))fail('Детали ещё не поступили. Сначала примите закупку.');
-    if(next==='ready')finishRepair(s,o,now);
+    if(['cancelled','lost'].includes(next)){if(paid(s,o.id)>0)fail('Сначала верните предоплату в карточке заказа.');if(o.parts.some(l=>l.status==='consumed'||l.status==='pending'))fail('Сначала завершите или отмените закупку. Установленные детали не позволяют отменить ремонт.');o.parts.forEach(l=>{if(['reserved','needs-stock'].includes(l.status))l.status='released';});}
+    if(o.status==='ready'&&o.parts.some(line=>line.status==='consumed'))fail('Исправьте прежнее списание через карточку заказа.');
+    if(next==='ready'){checkRepairParts(o);o.readyAt=now;}
+    else if(o.status==='ready')o.readyAt=null;
     o.status=next;o.updatedAt=now;event(s,o.id,`Статус: ${STATUS[next].label}`,actor,now);
+  }else if(type==='order.reopen'){
+    const o=order(),installed=o.parts.filter(line=>line.status==='consumed');
+    if(o.status!=='ready'||!installed.length||typeof p.rollbackStock!=='boolean')fail('Этот заказ уже в работе или не требует исправления.');
+    if(p.rollbackStock)for(const line of installed){
+      const part=find(s.stock,line.stockId,'Деталь');
+      part.quantity+=line.quantity;
+      line.status='reserved';
+      movement(s,part,line.quantity,'installation-reversal',`Исправление списания по заказу #${o.number}`,now,o.id);
+    }
+    o.status='repair';o.readyAt=null;o.updatedAt=now;
+    event(s,o.id,p.rollbackStock?'Заказ возвращён в работу, списание деталей отменено':'Заказ возвращён в работу, установленные детали сохранены',actor,now);
   }else if(type==='order.returnUnrepaired'){
     const o=order();
     const reason=text(p.reason??'','причина возврата',300,false);
@@ -117,9 +165,10 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     const already=paid(s,o.id), refund=amount(p.amount??0,'возврат',true);
     if(refund>already)fail('Возврат превышает оплаченную сумму.');
     if(refund)transaction(s,{direction:'out',kind:'refund',amount:refund,account:p.account,orderId:o.id,category:'Возврат клиенту',description:reason||`Возврат по заказу #${o.number}`},now);
-    for(const line of o.parts.filter(line=>line.status==='reserved'))line.status='released';
+    for(const line of o.parts.filter(line=>['reserved','needs-stock'].includes(line.status)))line.status='released';
     o.returnedAt=now;o.cancelledAt=now;o.updatedAt=now;o.returnReason=reason;o.status='cancelled';
-    o.payrollLines=[];o.laborKopeks=already-refund;o.agreedKopeks=o.laborKopeks;o.priceConfirmed=true;o.workName=o.laborKopeks?'Диагностика':'';
+    o.payrollLines=[];o.workLines=[];o.laborKopeks=already-refund;o.agreedKopeks=o.laborKopeks;o.priceConfirmed=true;o.workName=o.laborKopeks?'Диагностика':'';o.serviceId='';
+    rememberDocument(s,o,'refusal');
     event(s,o.id,reason?`Возвращён без ремонта: ${reason}`:'Устройство возвращено без ремонта',actor,now);
   }else if(type==='order.payment'||type==='order.issue'||type==='order.refund'){
     const o=type==='order.issue'?order():find(s.orders,p.orderId,'Заказ');
@@ -129,7 +178,7 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
       const price=p.finalTotalKopeks===undefined?Math.max(total(o),o.priceConfirmed===false?paid(s,o.id):0):amount(p.finalTotalKopeks,'стоимость ремонта',true);
       if(price<paid(s,o.id))fail('Стоимость ремонта ниже уже внесённой оплаты.');
       if(price!==total(o)||o.priceConfirmed===false)setOrderTotal(o,price);
-      if(o.status!=='ready')finishRepair(s,o,now);
+      finishRepair(s,o,now);
     }
     const reason=isRefund?text(p.reason??'','причина возврата',300,false):'';
     if(value>0){const v=amount(value,isRefund?'возврат':'оплата');if(isRefund?v>paid(s,o.id):o.priceConfirmed!==false&&v>dueFor(s,o))fail(isRefund?'Возврат превышает оплаченную сумму.':'Оплата превышает остаток по заказу.');for(const line of payments.filter(x=>x.amount>0))transaction(s,{direction:isRefund?'out':'in',kind:isRefund?'refund':'payment',amount:line.amount,account:line.account,orderId:o.id,category:isRefund?'Возврат клиенту':'Оплата ремонта',description:reason||`${isRefund?'Возврат по заказу':'Оплата заказа'} #${o.number}`},now);event(s,o.id,isRefund?(reason?`Возвращена оплата: ${reason}`:'Оплата возвращена клиенту'):'Принята оплата',actor,now);}
@@ -140,6 +189,7 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
       if(debt>0&&p.paymentDeferred!==true)fail('Учтите оплату или подтвердите выдачу с остатком к оплате.');
       if(debt<0)fail('Перед выдачей проверьте переплату по заказу.');
       o.status='issued';o.issuedAt=now;o.paymentDeferred=debt>0;
+      rememberDocument(s,o,'issue');
       event(s,o.id,debt>0?'Устройство выдано, остаток к оплате сохранён':'Устройство выдано клиенту, заказ оплачен',actor,now);
     }else if(type==='order.payment'&&o.status==='issued'&&dueFor(s,o)===0)o.paymentDeferred=false;
     o.updatedAt=now;
@@ -153,14 +203,13 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     }else if(p.source==='catalog'){
       const offer=find(s.catalog,p.partId,'Предложение');if(blockedPart(offer,o.device))fail('Этот тип дисплея для iPhone сервис не устанавливает. Выберите Hard OLED, Soft OLED или оригинал.');if(offer.stock===0||offer.stock===null&&!(offer.source==='public-live'&&offer.availability==='in_stock'))fail('Наличие детали не подтверждено. Проверьте у поставщика.');
       l={id:id('line'),name:offer.name,sku:offer.sku,quantity:1,unitCost:offer.price,saleKopeks:amount(p.saleKopeks??offer.price,'цена детали',true),stockId:null,status:'pending',supplier:offer.supplier,offerId:offer.id};
-      let purchase=s.purchases.find(b=>b.supplier===offer.supplier&&b.status==='draft');if(!purchase){purchase={id:id('purchase'),number:s.nextPurchase++,supplier:offer.supplier,status:'draft',reference:'',eta:'',createdAt:now,lines:[]};s.purchases.unshift(purchase);}
-      purchase.lines.push({id:id('pl'),orderId:o.id,lineId:l.id,name:l.name,sku:l.sku,quantity:1,received:0,unitCost:l.unitCost});l.purchaseId=purchase.id;
+      addDraftPurchase(s,o,l,now);
     }else fail('Выберите источник детали.');
     const selected=(p.source==='stock'?s.stock:s.catalog).find(part=>part.id===p.partId);l.serviceId=SERVICE_TYPES[p.serviceId]?p.serviceId:partService(selected);
     o.parts.push(l);o.workName=[...new Set(o.parts.map(part=>SERVICE_TYPES[part.serviceId]||SERVICE_TYPES.other))].join('; ');o.serviceId=l.serviceId;
     if(p.keepUnconfirmed&&o.priceConfirmed===false&&p.repairTotalKopeks===undefined){
       o.agreedKopeks=null;
-    }else if(included){if(full<partsAmount(o))fail('Цена ремонта не покрывает добавленные детали. Укажите общую согласованную стоимость.');if(full<paid(s,o.id))fail('Итог ниже внесённой оплаты.');o.pricingMode='included';o.agreedKopeks=full;o.laborKopeks=full-partsAmount(o);o.priceConfirmed=true;}
+    }else if(included){if(full<paid(s,o.id))fail('Итог ниже внесённой оплаты.');setOrderTotal(o,full);}
     if(o.status!=='repair')event(s,o.id,'Заказ перешёл в работу',actor,now);
     o.status='repair';o.updatedAt=now;
     event(s,o.id,p.source==='stock'?`Зарезервировано: ${l.name}`:`Подготовлена закупка: ${l.name}. Поставщику не отправлена.`,actor,now);
@@ -179,10 +228,27 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     event(s,o.id,'Заказ перемещён в удалённые',actor,now);
   }else if(type==='order.restore'){
     const o=find(s.deletedOrders||[],p.orderId,'Удалённый заказ');
-    const restored={...o,deletedAt:null,status:'new',parts:[],updatedAt:now};
-    if(restored.pricingMode==='included')restored.laborKopeks=total(restored);
-    s.deletedOrders=s.deletedOrders.filter(item=>item.id!==o.id);s.orders.unshift(restored);
-    event(s,o.id,'Заказ восстановлен из удалённых',actor,now);
+    const restored={...o,deletedAt:null,updatedAt:now},missing=[];
+    s.orders.unshift(restored);
+    // Restore reservations one at a time so two lines cannot claim the last unit.
+    const reserves=restored.parts.filter(line=>line.status==='reserved');
+    for(const line of reserves)line.status='needs-stock';
+    for(const line of reserves){
+      const part=s.stock.find(item=>item.id===line.stockId);
+      if(part&&available(s,part)>=line.quantity)line.status='reserved';
+      else missing.push(line.name);
+    }
+    for(const line of restored.parts.filter(part=>part.status==='pending'))addDraftPurchase(s,restored,line,now);
+    if(missing.length&&restored.status==='ready'){restored.status='repair';restored.readyAt=null;}
+    s.deletedOrders=s.deletedOrders.filter(item=>item.id!==o.id);
+    event(s,o.id,missing.length?`Заказ восстановлен. Резерв нужно проверить: ${missing.join(', ')}`:'Заказ восстановлен из удалённых',actor,now);
+  }else if(type==='order.reserveRestoredPart'){
+    const o=order(),line=find(o.parts,p.lineId,'Деталь');
+    if(line.status!=='needs-stock')fail('Этот резерв уже проверен.');
+    const part=find(s.stock,line.stockId,'Деталь на складе');
+    if(available(s,part)<line.quantity)fail('Деталь всё ещё занята. Выберите другую запчасть или дождитесь поступления.');
+    line.status='reserved';o.updatedAt=now;
+    event(s,o.id,`Резерв восстановлен: ${line.name}`,actor,now);
   }else if(type==='order.receiveSelectedPart'){
     const o=order(),line=find(o.parts,p.lineId,'Деталь');
     if(line.status!=='pending'||!line.purchaseId)fail('Эта деталь уже учтена на складе.');

@@ -22,7 +22,13 @@ export function partService(part){
   return 'other';
 }
 export const partsAmount=o=>(o.parts||[]).filter(p=>p.status!=='released').reduce((sum,p)=>sum+p.saleKopeks*p.quantity,0);
-export const workAmount=o=>o.pricingMode==='included'?total(o)-partsAmount(o):o.laborKopeks;
+export const workAmount=o=>o.pricingMode==='included'?total(o)-partsAmount(o):(o.laborKopeks||0);
+export const addedWorkAmount=o=>(o.workLines||[]).reduce((sum,line)=>sum+line.price*line.quantity,0);
+export function orderWorkItems(o){
+  const lines=o.workLines||[],price=workAmount(o)-addedWorkAmount(o),name=o.workName||'Работы по ремонту';
+  const hasMain=price>0||o.serviceId||(o.workName&&o.workName!=='Работы по ремонту');
+  return hasMain?[{name,price,quantity:1,warranty:o.warranty,code:o.workCode},...lines]:lines;
+}
 const modelKey=value=>norm(value).replace(/^apple/,'').replace(/^samsunggalaxy/,'samsung');
 export const fitsModel=(part,device)=>Boolean(device&&part.model&&String(part.model).split('|').some(model=>modelKey(model)===modelKey(device)));
 const wholeRubles=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0});

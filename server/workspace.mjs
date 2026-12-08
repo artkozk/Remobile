@@ -4,8 +4,24 @@ import {resolvePublicOffer,SupplierError} from './suppliers/catalog.mjs';
 
 const importedOrderActions=new Set([
   'order.edit','order.editWithPart','order.status','order.issue','order.payment','order.refund','order.returnUnrepaired',
-  'order.note','order.addPart','order.receivePart','order.delete',
+  'order.note','order.addPart','order.receivePart','order.delete','order.workSave','order.workRemove',
 ]);
+const stateCollections=new Set(['orders','deletedOrders','catalog','stock','purchases','transactions','movements','activity','sales']);
+function workspaceChanges(before,after){
+  const values={},collections={};
+  for(const [key,value] of Object.entries(after)){
+    if(key==='requestIds')continue;
+    if(stateCollections.has(key)){
+      const prior=new Map((before[key]||[]).map(row=>[row.id,row])),upsert=[];
+      value.forEach((row,index)=>{
+        if(JSON.stringify(prior.get(row.id))!==JSON.stringify(row))upsert.push({index,row});
+        prior.delete(row.id);
+      });
+      if(upsert.length||prior.size)collections[key]={upsert,remove:[...prior.keys()]};
+    }else if(JSON.stringify(value)!==JSON.stringify(before[key]))values[key]=value;
+  }
+  return {values,collections};
+}
 export async function loadWorkspace(db,mode,includeLegacy=true){
   if(!['real','demo'].includes(mode))throw new DomainError('Неизвестная база.');
   let row=await db.prepare('SELECT revision,data FROM remobile_workspaces WHERE id=?').bind(mode).first();
@@ -13,11 +29,12 @@ export async function loadWorkspace(db,mode,includeLegacy=true){
   const result={revision:row.revision,state:JSON.parse(row.data)};
   return mode==='real'&&includeLegacy?hydrateLegacy(db,result,{activeOnly:includeLegacy==='active'}):result;
 }
-export async function mutateWorkspace(db,mode,body,actor){
+export async function mutateWorkspace(db,mode,body,actor,{compact=false}={}){
   const current=await loadWorkspace(db,mode,false);
   if(typeof body.requestId!=='string'||!/^[-\w]{16,100}$/.test(body.requestId))throw new DomainError('Не удалось распознать действие. Обновите страницу.');
   if(current.state.requestIds.includes(body.requestId))return {...await loadWorkspace(db,mode),replayed:true};
   if(body.revision!==current.revision)return {...await loadWorkspace(db,mode),conflict:true};
+  const before=compact?{...current.state,orders:[...current.state.orders],catalog:[...current.state.catalog]}:null;
   let command=body.command;
   const orderId=command?.type==='order.editWithPart'?command.payload?.order?.orderId:command?.payload?.orderId;
   if(mode==='real'&&orderId&&importedOrderActions.has(command.type)&&!current.state.orders.some(o=>o.id===orderId)){
@@ -38,5 +55,6 @@ export async function mutateWorkspace(db,mode,body,actor){
   const result=executeCommand(current.state,command,actor);result.state.requestIds=[body.requestId,...current.state.requestIds].slice(0,300);
   const updated=await db.prepare('UPDATE remobile_workspaces SET data=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').bind(JSON.stringify(result.state),new Date().toISOString(),mode,current.revision).run();
   if(updated.meta.changes!==1)return {...await loadWorkspace(db,mode),conflict:true};
+  if(compact)return {revision:current.revision+1,resultId:result.resultId,changes:workspaceChanges(before,result.state)};
   return {...await loadWorkspace(db,mode),resultId:result.resultId};
 }

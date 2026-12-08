@@ -1,7 +1,7 @@
 import {adaptiveScore} from './adaptive-search.js';
 import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
-import {blockedPart,estimateRepair,roundRepairQuote} from './pricing.js';
-import {fitsModel,partService,partsAmount,rub,SERVICE_TYPES,total} from './shared.js';
+import {blockedPart,estimateRepair} from './pricing.js';
+import {addedWorkAmount,fitsModel,partService,partsAmount,rub,SERVICE_TYPES,total} from './shared.js';
 import {e,field,input,options,btn,date} from './ui-utils.js';
 import {frame} from './forms.js';
 import {inferPartDeviceType} from './device-types.js';
@@ -137,17 +137,18 @@ function renderRecommendations(form,id,rows,selection){
 
 function renderIntakeParts(request){
   const {form,state,order,device,model,type,service}=request,priceField=form.elements.namedItem('repairTotalKopeks');
-  const eligible=device.length>=3&&model&&service&&service!=='other',existing=order?partsAmount(order):0;
+  const eligible=device.length>=3&&model&&service&&service!=='other';
+  const quoteOptions={device,defaultLaborKopeks:state.settings.defaultLabor,otherPartsKopeks:order?partsAmount(order):0,otherWorkKopeks:order?addedWorkAmount(order):0};
   const canReserve=!order||order.status!=='ready';
   const stock=eligible&&canReserve?matchingAvailableParts(state,device,service,type)
     .filter(({part})=>!order?.parts.some(line=>line.stockId===part.id&&line.status==='reserved'))
-    .map(({part,free,score})=>({part,key:'stock:'+part.id,source:'stock',note:free+' шт.',price:roundRepairQuote(part.saleKopeks+existing+state.settings.defaultLabor),score}))
+    .map(({part,free,score})=>({part,key:'stock:'+part.id,source:'stock',note:free+' шт.',price:estimateRepair({...quoteOptions,part,source:'stock'}).repairKopeks,score}))
     .sort((left,right)=>right.score-left.score||left.price-right.price):[];
   const catalog=eligible?state.catalog.filter(part=>part.source!=='public-live'&&part.stock>0&&partService(part)===service
     &&(matchesSamsungVariant(device,part.model,part.name)??(fitsModel(part,device)||adaptiveScore(device,part.model||part.name,{protectModel:true})))):[];
-  const suppliers=eligible?[...request.offers.filter(part=>part.availability==='in_stock'&&part.stock!==0&&!part.stale),...catalog]
+  const suppliers=eligible&&canReserve?[...request.offers.filter(part=>part.availability==='in_stock'&&part.stock!==0&&!part.stale),...catalog]
     .filter(part=>partService(part)===service&&Number.isSafeInteger(part.price)&&part.price>=0&&!blockedPart(part,device))
-    .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:[part.supplier,part.region,part.priceScope==='Публичная оптовая цена'?'опт':'',part.stock>0?part.stock+' шт.':''].filter(Boolean).join(' · '),price:estimateRepair({device,part,otherPartsKopeks:existing}).repairKopeks}))
+    .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:[part.supplier,part.region,part.priceScope,part.stock>0?part.stock+' шт.':''].filter(Boolean).join(' · '),price:estimateRepair({...quoteOptions,part}).repairKopeks}))
     .sort((left,right)=>left.price-right.price):[];
   request.rows=new Map([...stock,...suppliers].map(row=>[row.key,row]));
   const selected=request.rows.get(request.selection);

@@ -1,6 +1,19 @@
 import {loadWorkspace} from './workspace.mjs';
 import {DomainError} from './domain.mjs';
 
+const intakeFieldNames={
+  orderType:'Тип заказа',deviceType:'Тип устройства',brand:'Марка',deviceModel:'Модель',
+  color:'Цвет',kit:'Комплектация',appearance:'Внешний вид',comment:'Комментарий приемщика',
+};
+
+function orderIntakeDetails(order,fields){
+  const result={};
+  for(const [name,heading] of Object.entries(intakeFieldNames)){
+    if(order[name]===undefined&&typeof fields?.[heading]==='string'&&fields[heading].trim())result[name]=fields[heading].trim();
+  }
+  return result;
+}
+
 export function validateBatch(body){
   if(!body||!['orders','transactions','stock'].includes(body.kind)||!/^[-a-z0-9]{10,100}$/i.test(body.runId)||!Number.isInteger(body.expected)||body.expected<1||body.expected>30000)throw new DomainError('Некорректный пакет импорта.');
   if(!Array.isArray(body.records)||body.records.length>80)throw new DomainError('Пакет должен содержать не более 80 строк.');
@@ -37,9 +50,14 @@ async function mergeStock(db,runId){
 export async function hydrateLegacy(db,workspace,{activeOnly=false}={}){
   const filter=activeOnly?" AND json_extract(data,'$.status') IN ('new','diagnostics','approval','waiting','repair','ready')":'';
   const rows=await db.prepare("SELECT data FROM remobile_legacy WHERE kind='orders' AND run_id IN (SELECT id FROM remobile_imports WHERE completed=1)"+filter+' ORDER BY sort_at DESC').all();
-  const summaries=rows.results.map(row=>{const d=JSON.parse(row.data);const {sourceFields,...o}=d;return o;});
-  const currentIds=new Set([...workspace.state.orders,...(workspace.state.deletedOrders||[])].map(o=>o.id));
-  workspace.state.orders.push(...summaries.filter(o=>!currentIds.has(o.id)));
+  const current=new Map(workspace.state.orders.map(order=>[order.id,order]));
+  const deleted=new Set((workspace.state.deletedOrders||[]).map(order=>order.id));
+  for(const row of rows.results){
+    const {sourceFields,...order}=JSON.parse(row.data);
+    const live=current.get(order.id);
+    if(live)Object.assign(live,orderIntakeDetails(live,sourceFields));
+    else if(!deleted.has(order.id))workspace.state.orders.push({...order,...orderIntakeDetails(order,sourceFields)});
+  }
   const counts=await db.prepare('SELECT kind,COUNT(*) AS n FROM remobile_legacy WHERE run_id IN (SELECT id FROM remobile_imports WHERE completed=1) GROUP BY kind').all();
   workspace.state.legacyCounts=Object.fromEntries(counts.results.map(r=>[r.kind,r.n]));
   return workspace;
@@ -59,7 +77,7 @@ export async function editableLegacyOrder(db,id,action){
   const {sourceFields,paidKopeks,...order}=JSON.parse(row.data);
   const closed=['issued','cancelled','lost'].includes(order.status);
   if(closed&&action!=='order.refund')return null;
-  return {...order,parts:order.parts||[],notes:order.notes||[],legacy:false,importSource:'LiveSklad',importedPaidKopeks:paidKopeks||0};
+  return {...order,...orderIntakeDetails(order,sourceFields),parts:order.parts||[],notes:order.notes||[],legacy:false,importSource:'LiveSklad',importedPaidKopeks:paidKopeks||0};
 }
 export async function readLegacy(db,{kind='transactions',offset=0,q='',id=''}={}){
   if(id){const row=await db.prepare('SELECT data FROM remobile_legacy WHERE id=? AND run_id IN (SELECT id FROM remobile_imports WHERE completed=1)').bind(id).first();return {record:row?JSON.parse(row.data):null};}
