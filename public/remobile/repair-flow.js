@@ -1,39 +1,54 @@
 import {publicOffers} from './supplier-ui.js';
 import {repairQuotes,quoteCards} from './repair-quotes.js';
 import {canonicalDevice} from './device-model.js';
+import {inferPartDeviceType,serviceOptions} from './device-types.js';
 import {estimateRepair,roundRepairQuote,partGrade,partFrame,GRADE_LABELS,blockedPart} from './pricing.js';
 import {frame} from './forms.js';
+import {intakeFields} from './intake.js';
 import {SERVICE_TYPES,partService,fitsModel,partsAmount,total,paid,isClosed,available,rub} from './shared.js';
 import {adaptiveScore} from './adaptive-search.js';
 import {e,icon,btn,field,input,options,notice,badge,date,deviceField} from './ui-utils.js';
 
 function fits(part,device){return fitsModel(part,device)||Boolean(device&&adaptiveScore(device,part.model||part.name,{protectModel:true}));}
 export function matchingParts(s,o,component='',query=''){
-  const accepts=p=>(!component||partService(p)===component)&&fits(p,o.device)&&adaptiveScore(query,[p.name,p.sku,p.model].join(' '),{protectModel:true});
-  return {stock:s.stock.filter(p=>available(s,p)>0&&accepts(p)),offers:s.catalog.filter(p=>p.source!=='public-live'&&(p.stock>0||p.stock===null&&p.availability==='in_stock')&&accepts(p)).sort((a,b)=>a.price-b.price)};
+  const accepts=p=>{
+    const type=inferPartDeviceType(p);
+    return (!o.deviceType||o.deviceType==='Другое'||!type||type===o.deviceType)
+      &&(!component||component==='other'||partService(p)===component)
+      &&fits(p,o.device)&&adaptiveScore(query,[p.name,p.sku,p.model].join(' '),{protectModel:true});
+  };
+  return {stock:s.stock.filter(p=>p.quantity>0&&accepts(p)&&available(s,p)>0),offers:s.catalog.filter(p=>p.source!=='public-live'&&(p.stock>0||p.stock===null&&p.availability==='in_stock')&&accepts(p)).sort((a,b)=>a.price-b.price)};
 }
 export function modelCatalog(s,device,q='',config={}){
   let model;try{model=canonicalDevice(config.modelQuery||device);}catch{return notice('Введите модель телефона — покажем все подходящие детали и стоимость ремонта.');}
-  const component=config.component||'',o=config.order||{id:'',parts:[],device:model,priceConfirmed:false},found=matchingParts(s,{...o,device:model},'',q);
+  if(!model)return notice('Введите модель устройства.');
+  const component=config.component||'',o=config.order||{id:'',parts:[],device:model,priceConfirmed:false},found=matchingParts(s,{...o,device:model},component,q);
   const live=(config.publicResult?.offers||[]).filter(p=>fits(p,model)&&adaptiveScore(q,[p.name,p.model,p.sku].join(' '),{protectModel:true}));
   const entries=[...found.stock.map(part=>({part,source:'stock'})),...found.offers.map(part=>({part,source:'catalog'})),...live.map(part=>({part,source:'supplier'}))];
   const filtered=entries.filter(({part})=>(!component||partService(part)===component)&&(!config.grade||partGrade(part)===config.grade)&&(!config.frame||partFrame(part)===config.frame));
   const priority=['display','battery','housing','charging','camera','speaker','glass','other'];
-  filtered.sort((a,b)=>priority.indexOf(partService(a.part))-priority.indexOf(partService(b.part))||(a.source==='stock'?-1:b.source==='stock'?1:0)||(a.part.price??a.part.unitCost)-(b.part.price??b.part.unitCost));
+  filtered.sort((a,b)=>Number(b.source==='stock')-Number(a.source==='stock')||priority.indexOf(partService(a.part))-priority.indexOf(partService(b.part))||(a.part.price??a.part.unitCost)-(b.part.price??b.part.unitCost));
   const cards=filtered.map(({part:p,source})=>{
     const quote=estimateRepair({device:model,part:p,source,history:config.pricingHistory||[],manualLaborKopeks:config.quoteLaborKopeks??null,otherPartsKopeks:partsAmount(o)});
-    const own=source==='stock',blocked=quote.blocked,unavailable=!own&&(source==='supplier'?p.availability!=='in_stock':p.stock===0),stale=source==='supplier'&&(config.publicLoading||config.publicError||p.stale||p.expiresAt&&Date.parse(p.expiresAt)<=Date.now());
+    const own=source==='stock',blocked=quote.blocked,unavailable=!own&&(source==='supplier'?p.availability!=='in_stock':p.stock===0),stale=source==='supplier'&&(p.stale||p.expiresAt&&Date.parse(p.expiresAt)<=Date.now());
     const frame=partFrame(p),label=blocked?'Не устанавливаем на iPhone':unavailable?'Наличие не подтверждено':stale?'Перепроверяем…':'Выбрать вариант';
     return '<article class="model-part-card '+(blocked?'excluded':'')+'"><div class="model-card-tags">'+badge(SERVICE_TYPES[partService(p)],'blue')+badge(own?'Свой склад':p.supplier||'Прайс',own?'green':'gray')+'</div><h4>'+e(p.name)+'</h4><p class="small muted">'+e(p.sku||'Без артикула')+' · '+GRADE_LABELS[partGrade(p)]+(frame!=='unknown'?' · '+(frame==='with'?'С рамкой':'Без рамки'):'')+'</p><p class="small muted">'+(own?'Свободно '+available(s,p)+' шт.':p.availability==='in_stock'?'На сайте есть'+(p.stock===null?' · количество неизвестно':' · '+p.stock+' шт.'):p.availability==='out_of_stock'?'Нет в наличии':'Наличие уточняется')+'</p><div class="offer-repair-price"><strong>Ремонт '+rub(quote.repairKopeks)+'</strong><span class="quote-breakdown">Деталь '+rub(quote.partKopeks)+' + работа '+rub(quote.laborKopeks)+(quote.deliveryKopeks?' + доставка '+rub(quote.deliveryKopeks):'')+(quote.otherPartsKopeks?' + детали в заказе '+rub(quote.otherPartsKopeks):'')+(quote.roundingKopeks?' + округление '+rub(quote.roundingKopeks):'')+'</span><span class="quote-basis" title="'+e(quote.explanation)+'">'+e(quote.basis)+(quote.historyAt?' · '+date(quote.historyAt):'')+'</span>'+btn('quote-select',label,'data-id="'+e(p.id)+'" data-source="'+source+'" data-order="'+e(o.id)+'" data-total="'+quote.repairKopeks+'" data-part-price="'+quote.partKopeks+'" data-expected-price="'+quote.partKopeks+'" data-supplier="'+e(p.supplierId||'')+'" data-query="'+e(p.query||model)+'" '+(blocked||unavailable||stale?'disabled':''),'sm primary')+'</div>'+(p.productUrl?'<a class="small" href="'+e(p.productUrl)+'" target="_blank" rel="noopener">Карточка поставщика</a>':'')+'</article>';
   }).join('');
-  return '<p class="model-detected">Модель: <b>'+e(model)+'</b> · поиск у поставщиков по модели, фильтры применяются ниже.</p><div class="catalog-filters form-grid">'+field('Вид ремонта','<select id="picker-component">'+options([['','Все детали'],...Object.entries(SERVICE_TYPES)],component)+'</select>')+field('Цвет или уточнение',input('query',q,'text','id="picker-search" placeholder="Все цвета"'))+field('Качество','<select id="picker-grade">'+options([['','Все варианты'],...Object.entries(GRADE_LABELS)],config.grade||'')+'</select>')+field('Рамка','<select id="picker-frame">'+options([['','Любая'],['with','С рамкой'],['without','Без рамки']],config.frame||'')+'</select>')+field('Работа вручную, ₽',input('quoteLaborKopeks',config.quoteLaborKopeks===undefined?'':config.quoteLaborKopeks/100,'number','id="quote-labor" min="0" step="0.01" placeholder="Рассчитывается автоматически"'))+'</div>'+
-    publicOffers(config.publicResult?{...config.publicResult,offers:[]}:null,{loading:config.publicLoading,error:config.publicError,query:model,orderId:o.id,metadataOnly:true})+
-    '<div class="detail-section-head spaced"><h3>Все варианты <span class="small muted">'+filtered.length+' из '+entries.length+'</span></h3></div>'+(cards?'<div class="model-catalog-grid">'+cards+'</div>':notice(config.publicLoading?'Загружаем карточки поставщиков…':'Подходящих деталей с этими фильтрами нет.'))+
-    '<p class="intake-hint">Цена предлагается автоматически. '+(o.priceConfirmed!==false&&total(o)>0?'Сейчас согласовано '+rub(total(o))+'. Изменится только после сохранения.':'Перед приёмом подтвердите итог с клиентом.')+' Обозначения качества взяты из карточек поставщиков. InCell и LCD для iPhone показаны для сравнения и недоступны для выбора.</p>';
+  const shops=config.publicResult?.suppliers||[];
+  const errors=shops.filter(shop=>shop.status==='error').map(shop=>shop.supplier);
+  const more=shops.some(shop=>shop.totalPages>shop.fetchedPages);
+  const actions=!config.publicLoading&&(more||errors.length||config.publicError)
+    ?btn(more?'supplier-more':'supplier-search',more?'Все предложения':'Повторить поиск','data-query="'+e(model)+'" data-order="'+e(o.id)+'"','sm'):'';
+  const results='<div id="repair-results" class="spaced"><div class="detail-section-head"><h3>Запчасти'+(filtered.length?' · '+filtered.length:'')+'</h3>'+actions+'</div>'+
+    (cards?'<div class="model-catalog-grid">'+cards+'</div>':'')+
+    (config.publicLoading?'<p class="small muted" role="status">Проверяем предложения поставщиков…</p>'
+      :!cards?'<p class="small muted">Подходящих деталей нет.</p>':'')+
+    (errors.length?'<p class="small muted">Не удалось обновить '+e(errors.join(', '))+'.</p>':'')+'</div>';
+  if(config.resultsOnly)return results;
+  return '<p class="model-detected">Модель <b>'+e(model)+'</b></p><div class="catalog-filters form-grid">'+field('Вид ремонта','<select id="picker-component">'+options([['','Все детали'],...serviceOptions(o.deviceType)],component)+'</select>')+field('Уточнить',input('query',q,'text','id="picker-search" placeholder="Цвет, артикул или название"'))+'</div><details class="intake-more"><summary>Дополнительные фильтры</summary><div class="form-grid">'+field('Качество','<select id="picker-grade">'+options([['','Все варианты'],...Object.entries(GRADE_LABELS)],config.grade||'')+'</select>')+field('Рамка','<select id="picker-frame">'+options([['','Любая'],['with','С рамкой'],['without','Без рамки']],config.frame||'')+'</select>')+field('Цена работы, ₽',input('quoteLaborKopeks',config.quoteLaborKopeks===undefined?'':config.quoteLaborKopeks/100,'number','id="quote-labor" min="0" step="0.01" placeholder="Автоматически"'))+'</div></details>'+results;
 }
 export function partsPicker(s,o,q='',config={}){
-  const receive=o?'<div class="linked-stock-picker">'+btn('order-stock-receipt',icon('plus')+'Оприходовать запчасть','data-id="'+e(o.id)+'"','sm')+'</div>':'';
-  return frame('Варианты ремонта',o?'#'+o.number+' · '+e(o.device):'',receive+modelCatalog(s,o?.device||'',q,{...config,order:o}),{back:o?.id||''});
+  return frame('Варианты ремонта',o?'#'+o.number+' · '+e(o.device):'',modelCatalog(s,o?.device||'',q,{...config,order:o}),{back:o?.id||''});
 }
 export function attachForm(s,part,source,orderId='',quote={}){
   if(!part)return frame('Предложение недоступно','',notice('Обновите предложения и выберите деталь заново.','warning'),{back:orderId});
@@ -45,4 +60,4 @@ export function attachForm(s,part,source,orderId='',quote={}){
     <div class="cost-box" id="repair-split" data-other-parts="${o?partsAmount(o):0}"><div class="summary-row"><span>Общий итог</span><strong data-split="total">${rub(full)}</strong></div><div class="summary-row"><span>Запчасти выделяются из итога</span><strong data-split="parts">${rub(price+(o?partsAmount(o):0))}</strong></div><div class="summary-row total"><span>Остаётся стоимость работы</span><strong data-split="labor">${rub(full-price-(o?partsAmount(o):0))}</strong></div></div>
     ${source==='supplier'?notice('Цена получена с публичной страницы и не подтверждена для вашего аккаунта и региона. Сохранится только черновик общей закупки. Перед отправкой потребуется проверить цену и наличие.','warning'):''}${notice(own?'После сохранения деталь зарезервируется под этот ремонт. Итог ремонта не увеличится.':'Позиция попадёт в общую корзину этого поставщика. Сам заказ поставщику сейчас не отправляется.')}`,{form:orders.length?'attach-form':'',submit:own?'Добавить и зарезервировать':'Добавить в общую корзину',back:orderId});
 }
-export function editOrder(s,o){return frame('Изменить заказ #'+o.number,e(o.device),`<div class="intake-compact"><div class="form-grid">${field('Имя клиента *',input('customer',o.customer,'text','required maxlength="120"'))}${field('Телефон',input('phone',o.phone,'tel'))}${field('Устройство',deviceField('edit-device',o.device),true)}${field('Неисправность',input('fault',o.fault,'text','maxlength="1000"'),true)}${field('Что меняем',`<select name="serviceId">${options([['','Не выбрано'],...Object.entries(SERVICE_TYPES)],o.serviceId||'')}</select>`)}${field('Стоимость ремонта целиком, ₽',input('repairTotalKopeks',o.priceConfirmed===false?'':total(o)/100,'number','required min="0" step="0.01"'))}${field('Мастер',`<select name="master">${options([...new Set([...s.settings.employees,o.master])],o.master)}</select>`)}</div><details class="intake-more"><summary>Дополнительные сведения</summary><div class="form-grid">${field('Срок готовности',input('dueAt',o.dueAt,'date'))}${field('IMEI / серийный номер',input('serial',o.serial))}${field('Комплект и внешний вид',`<textarea name="condition" maxlength="1000">${e(o.condition)}</textarea>`,true)}</div></details><p class="intake-hint">Запчасти уже входят в итог. Стоимость работы = итог − ${rub(partsAmount(o))} за детали.</p></div>`,{form:'edit-order-form',submit:'Сохранить',back:o.id});}
+export function editOrder(s,o){return frame('Изменить заказ #'+e(o.number),e(o.device),intakeFields(s,o),{form:'edit-order-form',submit:'Сохранить',back:o.id});}

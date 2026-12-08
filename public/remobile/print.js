@@ -63,12 +63,12 @@ function documentHtml(s,o,kind,mode){
   const advance=s.transactions.filter(t=>t.kind==='payment'&&t.orderId===o.id&&t.at===o.createdAt).reduce((n,t)=>n+t.amount,0);
   const intakeDetails=`<p><b>Марка/модель:</b> ${e(o.device)}${o.serial?' ('+e(o.serial)+')':''}</p><p><b>Комплектация:</b> ${e(o.kit||'')}</p><p><b>Внешний вид:</b> ${e(o.condition||'')}</p><p><b>Причина ремонта со слов заказчика:</b> ${e(o.fault||'')}</p>
     ${amountRow('Предоплата',o.legacy||o.importSource?o.importedPaidKopeks??paid(s,o.id):advance)}
-    <p><b>Ориентировочная стоимость ремонта:</b> ${o.priceConfirmed===false?'Не согласована':rub(total(o))}</p><p><b>Ориентировочная дата готовности:</b> ${o.dueAt?russianDate(o.dueAt):''}</p><p><b>Примечание:</b> ${e(o.comment||'')}</p>${printTerms(st.intakeTerms,defaultIntakeTerms)}`;
+    <p><b>Ориентировочная стоимость ремонта:</b> ${rub(total(o))}</p><p><b>Ориентировочная дата готовности:</b> ${o.dueAt?russianDate(o.dueAt):''}</p><p><b>Примечание:</b> ${e(o.comment||'')}</p>${printTerms(st.intakeTerms,defaultIntakeTerms)}`;
   const lines=orderLines(o);
   const table=intake?'':itemsTable(o,lines);
   const acts=`${table}<div class="receipt-statement"><p>Всего наименований ${lines.length}, на сумму ${moneyCell(total(o))} руб.</p><p><b>${amountInWords(total(o)/100)}</b></p><p>Вышеперечисленные услуги выполнены полностью и в срок. Заказчик претензий по объёму, качеству и срокам оказания услуг не имеет.</p></div>`;
   const warranties=`${table}${st.warrantyText?`<p><b>Срок гарантии:</b> ${e(st.warrantyText)}</p>`:''}${printTerms(st.warrantyTerms,defaultWarrantyTerms)}`;
-  const refusal=kind==='refusal'?`${table}<p class="receipt-statement"><b>Причина возврата:</b> ${e(o.returnReason||'')}</p>${settlement(s,o)}`:'';
+  const refusal=kind==='refusal'?`${table}${o.returnReason?`<p class="receipt-statement"><b>Причина возврата:</b> ${e(o.returnReason)}</p>`:''}${settlement(s,o)}`:'';
   const body=kind==='settlement'?table+settlement(s,o):({intake:intakeDetails,act:acts,warranty:warranties,refusal})[kind];
   return `<article class="receipt order-print order-print-${kind}">${head}${body}${!intake&&(day||draft)?`<p class="receipt-date">${kind==='refusal'?'Дата возврата':'Дата выдачи'}: ${russianDate(day)}${draft?' · Предварительный экземпляр':''}</p>`:''}
     <div class="signatures"><span>Исполнитель: __________________${intake?'':' / '+e(o.master||'________')+' /'}</span><span>__________________ / ${e(o.customer)} /${intake||warranty?'<small>С условиями гарантии ознакомлен и согласен</small>':''}</span></div>

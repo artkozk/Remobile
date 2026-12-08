@@ -1,5 +1,5 @@
 import {applySale,SalesError} from './sales.mjs';
-import {blockedPart} from '../public/remobile/pricing.js';
+import {blockedPart,roundRepairQuote} from '../public/remobile/pricing.js';
 import { STATUS, ACTIVE, TRANSITIONS, SERVICE_TYPES, partService, partsAmount, total, paid, dueFor, balance, available, purchaseTotal, purchasePaid, isClosed, norm, parseCSV } from '../public/remobile/shared.js';
 import {applyPayroll,preparePayrollPayment,PayrollError} from './payroll.mjs';
 import {applyOpeningBalance,LaunchError} from './launch.mjs';
@@ -25,6 +25,15 @@ function finishRepair(s,o,now){
   }
   o.readyAt=now;
 }
+function setOrderTotal(o,full){
+  if(full<partsAmount(o))fail('Стоимость ремонта ниже стоимости добавленных деталей.');
+  o.agreedKopeks=full;o.laborKopeks=full-partsAmount(o);o.pricingMode='included';o.priceConfirmed=true;
+}
+function updateIntakeFields(order,payload){
+  for(const [key,label,max] of [['orderType','тип заказа',40],['deviceType','тип устройства',60],['brand','марка',100],['deviceModel','модель',150],['color','цвет',60],['kit','комплектация',300],['appearance','внешний вид',400],['comment','комментарий',1000],['advertisingSource','рекламный источник',80],['inn','ИНН',20],['unlockCode','пароль устройства',80]]){
+    if(payload[key]!==undefined)order[key]=text(payload[key],label,max,false);
+  }
+}
 export function emptyState(){return {version:1,nextOrder:1001,nextPurchase:1,orders:[],catalog:[],stock:[],purchases:[],transactions:[],movements:[],activity:[],requestIds:[],settings:{name:'Remobile',city:'Липецк',address:'',phone:'',employees:['Артемий','Данил'],defaultLabor:150000}};}
 function attachOwnedPart(original,orderId,selection,actor,now){
   let state=original,partId=selection.partId;
@@ -44,9 +53,15 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
   if(!command||typeof command!=='object'||Array.isArray(command))fail('Команда не распознана.');
   const {type,payload:p={}}=command; if(!p||typeof p!=='object'||Array.isArray(p))fail('Некорректные данные.');
   if(type==='order.intakeWithPart'){
-    const intake=executeCommand(original,{type:'order.create',payload:p.order},actor,now);
     if(!p.selection||typeof p.selection!=='object')fail('Выберите запчасть.');
-    const attached=attachOwnedPart(intake.state,intake.resultId,p.selection,actor,now);
+    if(!p.order||typeof p.order!=='object')fail('Укажите данные заказа.');
+    const stock=p.selection.source==='stock'?find(original.stock,p.selection.partId,'Деталь'):p.selection.stock;
+    if(!stock)fail('Укажите данные запчасти.');
+    const price=amount(p.selection.saleKopeks??stock.saleKopeks,'цена детали',true);
+    const repairTotalKopeks=p.selection.repairTotalKopeks??p.order.repairTotalKopeks??
+      roundRepairQuote(Math.max(price+original.settings.defaultLabor,amount(p.order.deposit??0,'предоплата',true)));
+    const intake=executeCommand(original,{type:'order.create',payload:{...p.order,repairTotalKopeks}},actor,now);
+    const attached=attachOwnedPart(intake.state,intake.resultId,{...p.selection,repairTotalKopeks},actor,now);
     return {state:attached.state,resultId:intake.resultId};
   }
   if(type==='order.receivePart')return attachOwnedPart(original,p.orderId,{...p,source:'receive'},actor,now);
@@ -54,18 +69,22 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
   const order=()=>{const o=find(s.orders,p.orderId,'Заказ');if(isClosed(o))fail('Заказ закрыт. Изменение недоступно.');return o;};
   if(type==='order.create'){
     const due=text(p.dueAt||'','срок',30,false);if(due&&(!Number.isFinite(Date.parse(due))||due.length!==10))fail('Проверьте дату готовности.');
-    const included=p.pricingMode==='included',repairPrice=included?amount(p.repairTotalKopeks??0,'стоимость ремонта',true):null;
+    const deposit=amount(p.deposit??0,'предоплата',true);
+    const included=p.pricingMode==='included',repairPrice=included?amount(p.repairTotalKopeks??deposit,'стоимость ремонта',true):null;
     if(p.serviceId&&!SERVICE_TYPES[p.serviceId])fail('Неизвестный вид замены.');
-    const o={id:id('order'),number:s.nextOrder++,customer:text(p.customer,'клиент',120),phone:text(p.phone||'','телефон',40,false),device:text(p.device||'','устройство',150,false),serial:text(p.serial||'','IMEI / серийный номер',100,false),fault:text(p.fault||'','неисправность',1000,false),condition:text(p.condition||'','внешний вид и комплект',1000,false),master:text(p.master||'Не назначен','мастер',100),dueAt:due,urgent:!!p.urgent,status:'new',laborKopeks:included?repairPrice:amount(p.laborKopeks??s.settings.defaultLabor,'работы',true),agreedKopeks:repairPrice,pricingMode:included?'included':'legacy',priceConfirmed:!included||p.repairTotalKopeks!==undefined,serviceId:p.serviceId||'',workName:SERVICE_TYPES[p.serviceId]||'',parts:[],notes:[],createdAt:now,updatedAt:now};
+    const o={id:id('order'),number:s.nextOrder++,customer:text(p.customer,'клиент',120),phone:text(p.phone||'','телефон',80,false),device:text(p.device||'','устройство',150,false),serial:text(p.serial||'','IMEI / серийный номер',100,false),fault:text(p.fault||'','неисправность',1000,false),condition:text(p.condition||'','внешний вид и комплект',1000,false),master:text(p.master||'Не назначен','мастер',100),dueAt:due,urgent:!!p.urgent,status:'new',laborKopeks:included?repairPrice:amount(p.laborKopeks??s.settings.defaultLabor,'работы',true),agreedKopeks:repairPrice,pricingMode:included?'included':'legacy',priceConfirmed:true,serviceId:p.serviceId||'',workName:SERVICE_TYPES[p.serviceId]||'',parts:[],notes:[],createdAt:now,updatedAt:now};
+    updateIntakeFields(o,p);
     s.orders.unshift(o);resultId=o.id;event(s,o.id,'Устройство принято в ремонт',actor,now);
-    const deposit=amount(p.deposit??0,'предоплата',true);if(deposit>0){const v=deposit;if(o.priceConfirmed!==false&&v>total(o))fail('Предоплата превышает стоимость заказа.');transaction(s,{direction:'in',kind:'payment',amount:v,account:p.account||'cash',orderId:o.id,category:'Оплата ремонта',description:`Предоплата по заказу #${o.number}`},now);event(s,o.id,'Принята предоплата',actor,now);}
+    if(deposit>0){if(deposit>total(o))fail('Предоплата превышает стоимость заказа.');transaction(s,{direction:'in',kind:'payment',amount:deposit,account:p.account||'cash',orderId:o.id,category:'Оплата ремонта',description:`Предоплата по заказу #${o.number}`},now);event(s,o.id,'Принята предоплата',actor,now);}
   }else if(type==='order.edit'){
     const o=order();for(const [key,label,max] of [['customer','клиент',120],['device','устройство',150],['fault','неисправность',1000],['master','мастер',100]])if(p[key]!==undefined)o[key]=text(p[key],label,max,!['device','fault'].includes(key));
     for(const key of ['phone','serial','condition'])if(p[key]!==undefined)o[key]=text(p[key],key,1000,false);
+    updateIntakeFields(o,p);
+    if(p.urgent!==undefined)o.urgent=Boolean(p.urgent);
     if(p.dueAt!==undefined){if(p.dueAt&&!/^\d{4}-\d{2}-\d{2}$/.test(p.dueAt))fail('Проверьте дату.');o.dueAt=p.dueAt;}
     if(p.laborKopeks!==undefined)o.laborKopeks=amount(p.laborKopeks,'работы',true);
     if(p.agreedKopeks!==undefined)o.agreedKopeks=p.agreedKopeks===null?null:amount(p.agreedKopeks,'согласованная цена',true);
-    if(p.repairTotalKopeks!==undefined){const full=amount(p.repairTotalKopeks,'стоимость ремонта',true);if(full<partsAmount(o))fail('Стоимость ремонта ниже стоимости добавленных деталей.');o.agreedKopeks=full;o.laborKopeks=full-partsAmount(o);o.pricingMode='included';o.priceConfirmed=true;}
+    if(p.repairTotalKopeks!==undefined)setOrderTotal(o,amount(p.repairTotalKopeks,'стоимость ремонта',true));
     if(p.serviceId!==undefined){if(p.serviceId&&!SERVICE_TYPES[p.serviceId])fail('Неизвестный вид замены.');o.serviceId=p.serviceId;o.workName=SERVICE_TYPES[p.serviceId]||o.workName;}
     if(total(o)<paid(s,o.id))fail('Цена ниже уже внесённой оплаты.');o.updatedAt=now;event(s,o.id,'Обновлены данные и стоимость ремонта',actor,now);
   }else if(type==='order.payroll'){
@@ -86,27 +105,28 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     o.status=next;o.updatedAt=now;event(s,o.id,`Статус: ${STATUS[next].label}`,actor,now);
   }else if(type==='order.returnUnrepaired'){
     const o=order();
-    const reason=text(p.reason,'причина возврата',300);
+    const reason=text(p.reason??'','причина возврата',300,false);
     if(o.parts.some(line=>line.status==='pending'))fail('Сначала завершите или отмените закупку.');
     if(o.parts.some(line=>line.status==='consumed'))fail('В заказе есть установленные запчасти. Проверьте ремонт перед возвратом без ремонта.');
     const already=paid(s,o.id), refund=amount(p.amount??0,'возврат',true);
     if(refund>already)fail('Возврат превышает оплаченную сумму.');
-    if(refund)transaction(s,{direction:'out',kind:'refund',amount:refund,account:p.account,orderId:o.id,category:'Возврат клиенту',description:reason},now);
+    if(refund)transaction(s,{direction:'out',kind:'refund',amount:refund,account:p.account,orderId:o.id,category:'Возврат клиенту',description:reason||`Возврат по заказу #${o.number}`},now);
     for(const line of o.parts.filter(line=>line.status==='reserved'))line.status='released';
     o.returnedAt=now;o.cancelledAt=now;o.updatedAt=now;o.returnReason=reason;o.status='cancelled';
     o.payrollLines=[];o.laborKopeks=already-refund;o.agreedKopeks=o.laborKopeks;o.priceConfirmed=true;o.workName=o.laborKopeks?'Диагностика':'';
-    event(s,o.id,`Возвращён без ремонта: ${reason}`,actor,now);
+    event(s,o.id,reason?`Возвращён без ремонта: ${reason}`:'Устройство возвращено без ремонта',actor,now);
   }else if(type==='order.payment'||type==='order.issue'||type==='order.refund'){
     const o=type==='order.issue'?order():find(s.orders,p.orderId,'Заказ');
     if(type==='order.payment'&&isClosed(o)&&!(o.status==='issued'&&o.paymentDeferred&&dueFor(s,o)>0))fail('Заказ закрыт.');
     const isRefund=type==='order.refund';const payments=!isRefund&&Array.isArray(p.payments)?p.payments:[{account:p.account||'cash',amount:p.amount??0}];if(payments.length>2||new Set(payments.map(x=>x.account)).size!==payments.length)fail('Проверьте разделение оплаты по кассам.');for(const line of payments){account(line.account);amount(line.amount,'оплата',true);}const value=payments.reduce((n,line)=>n+line.amount,0);
-    if(type==='order.issue'&&o.priceConfirmed===false)fail('Сначала согласуйте стоимость ремонта, в том числе нулевую для бесплатного ремонта.');
-    if(type==='order.issue'&&o.status!=='ready'){
-      if(p.readyConfirmed!==true)fail('Подтвердите завершение ремонта.');
-      finishRepair(s,o,now);
+    if(type==='order.issue'){
+      const price=p.finalTotalKopeks===undefined?Math.max(total(o),o.priceConfirmed===false?paid(s,o.id):0):amount(p.finalTotalKopeks,'стоимость ремонта',true);
+      if(price<paid(s,o.id))fail('Стоимость ремонта ниже уже внесённой оплаты.');
+      if(price!==total(o)||o.priceConfirmed===false)setOrderTotal(o,price);
+      if(o.status!=='ready')finishRepair(s,o,now);
     }
-    const reason=isRefund?text(p.reason??'','причина возврата',300):'';
-    if(value>0){const v=amount(value,isRefund?'возврат':'оплата');if(isRefund?v>paid(s,o.id):o.priceConfirmed!==false&&v>dueFor(s,o))fail(isRefund?'Возврат превышает оплаченную сумму.':'Оплата превышает остаток по заказу.');for(const line of payments.filter(x=>x.amount>0))transaction(s,{direction:isRefund?'out':'in',kind:isRefund?'refund':'payment',amount:line.amount,account:line.account,orderId:o.id,category:isRefund?'Возврат клиенту':'Оплата ремонта',description:reason||`Оплата заказа #${o.number}`},now);event(s,o.id,isRefund?`Возвращена оплата: ${reason}`:'Принята оплата',actor,now);}
+    const reason=isRefund?text(p.reason??'','причина возврата',300,false):'';
+    if(value>0){const v=amount(value,isRefund?'возврат':'оплата');if(isRefund?v>paid(s,o.id):o.priceConfirmed!==false&&v>dueFor(s,o))fail(isRefund?'Возврат превышает оплаченную сумму.':'Оплата превышает остаток по заказу.');for(const line of payments.filter(x=>x.amount>0))transaction(s,{direction:isRefund?'out':'in',kind:isRefund?'refund':'payment',amount:line.amount,account:line.account,orderId:o.id,category:isRefund?'Возврат клиенту':'Оплата ремонта',description:reason||`${isRefund?'Возврат по заказу':'Оплата заказа'} #${o.number}`},now);event(s,o.id,isRefund?(reason?`Возвращена оплата: ${reason}`:'Оплата возвращена клиенту'):'Принята оплата',actor,now);}
     else if(type!=='order.issue')fail('Введите сумму операции.');
     if(isRefund&&o.status==='issued')o.refundedAfterIssue=(o.refundedAfterIssue||0)+value;
     if(type==='order.issue'){

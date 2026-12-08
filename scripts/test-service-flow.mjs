@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {emptyState,executeCommand} from '../server/domain.mjs';
+import {suggestDevices} from '../public/remobile/device-suggestions.js';
+import {serviceOptions} from '../public/remobile/device-types.js';
+import {matchingAvailableParts} from '../public/remobile/linked-stock.js';
+import {dueFor,paid,total} from '../public/remobile/shared.js';
+
+let state=emptyState();
+function apply(type,payload){
+  const result=executeCommand(state,{type,payload});
+  state=result.state;
+  return result.resultId;
+}
+const order=id=>state.orders.find(row=>row.id===id);
+const stock=id=>state.stock.find(row=>row.id===id);
+const device='Infinix Note 60';
+const baseOrder={customer:'Тестовый клиент',device,deviceType:'Смартфон',brand:'Infinix',deviceModel:'Note 60',appearance:'Потёртости, царапины',pricingMode:'included'};
+const battery=apply('stock.receive',{name:'Аккумулятор Infinix Note 60',sku:'AUDIT-BAT',model:device,unitCost:69000,saleKopeks:69000,quantity:1});
+apply('stock.receive',{name:'Аккумулятор iPad Air',sku:'AUDIT-TAB',model:'iPad Air',unitCost:80000,saleKopeks:80000,quantity:1});
+assert.deepEqual(matchingAvailableParts(state,device,'battery','Смартфон').map(x=>x.part.id),[battery]);
+assert.deepEqual(matchingAvailableParts(state,device,'charging','Смартфон'),[]);
+assert.deepEqual(matchingAvailableParts(state,device,'battery','Планшет'),[]);
+assert(serviceOptions('Геймпад').some(([id])=>id==='joystick'));
+assert(!serviceOptions('Геймпад').some(([id])=>id==='display'));
+assert(suggestDevices('note 60',null,{type:'Смартфон',brand:'Infinix'}).length);
+const phoneSuggestions=suggestDevices('iphon 15 pro');
+assert(phoneSuggestions.some(item=>JSON.stringify(item).includes('iPhone 15 Pro')));
+assert.equal(new Set(phoneSuggestions.map(item=>JSON.stringify(item).toLowerCase())).size,phoneSuggestions.length);
+
+const repair=apply('order.intakeWithPart',{order:{...baseOrder,serviceId:'battery',deposit:50000,account:'cash'},selection:{source:'stock',partId:battery,serviceId:'battery'}});
+assert.equal(order(repair).priceConfirmed,true);
+assert.equal(order(repair).appearance,baseOrder.appearance);
+assert.equal(total(order(repair)),250000);
+assert.equal(dueFor(state,order(repair)),200000);
+assert.deepEqual(matchingAvailableParts(state,device,'battery','Смартфон'),[]);
+apply('order.issue',{orderId:repair,payments:[{account:'cash',amount:200000}]});
+assert.equal(order(repair).status,'issued');
+assert.equal(order(repair).parts[0].status,'consumed');
+assert.equal(stock(battery).quantity,0);
+assert.equal(dueFor(state,order(repair)),0);
+apply('order.refund',{orderId:repair,amount:60000,account:'cash'});
+assert.equal(paid(state,repair),190000);
+assert.equal(order(repair).status,'issued');
+
+const returned=apply('order.create',{...baseOrder,deposit:50000,account:'cash'});
+apply('order.returnUnrepaired',{orderId:returned,amount:50000,account:'cash'});
+assert.equal(order(returned).status,'cancelled');
+assert.equal(order(returned).returnReason,'');
+assert.equal(paid(state,returned),0);
+const legacy=apply('order.create',baseOrder);
+order(legacy).priceConfirmed=false;
+apply('order.issue',{orderId:legacy,finalTotalKopeks:0});
+assert.equal(order(legacy).status,'issued');
+assert.equal(order(legacy).priceConfirmed,true);
+console.log('Service flow passed');

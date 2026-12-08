@@ -1,11 +1,11 @@
 import {adaptiveScore} from './adaptive-search.js';
 import {canonicalDevice} from './device-model.js';
-import {blockedPart} from './pricing.js';
-import {available,fitsModel,partService,rub,SERVICE_TYPES,total} from './shared.js';
-import {e,field,input,options} from './ui-utils.js';
+import {blockedPart,roundRepairQuote} from './pricing.js';
+import {fitsModel,partService,rub,SERVICE_TYPES,total} from './shared.js';
+import {e,field,input,options,btn} from './ui-utils.js';
 import {frame} from './forms.js';
-
-const sourceOptions=[['none','Добавить позже'],['stock','Взять со склада'],['receive','Оприходовать и зарезервировать']];
+import {describeDevice,inferPartDeviceType} from './device-types.js';
+const stockIndexes=new WeakMap();
 
 function receiptFields(model=''){
   return [
@@ -21,53 +21,57 @@ function receiptFields(model=''){
 }
 
 export function intakeStockSection(){
-  return `<section class="linked-stock" aria-labelledby="intake-stock-title"><div class="detail-section-head"><h3 id="intake-stock-title">Запчасть для ремонта</h3></div>
-    <div class="form-grid">${field('Как добавить запчасть',`<select id="intake-part-source" name="partSource">${options(sourceOptions,'none')}</select>`)}</div>
-    <p class="small muted linked-stock-hint" id="intake-stock-hint" role="status">Укажите модель устройства, чтобы увидеть подходящие детали.</p>
-    <fieldset id="intake-stock-existing" hidden disabled class="linked-stock-fields">
-      ${field('Подходящая деталь', '<select name="partId" id="intake-stock-part" required></select>',true)}
-    </fieldset>
-    <fieldset id="intake-stock-receipt" hidden disabled class="linked-stock-fields form-grid">${receiptFields()}</fieldset>
+  return `<input type="hidden" name="partId"><section class="linked-stock" id="intake-stock-results" aria-labelledby="intake-stock-title" hidden>
+    <h3 id="intake-stock-title">Есть на складе</h3><div id="intake-stock-choices"></div>
   </section>`;
 }
 
-export function matchingAvailableParts(state,device,service=''){
+function availableIndex(state){
+  if(stockIndexes.has(state))return stockIndexes.get(state);
+  const reserved=new Map();
+  for(const order of state.orders)for(const line of order.parts||[]){
+    if(line.stockId&&line.status==='reserved')reserved.set(line.stockId,(reserved.get(line.stockId)||0)+line.quantity);
+  }
+  stockIndexes.set(state,reserved);return reserved;
+}
+
+export function matchingAvailableParts(state,device,service='',deviceType=''){
   if(device.trim().length<3)return [];
   let model=device.trim();
   try {model=canonicalDevice(model);} catch { /* The typed model can still match a warehouse label. */ }
   const result=[];
+  const counts=availableIndex(state);
   for(const part of state.stock){
-    if(service&&partService(part)!==service||blockedPart(part,model))continue;
+    const free=part.quantity-(counts.get(part.id)||0);
+    if(free<=0||service&&partService(part)!==service||blockedPart(part,model))continue;
+    const partType=inferPartDeviceType(part);
+    if(deviceType&&deviceType!=='Другое'&&partType&&partType!==deviceType)continue;
     const score=fitsModel(part,model)?100:adaptiveScore(model,part.model||part.name,{protectModel:true});
     if(!score)continue;
-    const free=available(state,part);
-    if(free>0)result.push({part,free,score});
+    result.push({part,free,score});
   }
   return result.sort((a,b)=>b.score-a.score||b.free-a.free||a.part.name.localeCompare(b.part.name,'ru'));
 }
 
 export function refreshIntakeStock(form,state){
   if(!form||!state)return;
-  const source=form.querySelector('#intake-part-source'),choice=form.querySelector('#intake-stock-part');
-  if(!source||!choice)return;
-  const device=form.elements.namedItem('device').value;
+  const section=form.querySelector('#intake-stock-results'),list=form.querySelector('#intake-stock-choices'),choice=form.elements.namedItem('partId');
+  if(!section||!choice)return;
+  const brand=form.elements.namedItem('brand').value,model=form.elements.namedItem('device').value;
+  const device=describeDevice(brand,model),type=form.elements.namedItem('deviceType').value;
   const service=form.elements.namedItem('serviceId').value;
-  const hits=matchingAvailableParts(state,device,service);
-  const current=choice.value;
-  const list=options([['','Выберите деталь'],...hits.slice(0,60).map(({part,free})=>[
-    part.id,`${part.name} · ${part.sku} · свободно ${free} шт. · ${rub(part.saleKopeks)}`,
-  ])],current);
-  if(choice.dataset.options!==list){choice.innerHTML=list;choice.dataset.options=list;}
-  const existing=form.querySelector('#intake-stock-existing'),receipt=form.querySelector('#intake-stock-receipt');
-  existing.hidden=existing.disabled=source.value!=='stock';
-  receipt.hidden=receipt.disabled=source.value!=='receive';
-  form.querySelector('#intake-stock-hint').textContent=source.value==='receive'
-    ?'Одна деталь уйдёт в резерв под этот ремонт. Остальные останутся свободными на складе.'
-    :hits.length?`На складе есть подходящие детали: ${hits.length}. Выберите «Взять со склада», чтобы зарезервировать.`
-      :device.trim().length<3?'Укажите модель устройства, чтобы увидеть подходящие детали.'
-        :'По этой модели и виду работ свободных деталей не найдено.';
-  const model=form.elements.namedItem('newPartModel');
-  if(!model.value||model.value===model.dataset.autoValue){model.value=device.trim();model.dataset.autoValue=model.value;}
+  const hits=model&&service&&service!=='other'?matchingAvailableParts(state,device,service,type):[];
+  if(choice.value&&!hits.some(({part})=>part.id===choice.value))choice.value='';
+  const selected=hits.find(({part})=>part.id===choice.value);
+  const price=form.elements.namedItem('repairTotalKopeks');
+  if(price.dataset.manual!=='true')price.value=selected?roundRepairQuote(selected.part.saleKopeks+state.settings.defaultLabor)/100:'';
+  section.hidden=!hits.length;
+  const row=({part,free})=>{
+    const current=choice.value===part.id;
+    return `<div class="intake-stock-row"><div><strong>${e(part.name)}</strong><small>${free} шт. · ${rub(part.saleKopeks)}</small></div>${btn('intake-stock-use',current?'Убрать':'Использовать',`data-id="${e(part.id)}" aria-pressed="${current}"`,current?'sm':'sm primary')}</div>`;
+  };
+  const html=hits.slice(0,3).map(row).join('')+(hits.length>3?`<details><summary>Ещё ${hits.length-3}</summary>${hits.slice(3).map(row).join('')}</details>`:'');
+  if(list.dataset.content!==html){list.innerHTML=html;list.dataset.content=html;}
 }
 
 export function stockReceiptPayload(data,money){

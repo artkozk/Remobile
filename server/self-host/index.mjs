@@ -46,7 +46,7 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
         const legacy=mode==='real'?await readLegacyTransactions(db,period):[];
         return json({period,...summarizePeriods(state,legacy,period)});
       }
-      if(path==='/api/suppliers'&&request.method==='GET')return json(await searchPublicCatalog({query:url.searchParams.get('q')||'',supplier:url.searchParams.get('supplier')||'all',component:url.searchParams.get('component')||'',detail:url.searchParams.get('detail')||'',fresh:url.searchParams.get('fresh')==='1'}));
+      if(path==='/api/suppliers'&&request.method==='GET')return json(await searchPublicCatalog({query:url.searchParams.get('q')||'',supplier:url.searchParams.get('supplier')||'all',component:url.searchParams.get('component')||'',detail:url.searchParams.get('detail')||'',fresh:url.searchParams.get('fresh')==='1',preview:url.searchParams.get('preview')==='1'}));
       if(path==='/api/pricing'&&request.method==='GET'){const model=canonicalDevice(url.searchParams.get('model')||''),{state}=await loadWorkspace(db,mode,false);return json({model,samples:mode==='real'?await loadPricingHistory(db,state,model):[]});}
       if(path==='/api/procurement'&&request.method==='POST'){const body=await readJSON(request,20000),current=await loadWorkspace(db,mode,false);if(body.revision!==current.revision)return json({error:'Корзина изменилась. Обновите базу.'},409);if(mode!=='real')return json({error:'Учебные товары не отправляются поставщикам.'},400);return json({prepared:await preparePurchase(current.state,body.purchaseId,{freshResolver:resolveFreshPublicOffer}),revision:current.revision});}
       if(path==='/api/backup'&&request.method==='GET')return createBackupResponse(db,mode);

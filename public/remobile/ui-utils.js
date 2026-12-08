@@ -9,12 +9,12 @@ export const initials=v=>String(v||'?').split(/\s+/).slice(0,2).map(x=>x[0]||'')
 export const date=(v,withTime=false)=>v?new Date(v.length===10?v+'T12:00:00+03:00':v).toLocaleString('ru-RU',{day:'numeric',month:'short',...(withTime?{hour:'2-digit',minute:'2-digit'}:{}),timeZone:'Europe/Moscow'}):'Не указан';
 export const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 export function dueView(o){if(!o.dueAt)return '<span class="muted">Без срока</span>';if(isClosed(o))return `<span class="muted">${date(o.dueAt)}</span>`;const t=today();return `<span class="due ${o.dueAt<t?'overdue':o.dueAt===t?'today':''}">${o.dueAt<t?'Просрочен':o.dueAt===t?'Сегодня':date(o.dueAt)}</span>`;}
-export const search=(q,placeholder='Поиск…')=>`<div class="search-field">${icon('search')}<input id="main-search" aria-label="Поиск" placeholder="${e(placeholder)}" value="${e(q)}" autocomplete="off"><kbd>/</kbd></div>`;
+export const search=(q,placeholder='Поиск…',model=false)=>`<div class="search-field">${icon('search')}${model?deviceField('main-search',q,placeholder,{label:'Модель устройства'}):`<input id="main-search" aria-label="Поиск" placeholder="${e(placeholder)}" value="${e(q)}" autocomplete="off">`}<kbd>/</kbd></div>`;
 export const empty=(title,description,action='')=>`<div class="empty"><div class="empty-icon">${icon('box')}</div><h3>${e(title)}</h3><p>${e(description)}</p>${action}</div>`;
 export const field=(label,html,wide=false)=>`<label class="field ${wide?'wide':''}"><span>${e(label)}</span>${html}</label>`;
 export const input=(name,value='',type='text',extra='')=>`<input name="${name}" type="${type}" value="${e(value)}" ${extra}>`;
-export function deviceField(id,value,placeholder=''){
-  return `<span class="device-combobox"><input id="${id}" name="device" value="${e(value)}" placeholder="${e(placeholder)}" maxlength="150" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-options" data-device-suggest><span id="${id}-options" class="device-options" role="listbox" aria-label="Модели устройств" hidden></span></span>`;
+export function deviceField(id,value,placeholder='',{name='device',label='Модель',kind='model'}={}){
+  return `<span class="device-combobox"><input id="${id}" name="${name}" aria-label="${e(label)}" value="${e(value)}" placeholder="${e(placeholder)}" maxlength="150" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-options" data-device-suggest="${kind}"><span id="${id}-options" class="device-options" role="listbox" aria-label="${kind==='brand'?'Марки устройств':'Модели устройств'}" hidden></span></span>`;
 }
 export const options=(values,current)=>values.map(v=>{const [value,label]=Array.isArray(v)?v:[v,v];return `<option value="${e(value)}" ${value===current?'selected':''}>${e(label)}</option>`;}).join('');
 export const accountSelect=(name='account')=>`<select name="${name}">${options([['cash','Наличные'],['bank','Расчётный счёт / карта']],'cash')}</select>`;

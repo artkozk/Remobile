@@ -139,3 +139,31 @@ html{scrollbar-gutter:stable}
   #print-area .order-print .signatures{margin-top:4mm}
   #print-area .order-print .receipt-totals{break-inside:avoid}
 }
+.intake-compact{display:grid;gap:15px}
+.intake-section{padding:0 0 14px;border-bottom:1px solid #e1e8f3}
+.intake-section>h3{margin:0 0 10px;font-size:14px;color:#1b2a47}
+.intake-compact .form-grid{gap:10px 12px}
+.intake-compact .field input,.intake-compact .choice-trigger{min-height:40px}
+.intake-stock-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0}
+.intake-stock-row+.intake-stock-row{border-top:1px solid #e1e8f3}
+.intake-stock-row strong,.intake-stock-row small{display:block}
+.intake-stock-row small{color:#596c8b;margin-top:2px}
+.intake-stock-row button{flex-shrink:0}
+.payment-controls{display:grid;gap:10px;margin-top:16px}
+.payment-controls p:empty{display:none}
+.issue-price{max-width:150px;text-align:right}
+.payment-controls[hidden],.payment-controls [hidden],[data-deposit-account][hidden],#intake-stock-results[hidden]{display:none!important}
+.choice-source{position:absolute!important;width:1px!important;height:1px!important;margin:0!important;padding:0!important;clip-path:inset(50%);overflow:hidden;border:0!important}
+.choice-trigger{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;min-height:38px;padding:7px 11px;border:1px solid #d5dfee;border-radius:8px;background:#fff;color:#172744;text-align:left;font:inherit}
+.field .choice-trigger,.form-grid .choice-trigger{width:100%}
+.choice-trigger>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.choice-trigger:focus-visible,.choice-trigger[aria-expanded="true"]{outline:2px solid #83a8ff;outline-offset:1px}
+.choice-trigger:disabled{opacity:.55;cursor:default}
+.choice-chevron{width:7px;height:7px;flex:0 0 7px;border-right:2px solid #61718c;border-bottom:2px solid #61718c;transform:rotate(45deg);margin:0 2px 3px}
+.choice-menu{position:fixed;z-index:3000;margin:0;padding:4px;overflow:auto;border:1px solid #d5dfee;border-radius:8px;background:#fff;box-shadow:0 8px 20px #22365524;color:#16243c;font-size:14px}
+.choice-menu [role="option"]{padding:7px 9px;border-radius:5px;cursor:pointer;overflow-wrap:anywhere}
+.choice-menu [role="option"].active,.choice-menu [role="option"]:hover{background:#edf3ff;color:#174aa8}
+.choice-menu [aria-selected="true"]{font-weight:650}
+.search-field>.device-combobox{flex:1;min-width:0}
+.search-field>.device-combobox input{width:100%}
+@media(max-width:600px){.intake-stock-row strong{font-size:13px}.issue-price{max-width:110px}.intake-compact .form-grid{grid-template-columns:1fr}}

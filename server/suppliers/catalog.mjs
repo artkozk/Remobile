@@ -43,9 +43,9 @@ function offerFromPart(part,at){return {
   grade:part.grade,frame:part.supplierFrame,color:part.color,excludedByWorkshop:part.excludedByWorkshop,rareGrade:part.rareGrade,source:'public-live',updatedAt:at,priceScope:'Публичная розничная цена',productUrl:part.productUrl,region:null,
   stockScope:'Публичная страница; локация не подтверждена',orderSupported:false,
 };}
-async function searchOneUncached(supplierId,query,{fetcher=fetch,maxPages=MAX_PAGES,now=Date.now}={}){
+async function searchOneUncached(supplierId,query,{fetcher=fetch,maxPages=MAX_PAGES,timeoutMs=12000,now=Date.now}={}){
   const initialAt=new Date(now()).toISOString(),parts=new Map(),errors=[],checked=[];let fetchedPages=0,totalPages=null,totalItems=null,expectedUnique=null;
-  async function page(number){try{const html=await fetchPublicHTML(sourceURL(supplierId,query,number),{fetcher}),at=new Date(now()).toISOString();return {number,at,parsed:parsePage(supplierId,html,at)};}catch(error){return {number,error:{code:error.code||'network_error',message:error instanceof SupplierError?error.message:'Не удалось загрузить публичный каталог поставщика.'}};}}
+  async function page(number){try{const html=await fetchPublicHTML(sourceURL(supplierId,query,number),{fetcher,timeoutMs}),at=new Date(now()).toISOString();return {number,at,parsed:parsePage(supplierId,html,at)};}catch(error){return {number,error:{code:error.code||'network_error',message:error instanceof SupplierError?error.message:'Не удалось загрузить публичный каталог поставщика.'}};}}
   function collect(result){
     if(result.error){errors.push(result.error);return false;}const {number,parsed,at}=result;
     if(number===1){totalPages=parsed.pagination?.pageCount??null;totalItems=parsed.pagination?.total??null;expectedUnique=totalItems;}
@@ -63,7 +63,7 @@ async function searchOneUncached(supplierId,query,{fetcher=fetch,maxPages=MAX_PA
 }
 export async function searchSupplier(supplierId,query,options={}){
   if(!SUPPLIERS[supplierId])throw new SupplierError('unknown_supplier','Выберите Smart-48 или Либерти.');
-  const normalized=normalizeSupplierQuery(query),key=supplierId+':'+normalized,fetcher=options.fetcher||fetch,now=options.now||Date.now;
+  const normalized=normalizeSupplierQuery(query),key=supplierId+':'+normalized+':'+(options.maxPages||MAX_PAGES),fetcher=options.fetcher||fetch,now=options.now||Date.now;
   let context=contexts.get(fetcher);if(!context){context={cache:new Map(),pending:new Map()};contexts.set(fetcher,context);}const {cache,pending}=context;
   // A fresh in-flight request wins over an older cached result. Forced checks
   // can share live transport, but never reuse a completed cached quote.
@@ -72,11 +72,12 @@ export async function searchSupplier(supplierId,query,options={}){
   const task=searchOneUncached(supplierId,normalized,{...options,fetcher,now}).then(value=>{if(value.status!=='error'){if(cache.size>=40&&!cache.has(key))cache.delete(cache.keys().next().value);cache.set(key,value);}else cache.delete(key);return value;}).finally(()=>pending.delete(key));pending.set(key,task);return withFreshness(await task,false,now());
 }
 function withFreshness(value,fromCache,now){const checked=Date.parse(value.checkedAt),ageMs=Math.max(0,now-checked),expiresAt=new Date(checked+PUBLIC_SEARCH_TTL_MS).toISOString(),stale=ageMs>=PUBLIC_SEARCH_TTL_MS||value.status==='error';return {...value,fromCache,ageMs,expiresAt,stale,offers:value.offers.map(offer=>({...offer,checkedAt:offer.updatedAt||value.checkedAt,fromCache,ageMs,expiresAt,stale}))};}
-export async function searchPublicCatalog({query,supplier='all',component='',detail='',fresh=false},options={}){
+export async function searchPublicCatalog({query,supplier='all',component='',detail='',fresh=false,preview=false},options={}){
   const search=composeSupplierQuery({query,component,detail});if(supplier!=='all'&&!SUPPLIERS[supplier])throw new SupplierError('unknown_supplier','Выберите Smart-48 или Либерти.');
-  const results=await Promise.all((supplier==='all'?Object.keys(SUPPLIERS):[supplier]).map(id=>searchSupplier(id,search.searchQuery,{...options,fresh:!!fresh||!!options.fresh})));
+  const limits=preview?{maxPages:1,timeoutMs:4500}:{};
+  const results=await Promise.all((supplier==='all'?Object.keys(SUPPLIERS):[supplier]).map(id=>searchSupplier(id,search.searchQuery,{...options,...limits,fresh:!!fresh||!!options.fresh})));
   const offers=results.flatMap(r=>r.offers).filter(p=>(!component||component==='other'||p.serviceId===component)&&matchesQueryModel(search.normalizedQuery,p)).map(p=>({...p,query:search.searchQuery}));
-  return {query,...search,checkedAt:results.map(r=>r.checkedAt).sort()[0],ageMs:Math.max(...results.map(r=>r.ageMs)),fromCache:results.every(r=>r.fromCache),expiresAt:results.map(r=>r.expiresAt).sort()[0],stale:results.some(r=>r.stale),forcedFresh:!!fresh||!!options.fresh,offers,suppliers:results.map(({offers,...meta})=>meta),warnings:['Это публичные розничные цены, без персональных скидок.','Наличие и пункты выдачи относятся к публичной странице; наличие в Липецке не подтверждено.','Загружаются все страницы поиска по модели, до 20 страниц на поставщика. Незавершённая загрузка отмечается отдельно.','Кабинеты поставщиков и отправка заказов ещё не подключены.']};
+  return {query,...search,preview,checkedAt:results.map(r=>r.checkedAt).sort()[0],ageMs:Math.max(...results.map(r=>r.ageMs)),fromCache:results.every(r=>r.fromCache),expiresAt:results.map(r=>r.expiresAt).sort()[0],stale:results.some(r=>r.stale),forcedFresh:!!fresh||!!options.fresh,offers,suppliers:results.map(({offers,...meta})=>meta),warnings:['Цены и наличие взяты из открытых каталогов поставщиков.']};
 }
 export async function resolveFreshPublicOffer({query,supplierId,offerId},options={}){
   if(typeof offerId!=='string'||offerId.length>100)throw new SupplierError('invalid_offer','Некорректное предложение поставщика.');
