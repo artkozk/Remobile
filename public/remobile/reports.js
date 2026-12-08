@@ -63,6 +63,17 @@ export function transactionList(s,u){
 }
 
 export function financeView(s,u){
+  if(u.financeTab!=='transactions'){
+    const cash=balance(s,'cash'),bank=balance(s,'bank');
+    return `<section class="cash-workspace"><h1>Кассы</h1><section class="cash-tile" aria-labelledby="cash-tile-title">
+      <h2 id="cash-tile-title">Основная касса</h2>
+      <dl class="cash-balances"><div><dt>Деньги наличными</dt><dd>${rub(cash)}</dd></div>
+        <div><dt>Деньги на счёте</dt><dd>${rub(bank)}</dd></div>
+        <div class="cash-total"><dt>Всего денег</dt><dd>${rub(cash+bank)}</dd></div></dl>
+      <div class="cash-actions">${btn('finance-expense','Выдача','', 'primary')}${btn('finance-contribution','Внесение','','primary')}
+      ${btn('finance-transfer',icon('transfer')+'Перевод','','primary')}</div>
+    </section></section>`;
+  }
   const selected=periodFor(u.financeRange,u.financeFrom,u.financeTo);
   const period=selected.valid?s.transactions.filter(t=>includesDay(selected,reportDay(t.at))):[];
   const result=period.reduce((a,t)=>{
@@ -74,13 +85,12 @@ export function financeView(s,u){
     return a;
   },{payments:0,purchases:0,expenses:0});
   const cats=[...new Set(s.transactions.map(t=>t.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
-  return pageHeading('Финансы','Кассы, оплата ремонтов и расходы сервиса',btn('finance-contribution',icon('plus')+'Внести средства')+btn('finance-expense','Учесть расход','','primary'))+
-    `<div class="accounts">${['cash','bank'].map(a=>`<section class="account-card"><div class="account-head">${icon('wallet')}${accountName(a)}</div><div class="account-amount money">${rub(balance(s,a))}</div><div class="account-sub">Текущий остаток</div></section>`).join('')}<section class="account-card"><div class="account-head">${icon('transfer')}Между кассами</div><div style="margin:20px 0 12px">${btn('finance-transfer','Перевести средства','','sm')}</div></section></div>
-    <section class="panel"><div class="panel-heading"><h2>Движение денег</h2>${periodControls(u,'finance')}</div><div class="panel-body">${selected.valid?`
+  return pageHeading('Транзакции','',btn('export-finance',icon('export')+'Экспорт','','sm'))+
+    `<section class="panel"><div class="panel-heading"><h2>Движение денег</h2>${periodControls(u,'finance')}</div><div class="panel-body">${selected.valid?`
     <div class="summary-row"><span>Оплаты ремонтов и продаж за вычетом возвратов</span><strong class="money">${rub(result.payments)}</strong></div>
     <div class="summary-row"><span>Оплаты закупок</span><strong class="money">${rub(result.purchases)}</strong></div>
     <div class="summary-row"><span>Расходы сервиса и выплаты</span><strong class="money">${rub(result.expenses)}</strong></div>
     <div class="summary-row total"><span>Денежный поток от операций</span><strong class="money">${rub(result.payments-result.purchases-result.expenses)}</strong></div>`:'<p class="small muted">Укажите обе даты в правильном порядке.</p>'}</div></section>
-    <section class="panel spaced"><div class="panel-heading"><h2>Журнал операций</h2>${btn('export-finance',icon('export')+'Экспорт журнала','','sm')}</div>
+    <section class="panel spaced"><div class="panel-heading"><h2>Журнал операций</h2></div>
     <div class="table-toolbar journal-filters">${search(u.q,'Назначение или статья')}<select id="finance-direction" aria-label="Тип операции">${options([['','Все операции'],['in','Поступления'],['out','Выбытия'],['transfer','Переводы']],u.financeDirection||'')}</select><select id="finance-account" aria-label="Касса">${options([['','Все кассы'],['cash','Наличные'],['bank','Счёт / карта']],u.financeAccount||'')}</select><select id="finance-category" aria-label="Статья">${options([['','Все статьи'],...cats.map(c=>[c,c])],u.financeCategory||'')}</select></div>${transactionList(s,u)}</section>`;
 }

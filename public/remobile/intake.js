@@ -61,28 +61,27 @@ export function intakeFields(s,o){
   const device=o?deviceInputValues(o.brand,o.deviceModel||o.device):{};
   const clients=o?'':'<datalist id="existing-clients"></datalist>';
   return `<div class="intake-compact">
+    <div class="intake-order-type">${field('Тип заказа',`<select name="orderType">${options(['Платный','Гарантийный'],o?.orderType||'Платный')}</select>`)}</div>
     ${section('Клиент',field('Имя клиента *',input('customer',o?.customer,'text',`required maxlength="120" autocomplete="off" ${o?'':'list="existing-clients"'}`))
       +field('Телефон',input('phone',o?.phone,'tel','maxlength="80" placeholder="+7…"')))}
     ${clients}
     ${section('Устройство и неисправность',
-      field('Тип устройства',`<select name="deviceType" id="${idPrefix}-device-type">${options(deviceTypes,type)}</select>`)
-      +field('Тип заказа',`<select name="orderType">${options(['Платный','Гарантийный'],o?.orderType||'Платный')}</select>`)
+      field('Серийный номер / IMEI',input('serial',o?.serial,'text','maxlength="100"'))
+      +field('Тип устройства',`<select name="deviceType" id="${idPrefix}-device-type">${options(deviceTypes,type)}</select>`)
       +field('Марка',deviceField(idPrefix+'-brand',device.brand,'Например, Samsung',{name:'brand',label:'Марка',kind:'brand'}))
       +field('Модель',deviceField(idPrefix+'-device',device.model,'Например, Galaxy A54',{label:'Модель'}))
-      +field('Неисправность',input('fault',o?.fault,'text','maxlength="1000" placeholder="Со слов клиента"'),true)
-      +field('Что делаем',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`)
-      +field('Внешний вид',input('appearance',o?.appearance??o?.condition??'Потёртости, царапины','text','maxlength="400"'))
+      +field('Цвет',input('color',o?.color,'text','maxlength="60"'))
       +field('Комплектация',input('kit',o?.kit,'text','maxlength="300"'))
-      +field('Серийный номер / IMEI',input('serial',o?.serial,'text','maxlength="100"')))}
+      +field('Внешний вид',input('appearance',o?.appearance??o?.condition??'Потёртости, царапины','text','maxlength="400"'))
+      +field('Неисправность',input('fault',o?.fault,'text','maxlength="1000" placeholder="Со слов клиента"')))}
+    ${section('Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`))}
     ${intakeStockSection()}
-    ${section('Цена и срок',
+    ${section('Оплата и мастер',
       field('Стоимость ремонта, ₽',input('repairTotalKopeks',o?total(o)/100:'','number','min="0" step="0.01" placeholder="0"'))
       +(o?'':field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"'))+
         `<div data-deposit-account hidden>${field('Касса предоплаты',accountSelect())}</div>`)
-      +field('Мастер',`<select name="master">${options([...new Set([...(o?[o.master]:[]),...s.settings.employees].filter(Boolean))],o?.master||s.settings.employees[0])}</select>`)
-      +field('Крайний срок',input('dueAt',o?.dueAt?.slice(0,10),'date')))}
+      +field('Мастер',`<select name="master">${options([...new Set([...(o?[o.master]:[]),...s.settings.employees].filter(Boolean))],o?.master||s.settings.employees[0])}</select>`))}
     <details class="intake-more"><summary>Дополнительно</summary><div class="form-grid">
-      ${field('Цвет',input('color',o?.color,'text','maxlength="60"'))}
       ${field('ИНН',input('inn',o?.inn,'text','inputmode="numeric" maxlength="20"'))}
       ${field('Рекламный источник',input('advertisingSource',o?.advertisingSource,'text','maxlength="80"'))}
       ${field('Пароль устройства',input('unlockCode',o?.unlockCode,'text','maxlength="80" autocomplete="off"'))}

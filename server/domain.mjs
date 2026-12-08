@@ -35,16 +35,16 @@ function updateIntakeFields(order,payload){
   }
 }
 export function emptyState(){return {version:1,nextOrder:1001,nextPurchase:1,orders:[],catalog:[],stock:[],purchases:[],transactions:[],movements:[],activity:[],requestIds:[],settings:{name:'Remobile',city:'Липецк',address:'',phone:'',employees:['Артемий','Данил'],defaultLabor:150000}};}
-function attachOwnedPart(original,orderId,selection,actor,now){
+function attachOrderPart(original,orderId,selection,actor,now){
   let state=original,partId=selection.partId;
   if(selection.source==='receive'){
     const part={...selection.stock,sku:selection.stock?.sku||'RM-'+crypto.randomUUID().slice(0,8).toUpperCase(),payNow:false};
     const receipt=executeCommand(state,{type:'stock.receive',payload:part},actor,now);
     state=receipt.state;
     partId=receipt.resultId;
-  }else if(selection.source!=='stock')fail('Выберите способ добавления запчасти.');
+  }else if(!['stock','catalog'].includes(selection.source))fail('Выберите способ добавления запчасти.');
   return executeCommand(state,{type:'order.addPart',payload:{
-    orderId,partId,source:'stock',serviceId:selection.serviceId,
+    orderId,partId,source:selection.source==='receive'?'stock':selection.source,serviceId:selection.serviceId,
     saleKopeks:selection.saleKopeks,repairTotalKopeks:selection.repairTotalKopeks,
     keepUnconfirmed:selection.repairTotalKopeks===undefined,
   }},actor,now);
@@ -55,21 +55,22 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
   if(type==='order.intakeWithPart'){
     if(!p.selection||typeof p.selection!=='object')fail('Выберите запчасть.');
     if(!p.order||typeof p.order!=='object')fail('Укажите данные заказа.');
-    const stock=p.selection.source==='stock'?find(original.stock,p.selection.partId,'Деталь'):p.selection.stock;
+    const stock=p.selection.source==='stock'?find(original.stock,p.selection.partId,'Деталь')
+      :p.selection.source==='catalog'?find(original.catalog,p.selection.partId,'Предложение'):p.selection.stock;
     if(!stock)fail('Укажите данные запчасти.');
-    const price=amount(p.selection.saleKopeks??stock.saleKopeks,'цена детали',true);
+    const price=amount(p.selection.saleKopeks??stock.saleKopeks??stock.price,'цена детали',true);
     const repairTotalKopeks=p.selection.repairTotalKopeks??p.order.repairTotalKopeks??
       roundRepairQuote(Math.max(price+original.settings.defaultLabor,amount(p.order.deposit??0,'предоплата',true)));
     const intake=executeCommand(original,{type:'order.create',payload:{...p.order,repairTotalKopeks}},actor,now);
-    const attached=attachOwnedPart(intake.state,intake.resultId,{...p.selection,repairTotalKopeks},actor,now);
+    const attached=attachOrderPart(intake.state,intake.resultId,{...p.selection,repairTotalKopeks},actor,now);
     return {state:attached.state,resultId:intake.resultId};
   }
   if(type==='order.editWithPart'){
-    if(!p.order||typeof p.order!=='object'||p.selection?.source!=='stock')fail('Выберите запчасть со склада.');
+    if(!p.order||typeof p.order!=='object'||!p.selection)fail('Выберите запчасть.');
     const revised=executeCommand(original,{type:'order.edit',payload:p.order},actor,now);
-    return attachOwnedPart(revised.state,p.order.orderId,p.selection,actor,now);
+    return attachOrderPart(revised.state,p.order.orderId,p.selection,actor,now);
   }
-  if(type==='order.receivePart')return attachOwnedPart(original,p.orderId,{...p,source:'receive'},actor,now);
+  if(type==='order.receivePart')return attachOrderPart(original,p.orderId,{...p,source:'receive'},actor,now);
   const s=structuredClone(original); let resultId=null;
   const order=()=>{const o=find(s.orders,p.orderId,'Заказ');if(isClosed(o))fail('Заказ закрыт. Изменение недоступно.');return o;};
   if(type==='order.create'){
@@ -105,7 +106,7 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     const transitions=TRANSITIONS;
     if(!STATUS[next]||!transitions[o.status]?.includes(next))fail('Этот переход статуса недоступен.');
     if(['cancelled','lost'].includes(next)){if(paid(s,o.id)>0)fail('Сначала верните предоплату в карточке заказа.');if(o.parts.some(l=>l.status==='consumed'||l.status==='pending'))fail('Сначала завершите или отмените закупку. Установленные детали не позволяют отменить ремонт.');o.parts.forEach(l=>{if(l.status==='reserved')l.status='released';});}
-    if(['repair','ready'].includes(next)&&o.parts.some(l=>l.status==='pending'))fail('Детали ещё не поступили. Сначала примите закупку.');
+    if(next==='ready'&&o.parts.some(l=>l.status==='pending'))fail('Детали ещё не поступили. Сначала примите закупку.');
     if(next==='ready')finishRepair(s,o,now);
     o.status=next;o.updatedAt=now;event(s,o.id,`Статус: ${STATUS[next].label}`,actor,now);
   }else if(type==='order.returnUnrepaired'){
@@ -154,17 +155,55 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
       l={id:id('line'),name:offer.name,sku:offer.sku,quantity:1,unitCost:offer.price,saleKopeks:amount(p.saleKopeks??offer.price,'цена детали',true),stockId:null,status:'pending',supplier:offer.supplier,offerId:offer.id};
       let purchase=s.purchases.find(b=>b.supplier===offer.supplier&&b.status==='draft');if(!purchase){purchase={id:id('purchase'),number:s.nextPurchase++,supplier:offer.supplier,status:'draft',reference:'',eta:'',createdAt:now,lines:[]};s.purchases.unshift(purchase);}
       purchase.lines.push({id:id('pl'),orderId:o.id,lineId:l.id,name:l.name,sku:l.sku,quantity:1,received:0,unitCost:l.unitCost});l.purchaseId=purchase.id;
-      if(!['new','diagnostics','approval'].includes(o.status))o.status='waiting';
     }else fail('Выберите источник детали.');
     const selected=(p.source==='stock'?s.stock:s.catalog).find(part=>part.id===p.partId);l.serviceId=SERVICE_TYPES[p.serviceId]?p.serviceId:partService(selected);
     o.parts.push(l);o.workName=[...new Set(o.parts.map(part=>SERVICE_TYPES[part.serviceId]||SERVICE_TYPES.other))].join('; ');o.serviceId=l.serviceId;
     if(p.keepUnconfirmed&&o.priceConfirmed===false&&p.repairTotalKopeks===undefined){
       o.agreedKopeks=null;
     }else if(included){if(full<partsAmount(o))fail('Цена ремонта не покрывает добавленные детали. Укажите общую согласованную стоимость.');if(full<paid(s,o.id))fail('Итог ниже внесённой оплаты.');o.pricingMode='included';o.agreedKopeks=full;o.laborKopeks=full-partsAmount(o);o.priceConfirmed=true;}
-    o.updatedAt=now;event(s,o.id,p.source==='stock'?`Зарезервировано: ${l.name}`:`Подготовлена закупка: ${l.name}. Поставщику не отправлена.`,actor,now);
+    if(o.status!=='repair')event(s,o.id,'Заказ перешёл в работу',actor,now);
+    o.status='repair';o.updatedAt=now;
+    event(s,o.id,p.source==='stock'?`Зарезервировано: ${l.name}`:`Подготовлена закупка: ${l.name}. Поставщику не отправлена.`,actor,now);
+  }else if(type==='order.delete'){
+    const o=order();
+    if(paid(s,o.id)>0)fail('Перед удалением оформите возврат оплаты.');
+    if(o.parts.some(line=>line.status==='consumed'))fail('В заказе есть установленные детали. Сначала уточните их учёт.');
+    for(const line of o.parts.filter(item=>item.status==='pending'&&item.purchaseId)){
+      const purchase=find(s.purchases,line.purchaseId,'Закупка');
+      if(purchase.status!=='draft')fail('Сначала завершите или отмените подтверждённую закупку.');
+      purchase.lines=purchase.lines.filter(item=>item.lineId!==line.id);
+      if(!purchase.lines.length)purchase.status='cancelled';
+    }
+    s.orders=s.orders.filter(item=>item.id!==o.id);
+    (s.deletedOrders??=[]).unshift({...o,deletedAt:now});
+    event(s,o.id,'Заказ перемещён в удалённые',actor,now);
+  }else if(type==='order.restore'){
+    const o=find(s.deletedOrders||[],p.orderId,'Удалённый заказ');
+    const restored={...o,deletedAt:null,status:'new',parts:[],updatedAt:now};
+    if(restored.pricingMode==='included')restored.laborKopeks=total(restored);
+    s.deletedOrders=s.deletedOrders.filter(item=>item.id!==o.id);s.orders.unshift(restored);
+    event(s,o.id,'Заказ восстановлен из удалённых',actor,now);
+  }else if(type==='order.receiveSelectedPart'){
+    const o=order(),line=find(o.parts,p.lineId,'Деталь');
+    if(line.status!=='pending'||!line.purchaseId)fail('Эта деталь уже учтена на складе.');
+    let purchase=find(s.purchases,line.purchaseId,'Закупка');
+    const purchaseLine=purchase.lines.find(item=>item.lineId===line.id);
+    if(!purchaseLine)fail('Строка закупки не найдена.');
+    if(purchase.status==='draft'&&purchase.lines.length>1){
+      purchase.lines=purchase.lines.filter(item=>item.id!==purchaseLine.id);
+      purchase={...purchase,id:id('purchase'),number:s.nextPurchase++,lines:[purchaseLine]};
+      s.purchases.unshift(purchase);
+      line.purchaseId=purchase.id;
+    }
+    if(purchase.status==='draft'){
+      purchase.status='ordered';purchase.confirmedAt=now;purchase.reference='Получение отмечено в заказе';
+    }
+    return executeCommand(s,{type:'purchase.receive',payload:{purchaseId:purchase.id,lines:[
+      {id:purchaseLine.id,quantity:purchaseLine.quantity-purchaseLine.received,unitCost:p.unitCost},
+    ]}},actor,now);
   }else if(type==='order.removePart'){
     const o=order(),line=find(o.parts,p.lineId,'Строка');if(line.status==='consumed')fail('Установленную деталь удалить нельзя.');
-    if(line.purchaseId){const b=find(s.purchases,line.purchaseId,'Закупка');if(b.status!=='draft')fail('Закупка уже подтверждена. Удаление недоступно.');b.lines=b.lines.filter(l=>l.lineId!==line.id);if(!b.lines.length)b.status='cancelled';}
+    if(line.purchaseId&&line.status==='pending'){const b=find(s.purchases,line.purchaseId,'Закупка');if(b.status!=='draft')fail('Закупка уже подтверждена. Удаление недоступно.');b.lines=b.lines.filter(l=>l.lineId!==line.id);if(!b.lines.length)b.status='cancelled';}
     o.parts=o.parts.filter(l=>l.id!==line.id);if(o.pricingMode==='included')o.laborKopeks=total(o)-partsAmount(o);if(total(o)<paid(s,o.id))fail('Сначала верните лишнюю оплату.');event(s,o.id,'Деталь удалена, резерв освобождён',actor,now);
   }else if(type==='sale.create'||type==='sale.refund'){
     try{resultId=applySale(s,type,p,{actor,now});}catch(error){if(error instanceof SalesError)throw new DomainError(error.message,error.code);throw error;}event(s,resultId,type==='sale.create'?'Проведена продажа товаров и услуг':'Проведён возврат продажи',actor,now);
@@ -174,7 +213,9 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     const b=find(s.purchases,p.purchaseId,'Закупка');if(!['ordered','partial'].includes(b.status))fail('Сначала подтвердите заказ у поставщика.');let count=0;
     for(const receipt of p.lines||[]){const l=find(b.lines,receipt.id,'Строка закупки');const q=Number(receipt.quantity||0);if(q===0)continue;quantity(q);if(q>l.quantity-l.received)fail('Количество превышает ожидаемое поступление.');const cost=amount(receipt.unitCost??l.unitCost,'фактическая закупка',true);if(l.received&&cost!==l.unitCost)fail('Для частичной партии сохраняется цена первого поступления.');l.unitCost=cost;
       const part={id:id('stock'),name:l.name,sku:l.sku,model:find(s.orders,l.orderId,'Заказ').device,category:'Запчасть',supplier:b.supplier,quantity:q,unitCost:cost,saleKopeks:cost,location:'Основной склад',minStock:1};s.stock.unshift(part);movement(s,part,q,'receipt',`Поступление по закупке З-${b.number}`,now,l.orderId);l.received+=q;
-      const o=find(s.orders,l.orderId,'Заказ'),ol=find(o.parts,l.lineId,'Деталь');ol.stockId=part.id;ol.unitCost=cost;ol.status='reserved';event(s,o.id,`Поступила и зарезервирована деталь: ${l.name}`,actor,now);count++;
+      const o=find(s.orders,l.orderId,'Заказ'),ol=find(o.parts,l.lineId,'Деталь');ol.stockId=part.id;ol.unitCost=cost;ol.status='reserved';
+      if(o.status==='waiting'&&!o.parts.some(item=>item.status==='pending'))o.status='repair';
+      o.updatedAt=now;event(s,o.id,`Поступила и зарезервирована деталь: ${l.name}`,actor,now);count++;
     }if(!count)fail('Укажите количество хотя бы одной полученной детали.');b.status=b.lines.every(l=>l.received===l.quantity)?'received':'partial';event(s,b.id,b.status==='received'?'Закупка полностью поступила':'Частичное поступление',actor,now);
   }else if(type==='purchase.pay'){
     const b=find(s.purchases,p.purchaseId,'Закупка');if(!['ordered','partial','received'].includes(b.status))fail('Закупка не подтверждена.');const v=amount(p.amount,'оплата поставщику');if(v>purchaseTotal(b)-purchasePaid(s,b.id))fail('Сумма превышает задолженность поставщику.');transaction(s,{direction:'out',kind:'purchase',amount:v,account:p.account,purchaseId:b.id,category:'Закупка запчастей',description:`${b.supplier} · З-${b.number}`},now);event(s,b.id,'Учтена оплата поставщику',actor,now);
@@ -224,8 +265,8 @@ export function demoState(now=new Date().toISOString()){
   for(let i=0;i<samples.length;i++){const [customer,device,fault,status,laborKopeks,deposit]=samples[i];const oId=cmd('order.create',{customer,phone:`+7 (000) 000-00-${String(i+1).padStart(2,'0')}`,device,fault,laborKopeks,master:i%2?'Андрей':'Артём',dueAt:new Date(Date.parse(now)+(i%3-1)*86400000).toISOString().slice(0,10),condition:'Учебное устройство. Следы использования.',urgent:i===0,deposit,account:'cash'},ago(2,i));
     if(i===0||i===2||i===5){const part=s.stock.find(p=>p.model===(i===0?'iPhone 13':i===2?'iPhone 11':'Samsung Galaxy A52'));cmd('order.addPart',{orderId:oId,source:'stock',partId:part.id},ago(1));}
     if(status==='waiting'){cmd('order.addPart',{orderId:oId,source:'catalog',partId:s.catalog.find(p=>p.sku==='DEMO-S23-BAT').id},ago(1));cmd('order.status',{orderId:oId,status:'waiting'},ago(1));const b=s.purchases.find(b=>b.lines.some(l=>l.orderId===oId));cmd('purchase.confirm',{purchaseId:b.id,reference:'ДЕМО-4821',eta:new Date(Date.parse(now)+86400000).toISOString().slice(0,10)},ago(1));}
-    else if(['ready','issued'].includes(status)){cmd('order.status',{orderId:oId,status:'repair'},ago(1));cmd('order.status',{orderId:oId,status:'ready'},ago(0,4));if(status==='issued')cmd('order.issue',{orderId:oId,amount:total(s.orders.find(o=>o.id===oId))-deposit,account:'cash'},ago(0,2));}
-    else if(status!=='new'){if(status==='approval')cmd('order.status',{orderId:oId,status:'diagnostics'},ago(1));cmd('order.status',{orderId:oId,status},ago(1));}
+    else if(['ready','issued'].includes(status)){if(s.orders.find(o=>o.id===oId).status!=='repair')cmd('order.status',{orderId:oId,status:'repair'},ago(1));cmd('order.status',{orderId:oId,status:'ready'},ago(0,4));if(status==='issued')cmd('order.issue',{orderId:oId,amount:total(s.orders.find(o=>o.id===oId))-deposit,account:'cash'},ago(0,2));}
+    else if(status!=='new'&&s.orders.find(o=>o.id===oId).status!==status){if(status==='approval')cmd('order.status',{orderId:oId,status:'diagnostics'},ago(1));cmd('order.status',{orderId:oId,status},ago(1));}
   }
   cmd('finance.expense',{amount:1500000,account:'bank',category:'Аренда',description:'Аренда мастерской · учебный расход'},ago(2));cmd('finance.expense',{amount:45000,account:'cash',category:'Курьер',description:'Доставка запчастей · учебный расход'},ago(0,3));
   s.transactions.sort((a,b)=>b.at.localeCompare(a.at));s.activity.sort((a,b)=>b.at.localeCompare(a.at));s.movements.sort((a,b)=>b.at.localeCompare(a.at));

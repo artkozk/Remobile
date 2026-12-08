@@ -34,6 +34,7 @@ assert.equal(deviceInputValues('samsung s26 ult','').device,'Samsung Galaxy S26 
 assert.deepEqual(deviceInputValues('samsung s25 ulta','samsung s25 ulta'),{brand:'Samsung',model:'S25 Ultra',device:'Samsung S25 Ultra'});
 
 const repair=apply('order.intakeWithPart',{order:{...baseOrder,serviceId:'battery',deposit:50000,account:'cash'},selection:{source:'stock',partId:battery,serviceId:'battery'}});
+assert.equal(order(repair).status,'repair');
 assert.equal(order(repair).priceConfirmed,true);
 assert.equal(order(repair).appearance,baseOrder.appearance);
 assert.equal(total(order(repair)),250000);
@@ -65,5 +66,28 @@ apply('order.editWithPart',{order:{orderId:edited,device:'Samsung S25 Ultra',ser
 assert.equal(order(edited).device,'Samsung S25 Ultra');
 assert.equal(order(edited).parts[0].stockId,partForEdit);
 assert.equal(order(edited).parts[0].status,'reserved');
+assert.equal(order(edited).status,'repair');
 assert.equal(total(order(edited)),250000);
+
+apply('catalog.import',{rows:[{sku:'AUDIT-SUPPLIER',supplier:'Тестовый поставщик',name:'Аккумулятор Samsung S25 Ultra',model:'Samsung S25 Ultra',price:'690',stock:'2'}]});
+const offer=state.catalog.find(p=>p.sku==='AUDIT-SUPPLIER');
+const supplierOrder={...baseOrder,brand:'Samsung',deviceModel:'S25 Ultra',device:'Samsung S25 Ultra',serviceId:'battery',repairTotalKopeks:250000};
+const received=apply('order.intakeWithPart',{order:supplierOrder,selection:{source:'catalog',partId:offer.id,serviceId:'battery'}});
+const other=apply('order.intakeWithPart',{order:supplierOrder,selection:{source:'catalog',partId:offer.id,serviceId:'battery'}});
+assert.equal(order(received).status,'repair');
+assert.equal(order(received).parts[0].status,'pending');
+assert.throws(()=>executeCommand(state,{type:'order.issue',payload:{orderId:received,paymentDeferred:true}}),/не поступили/);
+apply('order.receiveSelectedPart',{orderId:received,lineId:order(received).parts[0].id,unitCost:70000});
+assert.equal(order(received).parts[0].status,'reserved');
+assert.equal(order(received).parts[0].unitCost,70000);
+assert.equal(state.purchases.find(p=>p.lines.some(line=>line.orderId===other)).status,'draft');
+assert.equal(state.purchases.find(p=>p.lines.some(line=>line.orderId===received)).status,'received');
+const receivedPart=order(received).parts[0].stockId;
+apply('order.delete',{orderId:received});
+assert.equal(order(received),undefined);
+assert.equal(stock(receivedPart).quantity,1);
+assert.equal(state.deletedOrders[0].id,received);
+apply('order.restore',{orderId:received});
+assert.equal(order(received).status,'new');
+assert.deepEqual(order(received).parts,[]);
 console.log('Service flow passed');

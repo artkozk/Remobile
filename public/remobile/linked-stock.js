@@ -172,6 +172,25 @@ export function chooseIntakePart(form,key){
   renderIntakeParts(request);
 }
 
+export function selectedIntakePart(form){
+  const request=recommendations;
+  if(request?.form!==form)return null;
+  const row=request.rows.get(request.selection);
+  if(!row)return null;
+  const {part}=row;
+  if(row.source==='stock')return {source:'stock',partId:part.id};
+  return {source:part.source==='public-live'?'supplier':'catalog',partId:part.id,supplierId:part.supplierId,
+    query:part.query,expectedPriceKopeks:part.price,saleKopeks:part.price};
+}
+
+export function updateSelectedIntakeOffer(form,part){
+  const request=recommendations;
+  if(request?.form!==form||request.selection!=='supplier:'+part.id)return false;
+  request.offers=request.offers.map(offer=>offer.id===part.id?{...offer,...part}:offer);
+  renderIntakeParts(request);
+  return true;
+}
+
 export function stockReceiptPayload(data,money){
   return {
     name:data.newPartName,sku:data.newPartSku,model:data.newPartModel,quantity:Number(data.newPartQuantity),

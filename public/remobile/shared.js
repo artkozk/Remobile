@@ -3,7 +3,7 @@ export const STATUS = {
   diagnostics: { label: 'Новый', tone: 'blue' },
   approval: { label: 'На согласовании', tone: 'amber' },
   waiting: { label: 'Ждет запчасть', tone: 'yellow' },
-  repair: { label: 'На ремонте', tone: 'violet' },
+  repair: { label: 'В работе', tone: 'violet' },
   ready: { label: 'Готов', tone: 'green' },
   issued: { label: 'Выдан', tone: 'gray' },
   cancelled: { label: 'Без ремонта', tone: 'red' },
