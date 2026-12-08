@@ -77,7 +77,7 @@ export async function refreshSupplierSnapshots(db,{limit=24,search=searchPublicC
     if(i)await pause();
     await Promise.all(providers.map(async supplier=>{
       try{
-        const data=await search({query:model,component,supplier,preview:true,fresh:true},{maxPages:3});
+        const data=await search({query:model,component,supplier,preview:true,fresh:true},{maxPages:3,timeoutMs:12000});
         if(await saveSnapshot(db,model,component,supplier,data))summary.updated++;
         else summary.failed++;
       }catch{summary.failed++;}

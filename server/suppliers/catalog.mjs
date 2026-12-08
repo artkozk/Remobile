@@ -77,7 +77,7 @@ export async function searchSupplier(supplierId,query,options={}){
 function withFreshness(value,fromCache,now){const checked=Date.parse(value.checkedAt),ageMs=Math.max(0,now-checked),expiresAt=new Date(checked+PUBLIC_SEARCH_TTL_MS).toISOString(),stale=ageMs>=PUBLIC_SEARCH_TTL_MS||value.status==='error';return {...value,fromCache,ageMs,expiresAt,stale,offers:value.offers.map(offer=>({...offer,checkedAt:offer.updatedAt||value.checkedAt,fromCache,ageMs,expiresAt,stale}))};}
 export async function searchPublicCatalog({query,supplier='all',component='',detail='',fresh=false,preview=false},options={}){
   const search=composeSupplierQuery({query,component,detail});if(supplier!=='all'&&!SUPPLIERS[supplier])throw new SupplierError('unknown_supplier','Выберите Smart-48 или Либерти.');
-  const limits=preview?{maxPages:options.maxPages??1,timeoutMs:4500}:{};
+  const limits=preview?{maxPages:options.maxPages??1,timeoutMs:options.timeoutMs??4500}:{};
   const results=await Promise.all((supplier==='all'?Object.keys(SUPPLIERS):[supplier]).map(id=>searchSupplier(id,search.searchQuery,{...options,...limits,fresh:!!fresh||!!options.fresh})));
   const offers=results.flatMap(r=>r.offers).filter(p=>(!component||component==='other'||p.serviceId===component)&&matchesQueryModel(search.normalizedQuery,p)).map(p=>({...p,query:search.searchQuery}));
   return {query,...search,preview,checkedAt:results.map(r=>r.checkedAt).sort()[0],ageMs:Math.max(...results.map(r=>r.ageMs)),fromCache:results.every(r=>r.fromCache),expiresAt:results.map(r=>r.expiresAt).sort()[0],stale:results.some(r=>r.stale),forcedFresh:!!fresh||!!options.fresh,offers,suppliers:results.map(({offers,...meta})=>meta),warnings:['Цены и наличие взяты из открытых каталогов поставщиков.']};

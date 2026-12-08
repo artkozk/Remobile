@@ -27,8 +27,8 @@ try{
   const calls=[];
   let time=Date.parse('2026-12-08T00:00:00Z'),price=573300,fail=false;
   const now=()=>time;
-  const search=async options=>{
-    calls.push(options);
+  const search=async (options,transport)=>{
+    calls.push({options,transport});
     const checkedAt=new Date(time).toISOString(),supplier=options.supplier;
     return {checkedAt,offers:fail?[]:[{id:supplier,price,checkedAt,stock:2,availability:'in_stock'}],suppliers:[{supplierId:supplier,status:fail?'error':'ok',checkedAt}]};
   };
@@ -42,6 +42,7 @@ try{
   assert.deepEqual(await refreshSupplierSnapshots(db,{limit:2,search,now}),{queries:1,updated:2,failed:0});
   assert.equal((await searchRememberedSuppliers(db,query,{search,now})).offers[0].price,560000);
   assert.equal(calls.length,3);
+  assert.deepEqual(calls[1].transport,{maxPages:3,timeoutMs:12000});
   fail=true;
   assert.equal((await searchRememberedSuppliers(db,{...query,fresh:true},{search,now})).offers.length,0);
   assert.equal((await searchRememberedSuppliers(db,query,{search,now})).offers[0].price,560000);
