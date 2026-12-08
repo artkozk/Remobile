@@ -9,14 +9,15 @@ export const PUBLIC_SEARCH_TTL_MS=30000;
 const MAX_PAGES=20,contexts=new WeakMap();
 export class SupplierError extends Error{constructor(code,message,details={}){super(message);this.name='SupplierError';this.code=code;Object.assign(this,details);}}
 function sourceURL(supplierId,query,page=1){const url=new URL(supplierId==='smart48'?'/index.php':'/search/',SUPPLIERS[supplierId].origin);if(supplierId==='smart48'){url.searchParams.set('route','product/search');url.searchParams.set('search',query);if(page>1)url.searchParams.set('page',String(page));}else{url.searchParams.set('q',query);if(page>1)url.searchParams.set('PAGEN_2',String(page));}return url;}
-export async function fetchPublicHTML(url,{fetcher=fetch,timeoutMs=12000}={}){
+export async function fetchPublicHTML(url,{fetcher=fetch,timeoutMs=12000,lipetsk=false}={}){
   const allowed=new Set(Object.values(SUPPLIERS).map(s=>s.origin));
   let current=new URL(url);
   for(let redirect=0;redirect<3;redirect++){
     if(!allowed.has(current.origin))throw new SupplierError('invalid_origin','Поставщик вернул неподдерживаемый адрес.');
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
     try{
-      const response=await fetcher(current.href,{method:'GET',redirect:'manual',credentials:'omit',cache:'no-store',headers:{Accept:'text/html,application/xhtml+xml','Accept-Language':'ru-RU,ru;q=0.9','Cache-Control':'no-cache',Pragma:'no-cache'},signal:controller.signal});
+      const publicLocation=lipetsk&&current.origin===SUPPLIERS.liberti.origin?{Cookie:'cityId=275384; storeId=275385'}:{};
+      const response=await fetcher(current.href,{method:'GET',redirect:'manual',credentials:'omit',cache:'no-store',headers:{Accept:'text/html,application/xhtml+xml','Accept-Language':'ru-RU,ru;q=0.9','Cache-Control':'no-cache',Pragma:'no-cache',...publicLocation},signal:controller.signal});
       if(response.status>=300&&response.status<400){const location=response.headers.get('location');if(!location)throw new SupplierError('redirect','Не удалось прочитать перенаправление поставщика.');const target=new URL(location,current);if(target.origin!==current.origin)throw new SupplierError('invalid_origin','Перенаправление за пределы сайта поставщика отклонено.');current=target;continue;}
       if(!response.ok)throw new SupplierError('http_'+response.status,`Поставщик временно недоступен (HTTP ${response.status}).`);
       if(!response.headers.get('content-type')?.includes('text/html'))throw new SupplierError('unexpected_content','Поставщик вернул страницу в неподдерживаемом формате.');
@@ -40,12 +41,14 @@ function offerFromPart(part,at){return {
   id:`public_${part.supplierId}_${part.supplierProductId}`,supplierId:part.supplierId,supplier:SUPPLIERS[part.supplierId].name,supplierProductId:part.supplierProductId,sku:part.sku,name:part.name,
   model:part.model||part.modelNames?.join('|')||'',serviceId:partService({name:part.name,serviceId:part.serviceId==='other'?undefined:part.serviceId}),
   price:Math.round(part.purchaseRub*100),stock:part.stockQuantity,availability:part.availability,availabilityText:part.availabilityText,
-  grade:part.grade,frame:part.supplierFrame,color:part.color,excludedByWorkshop:part.excludedByWorkshop,rareGrade:part.rareGrade,source:'public-live',updatedAt:at,priceScope:'Публичная розничная цена',productUrl:part.productUrl,region:null,
-  stockScope:'Публичная страница; локация не подтверждена',orderSupported:false,
+  grade:part.grade,frame:part.supplierFrame,color:part.color,excludedByWorkshop:part.excludedByWorkshop,rareGrade:part.rareGrade,source:'public-live',updatedAt:at,
+  priceScope:part.priceScope==='public-wholesale'?'Публичная оптовая цена':'Публичная розничная цена',productUrl:part.productUrl,region:part.region||null,
+  ...(Number.isFinite(part.retailRub)?{retailPrice:Math.round(part.retailRub*100)}:{}),
+  stockScope:part.region?'Публичный остаток · '+part.region:'Публичная витрина',orderSupported:false,
 };}
 async function searchOneUncached(supplierId,query,{fetcher=fetch,maxPages=MAX_PAGES,timeoutMs=12000,now=Date.now}={}){
   const initialAt=new Date(now()).toISOString(),parts=new Map(),errors=[],checked=[];let fetchedPages=0,totalPages=null,totalItems=null,expectedUnique=null;
-  async function page(number){try{const html=await fetchPublicHTML(sourceURL(supplierId,query,number),{fetcher,timeoutMs}),at=new Date(now()).toISOString();return {number,at,parsed:parsePage(supplierId,html,at)};}catch(error){return {number,error:{code:error.code||'network_error',message:error instanceof SupplierError?error.message:'Не удалось загрузить публичный каталог поставщика.'}};}}
+  async function page(number){try{const html=await fetchPublicHTML(sourceURL(supplierId,query,number),{fetcher,timeoutMs,lipetsk:supplierId==='liberti'}),at=new Date(now()).toISOString();return {number,at,parsed:parsePage(supplierId,html,at)};}catch(error){return {number,error:{code:error.code||'network_error',message:error instanceof SupplierError?error.message:'Не удалось загрузить публичный каталог поставщика.'}};}}
   function collect(result){
     if(result.error){errors.push(result.error);return false;}const {number,parsed,at}=result;
     if(number===1){totalPages=parsed.pagination?.pageCount??null;totalItems=parsed.pagination?.total??null;expectedUnique=totalItems;}
@@ -58,7 +61,7 @@ async function searchOneUncached(supplierId,query,{fetcher=fetch,maxPages=MAX_PA
   // Bounded batches load a full model without waiting for every page in series.
   for(let start=2;start<=limit;start+=3){const results=await Promise.all(Array.from({length:Math.min(3,limit-start+1)},(_,index)=>page(start+index)));let advanced=false;for(const result of results)advanced=collect(result)||advanced;if(!advanced)break;}
   const completeSearch=totalPages!==null&&fetchedPages>=totalPages&&!errors.length&&(expectedUnique===null||parts.size===expectedUnique);
-  if(!parts.size&&errors.some(e=>e.reasonCounts?.missing_public_retail_price||e.reasonCounts?.ambiguous_public_retail_price))errors.unshift({code:'public_retail_price_unavailable',message:'Поставщик вернул товары, но публичная розничная цена не подтверждена. Оптовые цены не подставляются.'});
+  if(!parts.size&&errors.some(e=>e.reasonCounts?.missing_public_retail_price||e.reasonCounts?.ambiguous_public_retail_price))errors.unshift({code:'public_retail_price_unavailable',message:'Поставщик вернул товары, но опубликованную цену не удалось прочитать.'});
   return {supplierId,supplier:SUPPLIERS[supplierId].name,status:!fetchedPages||!parts.size&&errors.length?'error':completeSearch?'ok':'partial',checkedAt:checked.sort()[0]||initialAt,fetchedPages,totalPages,totalItems,returnedItems:parts.size,completeSearch,completeCatalog:false,errors,offers:[...parts.values()]};
 }
 export async function searchSupplier(supplierId,query,options={}){
@@ -74,7 +77,7 @@ export async function searchSupplier(supplierId,query,options={}){
 function withFreshness(value,fromCache,now){const checked=Date.parse(value.checkedAt),ageMs=Math.max(0,now-checked),expiresAt=new Date(checked+PUBLIC_SEARCH_TTL_MS).toISOString(),stale=ageMs>=PUBLIC_SEARCH_TTL_MS||value.status==='error';return {...value,fromCache,ageMs,expiresAt,stale,offers:value.offers.map(offer=>({...offer,checkedAt:offer.updatedAt||value.checkedAt,fromCache,ageMs,expiresAt,stale}))};}
 export async function searchPublicCatalog({query,supplier='all',component='',detail='',fresh=false,preview=false},options={}){
   const search=composeSupplierQuery({query,component,detail});if(supplier!=='all'&&!SUPPLIERS[supplier])throw new SupplierError('unknown_supplier','Выберите Smart-48 или Либерти.');
-  const limits=preview?{maxPages:1,timeoutMs:4500}:{};
+  const limits=preview?{maxPages:options.maxPages??1,timeoutMs:4500}:{};
   const results=await Promise.all((supplier==='all'?Object.keys(SUPPLIERS):[supplier]).map(id=>searchSupplier(id,search.searchQuery,{...options,...limits,fresh:!!fresh||!!options.fresh})));
   const offers=results.flatMap(r=>r.offers).filter(p=>(!component||component==='other'||p.serviceId===component)&&matchesQueryModel(search.normalizedQuery,p)).map(p=>({...p,query:search.searchQuery}));
   return {query,...search,preview,checkedAt:results.map(r=>r.checkedAt).sort()[0],ageMs:Math.max(...results.map(r=>r.ageMs)),fromCache:results.every(r=>r.fromCache),expiresAt:results.map(r=>r.expiresAt).sort()[0],stale:results.some(r=>r.stale),forcedFresh:!!fresh||!!options.fresh,offers,suppliers:results.map(({offers,...meta})=>meta),warnings:['Цены и наличие взяты из открытых каталогов поставщиков.']};

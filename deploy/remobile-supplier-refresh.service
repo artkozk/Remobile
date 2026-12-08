@@ -1,0 +1,20 @@
+[Unit]
+Description=Refresh ReMobile supplier prices and availability
+After=network-online.target remobile.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=remobile
+Group=remobile
+WorkingDirectory=/opt/remobile/current
+Environment=REMOBILE_DB=/var/lib/remobile/remobile.sqlite
+ExecStart=/usr/bin/node scripts/refresh-supplier-snapshots.mjs
+StateDirectory=remobile
+StateDirectoryMode=0700
+TimeoutStartSec=7min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

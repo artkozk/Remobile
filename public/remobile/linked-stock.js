@@ -2,7 +2,7 @@ import {adaptiveScore} from './adaptive-search.js';
 import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
 import {blockedPart,estimateRepair,roundRepairQuote} from './pricing.js';
 import {fitsModel,partService,partsAmount,rub,SERVICE_TYPES,total} from './shared.js';
-import {e,field,input,options,btn} from './ui-utils.js';
+import {e,field,input,options,btn,date} from './ui-utils.js';
 import {frame} from './forms.js';
 import {inferPartDeviceType} from './device-types.js';
 import {deviceInputValues} from './device-suggestions.js';
@@ -88,7 +88,7 @@ export function refreshIntakeStock(form,state,order=null,real=false){
     const sameRepair=order&&(order.deviceType||'Смартфон')===type&&(order.serviceId||'')===service
       &&deviceInputValues(order.brand,order.deviceModel||order.device).device===device;
     const keepSavedPrice=sameRepair&&(Number(basePrice)>0||order.status==='ready');
-    recommendations={form,key,controller,offers:[],pending:search?2:0,errors:[],selection:null,basePrice,keepSavedPrice};
+    recommendations={form,key,controller,offers:[],checked:[],pending:search?2:0,errors:[],selection:null,basePrice,keepSavedPrice};
     if(search){
       const request=recommendations;
       request.timer=setTimeout(()=>void fetchIntakeOffers(request,device,service),220);
@@ -107,6 +107,7 @@ async function fetchIntakeOffers(request,device,component){
       if(!response.ok)throw Error('Не удалось загрузить предложения');
       const data=await response.json();
       request.offers.push(...data.offers);
+      for(const item of data.suppliers)if(item.snapshot&&item.checkedAt)request.checked.push(item.checkedAt);
       if(data.suppliers.some(item=>item.status==='error'))request.errors.push(label);
     }catch{
       if(!request.controller.signal.aborted)request.errors.push(label);
@@ -146,7 +147,7 @@ function renderIntakeParts(request){
     &&(matchesSamsungVariant(device,part.model,part.name)??(fitsModel(part,device)||adaptiveScore(device,part.model||part.name,{protectModel:true})))):[];
   const suppliers=eligible?[...request.offers.filter(part=>part.availability==='in_stock'&&part.stock!==0&&!part.stale),...catalog]
     .filter(part=>partService(part)===service&&Number.isSafeInteger(part.price)&&part.price>=0&&!blockedPart(part,device))
-    .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:part.supplier,price:estimateRepair({device,part,otherPartsKopeks:existing}).repairKopeks}))
+    .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:[part.supplier,part.region,part.priceScope==='Публичная оптовая цена'?'опт':'',part.stock>0?part.stock+' шт.':''].filter(Boolean).join(' · '),price:estimateRepair({device,part,otherPartsKopeks:existing}).repairKopeks}))
     .sort((left,right)=>left.price-right.price):[];
   request.rows=new Map([...stock,...suppliers].map(row=>[row.key,row]));
   const selected=request.rows.get(request.selection);
@@ -158,7 +159,8 @@ function renderIntakeParts(request){
   renderRecommendations(form,'intake-stock',stock,request.selection);
   renderRecommendations(form,'intake-supplier',suppliers,request.selection);
   const status=form.querySelector('#intake-supplier-status');
-  const message=request.pending?'Проверяем наличие и цены у поставщиков…':request.errors.length?'Не удалось проверить '+request.errors.join(', ')+'.':'';
+  const checked=request.checked.reduce((first,at)=>!first||at<first?at:first,'');
+  const message=request.pending?'Проверяем наличие и цены у поставщиков…':request.errors.length?'Не удалось проверить '+request.errors.join(', ')+'.':checked?'Цены и остатки проверены '+date(checked,true):'';
   status.hidden=!message;status.textContent=message;
 }
 

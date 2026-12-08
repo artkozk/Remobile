@@ -37,9 +37,12 @@ export function modelCatalog(s,device,q='',config={}){
   const shops=config.publicResult?.suppliers||[];
   const errors=shops.filter(shop=>shop.status==='error').map(shop=>shop.supplier);
   const more=shops.some(shop=>shop.totalPages>shop.fetchedPages);
-  const actions=!config.publicLoading&&(more||errors.length||config.publicError)
-    ?btn(more?'supplier-more':'supplier-search',more?'Все предложения':'Повторить поиск','data-query="'+e(model)+'" data-order="'+e(o.id)+'"','sm'):'';
+  const cached=shops.filter(shop=>shop.snapshot).map(shop=>shop.checkedAt).sort()[0];
+  const attrs='data-query="'+e(model)+'" data-order="'+e(o.id)+'"';
+  const actions=config.publicLoading?'':(more?btn('supplier-more','Все предложения',attrs,'sm'):'')+
+    (cached||errors.length||config.publicError?btn('supplier-search',cached?'Проверить сейчас':'Повторить поиск',attrs,'sm'):'');
   const results='<div id="repair-results" class="spaced"><div class="detail-section-head"><h3>Запчасти'+(filtered.length?' · '+filtered.length:'')+'</h3>'+actions+'</div>'+
+    (cached?'<p class="small muted">Цены и остатки проверены '+date(cached,true)+'</p>':'')+
     (cards?'<div class="model-catalog-grid">'+cards+'</div>':'')+
     (config.publicLoading?'<p class="small muted" role="status">Проверяем предложения поставщиков…</p>'
       :!cards?'<p class="small muted">Подходящих деталей нет.</p>':'')+
