@@ -1,6 +1,6 @@
 import {publicOffers} from './supplier-ui.js';
 import {repairQuotes,quoteCards} from './repair-quotes.js';
-import {canonicalDevice} from './device-model.js';
+import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
 import {inferPartDeviceType,serviceOptions} from './device-types.js';
 import {estimateRepair,roundRepairQuote,partGrade,partFrame,GRADE_LABELS,blockedPart} from './pricing.js';
 import {frame} from './forms.js';
@@ -9,7 +9,7 @@ import {SERVICE_TYPES,partService,fitsModel,partsAmount,total,paid,isClosed,avai
 import {adaptiveScore} from './adaptive-search.js';
 import {e,icon,btn,field,input,options,notice,badge,date,deviceField} from './ui-utils.js';
 
-function fits(part,device){return fitsModel(part,device)||Boolean(device&&adaptiveScore(device,part.model||part.name,{protectModel:true}));}
+function fits(part,device){return matchesSamsungVariant(device,part.model,part.name)??(fitsModel(part,device)||Boolean(device&&adaptiveScore(device,part.model||part.name,{protectModel:true})));}
 export function matchingParts(s,o,component='',query=''){
   const accepts=p=>{
     const type=inferPartDeviceType(p);

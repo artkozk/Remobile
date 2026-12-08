@@ -1,4 +1,4 @@
-import {normalizeSupplierQuery,canonicalDevice} from '../../public/remobile/device-model.js';
+import {normalizeSupplierQuery,canonicalDevice,samsungModelNames,matchesSamsungVariant} from '../../public/remobile/device-model.js';
 export {normalizeSupplierQuery,canonicalDevice};
 
 export const COMPONENT_SEARCH_TERMS={display:'дисплей',battery:'аккумулятор',charging:'разъем',housing:'задняя крышка',camera:'камера',speaker:'динамик',glass:'защитное стекло',joystick:'стик',other:''};
@@ -11,7 +11,7 @@ export function composeSupplierQuery({query,component='',detail=''}){
   if(typeof detail!=='string'||detail.length>80)throw new Error('Уточнение поиска должно содержать до 80 символов.');
   const detailQuery=detail.trim().toLowerCase().replace(/ё/g,'е');
   const detailSearchQuery=(detailQuery.match(/[\p{L}\p{N}]+/gu)||[]).filter(token=>!colorTokens.has(token)).join(' ');
-  const searchQuery=normalizedQuery;
+  const searchQuery=component==='display'?normalizedQuery+' '+COMPONENT_SEARCH_TERMS.display:normalizedQuery;
   return {normalizedQuery,searchQuery,component,detailQuery,detailSearchQuery};
 }
 
@@ -21,8 +21,7 @@ export function matchesQueryModel(query,offer){
   const target=String(offer.model||offer.name||'').toLowerCase();
   const requestedIPhone=/\biphone\s*(\d{1,2})(?:\s*(pro\s*max|pro|plus|mini))?\b/i.exec(query);
   if(requestedIPhone){const key=m=>m[1]+'|'+(m[2]||'').replace(/\s+/g,'');if(![...target.matchAll(/\biphone\s*(\d{1,2})(?:\s*(pro\s*max|pro|plus|mini))?\b/gi)].some(m=>key(m)===key(requestedIPhone)))return false;}
-  const requestedSamsung=/\bsamsung\s+(?:galaxy\s*)?([samf]\d{1,3}[a-z]?)(?:\s+(ultra|plus|fe|lite))?\b/i.exec(query);
-  if(requestedSamsung){const key=m=>m[1].replace(/\s+/g,'').toLowerCase()+'|'+(m[2]||'').toLowerCase();if(![...target.matchAll(/\bsamsung\s+(?:galaxy\s*)?([samf]\s*\d{1,3}[a-z]?)(?:\s+(ultra|plus|fe|lite))?\b/gi)].some(m=>key(m)===key(requestedSamsung)))return false;}
-  const version=/\b([45]g)\b/i.exec(query)?.[1]?.toLowerCase();const versions=[...target.matchAll(/\b([45]g)\b/gi)].map(m=>m[1].toLowerCase());if(version&&versions.length&&!versions.includes(version))return false;
+  if(samsungModelNames(query).length&&matchesSamsungVariant(query,offer.model,offer.name)!==true)return false;
+  const version=/\b([45]g)\b/i.exec(query)?.[1]?.toLowerCase();const variants=[target,offer.name||''].join(' ');const versions=[...variants.matchAll(/\b([45]g)\b/gi)].map(m=>m[1].toLowerCase());if(version&&versions.length&&!versions.includes(version))return false;
   return true;
 }

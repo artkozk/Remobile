@@ -1,18 +1,19 @@
 import {partService} from './shared.js';
 import {canonicalDevice} from './device-model.js';
 
-export const GRADE_LABELS={ref:'Переклеенный оригинал',hardoled:'Hard OLED',softoled:'Soft OLED',original:'Заводской оригинал',servicepack:'Service Pack',incell:'InCell',lcd:'LCD / TFT',copy:'Копия',unknown:'Качество не указано'};
+export const GRADE_LABELS={ref:'Переклеенный оригинал',hardoled:'Hard OLED',softoled:'Soft OLED',oled:'OLED',original:'Заводской оригинал',servicepack:'Service Pack',incell:'InCell',lcd:'LCD / TFT',copy:'Копия',unknown:'Качество не указано'};
 export function partGrade(p){
   if(GRADE_LABELS[p.grade])return p.grade;
   const name=String(p.quality||'')+' '+String(p.name||'');
-  if(/перекле|восстанов|refurb|\bref\b/iu.test(name))return 'ref';
+  if(/перекле|восстанов|заменено стекло|refurb|\bref\b|\bchange\s+glass\b/iu.test(name))return 'ref';
   if(/soft\s*oled/iu.test(name))return 'softoled';
   if(/hard\s*oled/iu.test(name))return 'hardoled';
-  if(/service\s*pack|сервис.{0,10}пак/iu.test(name))return 'servicepack';
-  if(/ориг(?:инал)?(?=$|[^\p{L}])|\borig(?:inal)?\b/iu.test(name))return 'original';
-  if(/in[\s-]*cell/iu.test(name))return 'incell';
-  if(/\blcd\b|\btft\b|\bips\b/iu.test(name))return 'lcd';
+  if(/service\s*pack|сервис.{0,10}пак|сервисн.{0,5}\s*100\s*%|\bor\s+sp\b/iu.test(name))return 'servicepack';
+  if(/ориг(?:инал)?(?=$|[^\p{L}])|\borig(?:inal)?\b|\b100\s*%\s*or\b/iu.test(name))return 'original';
+  if(/in[\s-]*cell|ин[сц]елл/iu.test(name))return 'incell';
+  if(/\b(?:amoled|oled)\b/iu.test(name))return 'oled';
   if(/копи|\bcopy\b/iu.test(name))return 'copy';
+  if(/\blcd\b|\btft\b|\bips\b/iu.test(String(p.quality||'')+' '+String(p.name||'').replace(/^\s*LCD\s+дисплей/iu,'дисплей')))return 'lcd';
   return 'unknown';
 }
 export function partFrame(p){if(['with','without'].includes(p.frame))return p.frame;return /без\s*рам/iu.test(p.name)?'without':/(?:с\s*рам|в\s*рам)/iu.test(p.name)?'with':'unknown';}

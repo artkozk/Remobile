@@ -17,7 +17,8 @@ export const SERVICE_TYPES={display:'Замена дисплейного мод�
 export function partService(part){
   if(SERVICE_TYPES[part.serviceId])return part.serviceId;
   const name=String(part.category||'')+' '+String(part.name||'');
-  for(const [key,pattern] of [['glass',/защитн.{0,15}стекл|гидрогел|пл[её]нк/iu],['charging',/разъ[её]м|коннектор|плат.{0,20}заряд/iu],['battery',/аккумулятор|акб|battery/iu],['housing',/задн.{0,15}(крышк|стекл)|корпус/iu],['camera',/камер/iu],['speaker',/динамик/iu],['joystick',/стик|потенциометр|3.?d.?аналог/iu],['display',/диспле|lcd|oled|экран/iu]])if(pattern.test(name))return key;
+  const flex=part.serviceId==='flex'||/^\s*(?:шлейф|flc)/iu.test(part.name||'');
+  for(const [key,pattern] of [['glass',/защитн.{0,15}стекл|гидрогел|пл[её]нк/iu],['charging',/разъ[её]м|коннектор|плат.{0,20}заряд/iu],['battery',/аккумулятор|акб|battery/iu],['housing',/задн.{0,15}(крышк|стекл)|корпус/iu],['camera',/камер/iu],['speaker',/динамик/iu],['joystick',/стик|потенциометр|3.?d.?аналог/iu],['display',/диспле|lcd|oled|экран/iu]])if((key!=='display'||!flex)&&pattern.test(name))return key;
   return 'other';
 }
 export const partsAmount=o=>(o.parts||[]).filter(p=>p.status!=='released').reduce((sum,p)=>sum+p.saleKopeks*p.quantity,0);

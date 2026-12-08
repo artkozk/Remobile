@@ -1,5 +1,5 @@
 import {adaptiveScore} from './adaptive-search.js';
-import {canonicalDevice} from './device-model.js';
+import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
 import {blockedPart,estimateRepair,roundRepairQuote} from './pricing.js';
 import {fitsModel,partService,partsAmount,rub,SERVICE_TYPES,total} from './shared.js';
 import {e,field,input,options,btn} from './ui-utils.js';
@@ -54,7 +54,9 @@ export function matchingAvailableParts(state,device,service='',deviceType=''){
     if(free<=0||service&&partService(part)!==service||blockedPart(part,model))continue;
     const partType=inferPartDeviceType(part);
     if(deviceType&&deviceType!=='Другое'&&partType&&partType!==deviceType)continue;
-    const score=fitsModel(part,model)?100:adaptiveScore(model,part.model||part.name,{protectModel:true});
+    const variant=matchesSamsungVariant(model,part.model,part.name);
+    if(variant===false)continue;
+    const score=variant===true||fitsModel(part,model)?100:adaptiveScore(model,part.model||part.name,{protectModel:true});
     if(!score)continue;
     result.push({part,free,score});
   }
@@ -141,7 +143,7 @@ function renderIntakeParts(request){
     .map(({part,free,score})=>({part,key:'stock:'+part.id,source:'stock',note:free+' шт.',price:roundRepairQuote(part.saleKopeks+existing+state.settings.defaultLabor),score}))
     .sort((left,right)=>right.score-left.score||left.price-right.price):[];
   const catalog=eligible?state.catalog.filter(part=>part.source!=='public-live'&&part.stock>0&&partService(part)===service
-    &&(fitsModel(part,device)||adaptiveScore(device,part.model||part.name,{protectModel:true}))):[];
+    &&(matchesSamsungVariant(device,part.model,part.name)??(fitsModel(part,device)||adaptiveScore(device,part.model||part.name,{protectModel:true})))):[];
   const suppliers=eligible?[...request.offers.filter(part=>part.availability==='in_stock'&&part.stock!==0&&!part.stale),...catalog]
     .filter(part=>partService(part)===service&&Number.isSafeInteger(part.price)&&part.price>=0&&!blockedPart(part,device))
     .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:part.supplier,price:estimateRepair({device,part,otherPartsKopeks:existing}).repairKopeks}))

@@ -1,4 +1,7 @@
 /** Parse a user-provided Smart-48 HTML file. This module performs no network I/O. */
+import {samsungModelNames} from '../../public/remobile/device-model.js';
+import {partGrade} from '../../public/remobile/pricing.js';
+
 const classHas = (value, name) => String(value || '').split(/\s+/).includes(name);
 
 export function decodeHtml(value) {
@@ -49,35 +52,25 @@ function priceFields(card) {
 export function classifyName(name) {
   const normalized = name.toLowerCase().replace(/ё/g, 'е');
   const modelNames = [...new Set([...name.matchAll(/\biphone\s*(\d{1,2})(?:\s*(pro\s*max|pro|plus|mini))?\b/gi)].map(m => `Apple iPhone ${m[1]}${m[2] ? ' ' + m[2].replace(/\s+/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : ''}`))];
-  for(const match of name.matchAll(/\bsamsung\s+(?:galaxy\s+)?((?:[samf]\s*\d{1,3}|z\s*(?:fold|flip)\s*\d{1,2})(?:\s*(?:ultra|plus|fe|lite|4g|5g))*)\b/gi)) {
-    const model=match[1].replace(/^([samf])\s+(\d)/i,'$1$2').replace(/\s+/g,' ').toUpperCase().replace(/ULTRA/g,'Ultra').replace(/PLUS/g,'Plus').replace(/LITE/g,'Lite').replace(/FOLD/g,'Fold').replace(/FLIP/g,'Flip');
-    modelNames.push(`Samsung Galaxy ${model}`);
-  }
+  for(const model of samsungModelNames(name))modelNames.push(`Samsung Galaxy ${model.split(' ').map(word=>/^(?:[samf]\d|fe$)/i.test(word)?word.toUpperCase():word[0].toUpperCase()+word.slice(1)).join(' ')}`);
+  for(const match of name.matchAll(/\bsamsung\s+(?:galaxy\s+)?(z\s*(?:fold|flip)\s*\d{1,2})\b/gi))modelNames.push(`Samsung Galaxy ${match[1].replace(/\w+/g,word=>word[0].toUpperCase()+word.slice(1).toLowerCase())}`);
   for(const match of name.matchAll(/\bhonor\s+((?:x\s*\d{1,3}[a-z]?|\d{1,3}[a-z]{0,2}|(?:magic|play)\s*\d{1,2})(?:\s*(?:pro|plus|lite|4g|5g))*)\b/gi)) {
     const model=match[1].replace(/^x\s*/i,'X').replace(/\s+/g,' ').replace(/pro/gi,'Pro').replace(/plus/gi,'Plus').replace(/lite/gi,'Lite').replace(/^X(\d+)([a-z])/i,(_,digits,suffix)=>`X${digits}${suffix.toLowerCase()}`);
     modelNames.push(`HONOR ${model}`);
   }
   let serviceId = 'other';
-  if (/^дисплей(?:\s|$)/iu.test(name)) serviceId = 'display';
+  if (/^(?:lcd\s+)?дисплей(?:\s|$)/iu.test(name)) serviceId = 'display';
   else if (/^аккумулятор/iu.test(name)) serviceId = 'battery';
   else if (/^защитное стекло/iu.test(name)) serviceId = 'glass';
   else if (/^задняя крышка|^корпус/iu.test(name)) serviceId = 'housing';
   else if (/^шлейф/iu.test(name)) serviceId = 'flex';
   else if (/^камера/iu.test(name)) serviceId = 'camera';
   else if (/^(?:плата|материнская плата)/iu.test(name)) serviceId = 'board';
-  let grade = serviceId === 'glass' ? 'glass' : serviceId === 'display' ? 'unclassified' : 'component';
-  if (serviceId === 'display') {
-    if (/in[ -]?cell|инселл|инцелл/.test(normalized)) grade = 'incell';
-    else if (/hard\s*oled/.test(normalized)) grade = 'hardoled';
-    else if (/soft\s*oled/.test(normalized)) grade = 'softoled';
-    else if (/ориг/.test(normalized) && /заменено стекло|перекле|восстанов/.test(normalized)) grade = 'ref';
-    else if (/service\s*pack|сервис[ -]?пак/.test(normalized)) grade = 'servicepack';
-    else if (/ориг/.test(normalized) && /завод/.test(normalized)) grade = 'original';
-    else if (/\blcd\b|\btft\b/.test(normalized)) grade = 'lcd';
-  }
+  const displayGrade=serviceId==='display'?partGrade({name}):null;
+  const grade=serviceId==='glass'?'glass':displayGrade==='unknown'?'unclassified':displayGrade||'component';
   const supplierFrame = serviceId !== 'display' ? 'none' : /без рамк/.test(normalized) ? 'without' : /в рамк|с рамк/.test(normalized) ? 'with' : 'unknown';
   const color = /\((черн(?:ый|ая)|бел(?:ый|ая)|син(?:ий|яя)|красн(?:ый|ая)|зелен(?:ый|ая)|желт(?:ый|ая)|золот(?:ой|ая)|сер(?:ый|ая)|фиолетов(?:ый|ая))\)/u.exec(normalized)?.[1] || null;
-  const appleDisplay = serviceId === 'display' && modelNames.length > 0;
+  const appleDisplay = serviceId === 'display' && modelNames.some(model=>model.startsWith('Apple iPhone'));
   return { modelNames, serviceId, grade, supplierFrame, color, frameNeedsReview: appleDisplay && supplierFrame === 'with', excludedByWorkshop: appleDisplay && ['incell', 'lcd'].includes(grade), rareGrade: ['original', 'servicepack'].includes(grade) };
 }
 

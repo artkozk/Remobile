@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import {estimateRepair,roundRepairQuote} from '../public/remobile/pricing.js';
+import {estimateRepair,partGrade,roundRepairQuote} from '../public/remobile/pricing.js';
 import {repairQuotes} from '../public/remobile/repair-quotes.js';
+import {partService} from '../public/remobile/shared.js';
+import {classifyName} from '../server/suppliers/smart48-html.mjs';
+import {composeSupplierQuery,matchesQueryModel} from '../server/suppliers/query.mjs';
 
 const battery={id:'battery',name:'Аккумулятор',unitCost:69000};
 const base=estimateRepair({device:'Samsung Galaxy A54',part:battery,source:'stock',manualLaborKopeks:150000});
@@ -20,4 +23,24 @@ assert.equal(displayQuote.partKopeks,690000);
 assert.equal(displayQuote.laborKopeks,350000);
 assert.equal(displayQuote.repairKopeks,1050000);
 assert.equal(repairQuotes([{part:battery,source:'stock'}],{laborKopeks:150000})[0].repairKopeks,250000);
+
+const incell='Дисплей для Samsung Galaxy G980F S20/G981F S20 + тачскрин в рамке (Incell)';
+assert.equal(classifyName(incell).grade,'incell');
+assert.equal(classifyName(incell).excludedByWorkshop,false);
+assert.deepEqual(classifyName(incell).modelNames,['Samsung Galaxy S20']);
+assert.equal(matchesQueryModel('samsung s20',{name:incell}),true);
+assert.equal(matchesQueryModel('samsung s20 fe',{name:incell}),false);
+const fe='LCD дисплей для Samsung Galaxy S20 Fan Edition SM-G780F в рамке OLED Full Size';
+assert.equal(matchesQueryModel('samsung s20',{name:fe}),false);
+assert.equal(matchesQueryModel('samsung s20 fe',{name:fe}),true);
+assert.equal(classifyName(fe).serviceId,'display');
+assert.equal(partGrade({name:fe}),'oled');
+assert.equal(partGrade({name:'LCD дисплей для Samsung Galaxy S25 100% OR SP'}),'servicepack');
+assert.equal(partGrade({name:'LCD дисплей Samsung Galaxy S20 Change Glass'}),'ref');
+assert.equal(matchesQueryModel('samsung s25',{name:'LCD дисплей Samsung Galaxy S25+ SM-S936B'}),false);
+assert.equal(matchesQueryModel('samsung s25 plus',{name:'LCD дисплей Samsung Galaxy S25+ SM-S936B'}),true);
+assert.equal(matchesQueryModel('samsung s25',{name:'LCD дисплей Samsung Galaxy S25 Edge SM-S937B'}),false);
+assert.equal(matchesQueryModel('samsung s25',{name:'Дисплей Samsung Galaxy S931 S25 + тачскрин',model:'Samsung Galaxy S931'}),true);
+assert.equal(partService({name:'Шлейф/FLC Samsung Galaxy S25 SM-S931 межплатный на дисплей',serviceId:'flex'}),'other');
+assert.equal(composeSupplierQuery({query:'Samsung Galaxy S25+',component:'display'}).searchQuery,'samsung s25 plus дисплей');
 console.log('Проверено округление суммы ремонта вверх до 500 ₽');
