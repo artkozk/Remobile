@@ -123,7 +123,13 @@ function renderRecommendations(form,id,rows,selection){
     return `<div class="intake-stock-row"><div><strong>${e(part.name)}</strong><small>${e(note)} · деталь ${rub(own?part.saleKopeks:part.price)}</small></div><div class="intake-quote-price"><strong>Клиенту ${rub(price)}</strong>${btn('intake-part-choose',selected?'Запчасть выбрана':'Выбрать запчасть',attrs,selected?'sm':'sm primary')}</div></div>`;
   };
   const html=rows.slice(0,3).map(row).join('')+(rows.length>3?`<details><summary>Ещё ${rows.length-3}</summary>${rows.slice(3).map(row).join('')}</details>`:'');
-  if(list.dataset.content!==html){list.innerHTML=html;list.dataset.content=html;}
+  if(list.dataset.content===html)return;
+  const expanded=list.querySelector('details')?.open;
+  const focused=list.contains(document.activeElement)?document.activeElement.dataset.id:null;
+  list.innerHTML=html;list.dataset.content=html;
+  const details=list.querySelector('details');
+  if(details)details.open=Boolean(expanded)||rows.slice(3).some(row=>row.key===selection);
+  if(focused)[...list.querySelectorAll('button')].find(button=>button.dataset.id===focused)?.focus({preventScroll:true});
 }
 
 function renderIntakeParts(request){
