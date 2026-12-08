@@ -1,5 +1,6 @@
 // Supplier search spelling is normalized before making a public GET request.
 const alias={айфон:'iphone',айфоне:'iphone',ифон:'iphone',iphon:'iphone',iphnoe:'iphone',самсунг:'samsung',самсун:'samsung',галакси:'galaxy',сяоми:'xiaomi',ксяоми:'xiaomi',ксиаоми:'xiaomi',редми:'redmi',поко:'poco',хуавей:'huawei',хуавэй:'huawei',хонор:'honor',онор:'honor',реалми:'realme',реалме:'realme',текно:'tecno',инфиникс:'infinix',виво:'vivo',оппо:'oppo',пиксель:'pixel',гугл:'google',промакс:'pro max',про:'pro',макс:'max',мини:'mini',плюс:'plus',ультра:'ultra',лайт:'lite',display:'дисплей',battery:'аккумулятор',connector:'разъем',housing:'корпус',glass:'стекло'};
+Object.assign(alias,{samunsung:'samsung',xiaoimi:'xiaomi',xiomi:'xiaomi',realmi:'realme',ult:'ultra',ulta:'ultra',ultr:'ultra'});
 const brands=['iphone','samsung','xiaomi','redmi','poco','huawei','honor','realme','tecno','infinix','vivo','oppo','pixel','google','apple','galaxy'];
 const ru='йцукенгшщзхъфывапролджэячсмитьбю',en='qwertyuiop[]asdfghjkl;\'zxcvbnm,.';
 const translit={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ж:'zh',з:'z',и:'i',й:'i',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'ts',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'};

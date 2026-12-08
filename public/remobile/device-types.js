@@ -22,7 +22,7 @@ export function inferPartDeviceType(part){
   if(/планшет|ipad|galaxy tab|matepad|redmi pad|xiaomi pad/iu.test(text))return 'Планшет';
   if(/ноутбук|macbook|thinkpad|ideapad|vivobook|aspire/iu.test(text))return 'Ноутбук';
   if(/колонк|jbl charge|jbl flip/iu.test(text))return 'Колонка';
-  if(/смартфон|iphone|galaxy\s+[asmfz]\d|infinix (?:note|hot|smart)|xiaomi \d|redmi note/iu.test(text))return 'Смартфон';
+  if(/смартфон|iphone|(?:galaxy|samsung)\s+[asmfz]\d|infinix (?:note|hot|smart)|xiaomi \d|redmi note/iu.test(text))return 'Смартфон';
   return '';
 }
 

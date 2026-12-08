@@ -2,8 +2,54 @@ import {frame} from './forms.js';
 import {clientGroups} from './views.js';
 import {e,field,input,options,accountSelect,deviceField} from './ui-utils.js';
 import {intakeStockSection} from './linked-stock.js';
+import {deviceInputValues} from './device-suggestions.js';
 import {deviceTypes,serviceOptions} from './device-types.js';
 import {total} from './shared.js';
+const clientIndexes=new WeakMap();
+const nameKey=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
+const phoneKey=value=>String(value||'').replace(/\D/g,'').replace(/^[78](?=\d{10}$)/,'');
+
+function intakeClients(state){
+  if(!clientIndexes.has(state)){
+    const names=new Map();
+    for(const client of clientGroups(state)){
+      const name=nameKey(client.name),phone=phoneKey(client.phone);
+      if(!name||phone.length<7)continue;
+      if(!names.has(name))names.set(name,new Map());
+      names.get(name).set(phone,client);
+    }
+    clientIndexes.set(state,names);
+  }
+  return clientIndexes.get(state);
+}
+
+export function refreshIntakeClients(form,state){
+  const list=form?.querySelector('#existing-clients');
+  if(!list)return;
+  const name=form.elements.namedItem('customer'),phone=form.elements.namedItem('phone'),names=intakeClients(state);
+  const variant=(client,ambiguous)=>ambiguous?client.name+' · '+client.phone:client.name;
+  const explicit=list._choices?.get(name.value);
+  if(explicit){name.value=explicit.name;}
+  const key=nameKey(name.value),matches=names.get(key),candidate=explicit||(matches?.size===1?[...matches.values()][0]:null);
+  if(phone.dataset.autofill&&phone.value===phone.dataset.autofill&&phone.value!==candidate?.phone){
+    phone.value='';delete phone.dataset.autofill;
+  }
+  if(candidate&&!phone.value){phone.value=candidate.phone;phone.dataset.autofill=candidate.phone;}
+  const options=new Map();
+  if(key)for(const [clientName,clients] of names){
+    if(!clientName.split(' ').some(word=>word.startsWith(key))&&!clientName.includes(key))continue;
+    for(const client of clients.values()){
+      options.set(variant(client,clients.size>1),client);
+      if(options.size>=12)break;
+    }
+    if(options.size>=12)break;
+  }
+  list._choices=options;
+  list.replaceChildren(...Array.from(options,([value,client])=>{
+    const option=document.createElement('option');
+    option.value=value;option.label=client.phone;return option;
+  }));
+}
 
 function section(title,body){
   return `<section class="intake-section"><h3>${title}</h3><div class="form-grid">${body}</div></section>`;
@@ -12,7 +58,8 @@ function section(title,body){
 export function intakeFields(s,o){
   const type=o?.deviceType||'Смартфон';
   const idPrefix=o?'edit':'intake';
-  const clients=o?'':`<datalist id="existing-clients">${clientGroups(s).slice(0,500).map(c=>`<option value="${e(c.name)}">${e(c.phone)}</option>`).join('')}</datalist>`;
+  const device=o?deviceInputValues(o.brand,o.deviceModel||o.device):{};
+  const clients=o?'':'<datalist id="existing-clients"></datalist>';
   return `<div class="intake-compact">
     ${section('Клиент',field('Имя клиента *',input('customer',o?.customer,'text',`required maxlength="120" autocomplete="off" ${o?'':'list="existing-clients"'}`))
       +field('Телефон',input('phone',o?.phone,'tel','maxlength="80" placeholder="+7…"')))}
@@ -20,14 +67,14 @@ export function intakeFields(s,o){
     ${section('Устройство и неисправность',
       field('Тип устройства',`<select name="deviceType" id="${idPrefix}-device-type">${options(deviceTypes,type)}</select>`)
       +field('Тип заказа',`<select name="orderType">${options(['Платный','Гарантийный'],o?.orderType||'Платный')}</select>`)
-      +field('Марка',deviceField(idPrefix+'-brand',o?.brand,'Например, Samsung',{name:'brand',label:'Марка',kind:'brand'}))
-      +field('Модель',deviceField(idPrefix+'-device',o?.deviceModel||o?.device,'Например, Galaxy A54',{label:'Модель'}))
+      +field('Марка',deviceField(idPrefix+'-brand',device.brand,'Например, Samsung',{name:'brand',label:'Марка',kind:'brand'}))
+      +field('Модель',deviceField(idPrefix+'-device',device.model,'Например, Galaxy A54',{label:'Модель'}))
       +field('Неисправность',input('fault',o?.fault,'text','maxlength="1000" placeholder="Со слов клиента"'),true)
       +field('Что делаем',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`)
       +field('Внешний вид',input('appearance',o?.appearance??o?.condition??'Потёртости, царапины','text','maxlength="400"'))
       +field('Комплектация',input('kit',o?.kit,'text','maxlength="300"'))
       +field('Серийный номер / IMEI',input('serial',o?.serial,'text','maxlength="100"')))}
-    ${o?'':intakeStockSection()}
+    ${intakeStockSection()}
     ${section('Цена и срок',
       field('Стоимость ремонта, ₽',input('repairTotalKopeks',o?total(o)/100:'','number','min="0" step="0.01" placeholder="0"'))
       +(o?'':field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"'))+

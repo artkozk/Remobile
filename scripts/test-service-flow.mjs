@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {emptyState,executeCommand} from '../server/domain.mjs';
-import {suggestDevices} from '../public/remobile/device-suggestions.js';
+import {deviceInputValues,suggestDevices} from '../public/remobile/device-suggestions.js';
 import {serviceOptions} from '../public/remobile/device-types.js';
 import {matchingAvailableParts} from '../public/remobile/linked-stock.js';
 import {dueFor,paid,total} from '../public/remobile/shared.js';
@@ -26,6 +26,12 @@ assert(suggestDevices('note 60',null,{type:'Смартфон',brand:'Infinix'}).
 const phoneSuggestions=suggestDevices('iphon 15 pro');
 assert(phoneSuggestions.some(item=>JSON.stringify(item).includes('iPhone 15 Pro')));
 assert.equal(new Set(phoneSuggestions.map(item=>JSON.stringify(item).toLowerCase())).size,phoneSuggestions.length);
+for(const input of ['sam','Samsung','samsug','samunsung','самсунг']){
+  assert.deepEqual(suggestDevices(input,null,{kind:'brand'}),['Samsung']);
+}
+assert.deepEqual(suggestDevices('s26 ult',null,{type:'Смартфон',brand:'Samsung'}),['Samsung Galaxy S26 Ultra']);
+assert.equal(deviceInputValues('samsung s26 ult','').device,'Samsung Galaxy S26 Ultra');
+assert.deepEqual(deviceInputValues('samsung s25 ulta','samsung s25 ulta'),{brand:'Samsung',model:'S25 Ultra',device:'Samsung S25 Ultra'});
 
 const repair=apply('order.intakeWithPart',{order:{...baseOrder,serviceId:'battery',deposit:50000,account:'cash'},selection:{source:'stock',partId:battery,serviceId:'battery'}});
 assert.equal(order(repair).priceConfirmed,true);
@@ -52,4 +58,12 @@ order(legacy).priceConfirmed=false;
 apply('order.issue',{orderId:legacy,finalTotalKopeks:0});
 assert.equal(order(legacy).status,'issued');
 assert.equal(order(legacy).priceConfirmed,true);
+
+const partForEdit=apply('stock.receive',{name:'Аккумулятор Samsung S25 Ultra',sku:'AUDIT-S25-BAT',model:'Samsung S25 Ultra',unitCost:69000,saleKopeks:69000,quantity:1});
+const edited=apply('order.create',{...baseOrder});
+apply('order.editWithPart',{order:{orderId:edited,device:'Samsung S25 Ultra',serviceId:'battery',repairTotalKopeks:250000},selection:{source:'stock',partId:partForEdit,serviceId:'battery',repairTotalKopeks:250000}});
+assert.equal(order(edited).device,'Samsung S25 Ultra');
+assert.equal(order(edited).parts[0].stockId,partForEdit);
+assert.equal(order(edited).parts[0].status,'reserved');
+assert.equal(total(order(edited)),250000);
 console.log('Service flow passed');

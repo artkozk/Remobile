@@ -1,11 +1,13 @@
 import {adaptiveScore} from './adaptive-search.js';
 import {canonicalDevice} from './device-model.js';
-import {blockedPart,roundRepairQuote} from './pricing.js';
-import {fitsModel,partService,rub,SERVICE_TYPES,total} from './shared.js';
+import {blockedPart,estimateRepair,roundRepairQuote} from './pricing.js';
+import {fitsModel,partService,partsAmount,rub,SERVICE_TYPES,total} from './shared.js';
 import {e,field,input,options,btn} from './ui-utils.js';
 import {frame} from './forms.js';
-import {describeDevice,inferPartDeviceType} from './device-types.js';
+import {inferPartDeviceType} from './device-types.js';
+import {deviceInputValues} from './device-suggestions.js';
 const stockIndexes=new WeakMap();
+let recommendations=null;
 
 function receiptFields(model=''){
   return [
@@ -21,9 +23,15 @@ function receiptFields(model=''){
 }
 
 export function intakeStockSection(){
-  return `<input type="hidden" name="partId"><section class="linked-stock" id="intake-stock-results" aria-labelledby="intake-stock-title" hidden>
-    <h3 id="intake-stock-title">Есть на складе</h3><div id="intake-stock-choices"></div>
-  </section>`;
+  return `<input type="hidden" name="partId"><div class="intake-part-recommendations">
+    <section class="linked-stock" id="intake-stock-results" aria-labelledby="intake-stock-title" hidden>
+      <h3 id="intake-stock-title">Есть на складе</h3><div id="intake-stock-choices"></div>
+    </section>
+    <section class="linked-stock" id="intake-supplier-results" aria-labelledby="intake-supplier-title" hidden>
+      <h3 id="intake-supplier-title">У поставщиков</h3><div id="intake-supplier-choices"></div>
+    </section>
+    <p class="small muted" id="intake-supplier-status" role="status" hidden></p>
+  </div>`;
 }
 
 function availableIndex(state){
@@ -53,25 +61,97 @@ export function matchingAvailableParts(state,device,service='',deviceType=''){
   return result.sort((a,b)=>b.score-a.score||b.free-a.free||a.part.name.localeCompare(b.part.name,'ru'));
 }
 
-export function refreshIntakeStock(form,state){
+export function stopIntakeRecommendations(){
+  if(!recommendations)return;
+  clearTimeout(recommendations.timer);
+  recommendations.controller.abort();
+  recommendations=null;
+}
+
+function canSearch(device,model,service){
+  return device.includes(' ')&&/[\d\p{L}]{2}/u.test(model)&&Boolean(service&&service!=='other');
+}
+
+export function refreshIntakeStock(form,state,order=null,real=false){
   if(!form||!state)return;
-  const section=form.querySelector('#intake-stock-results'),list=form.querySelector('#intake-stock-choices'),choice=form.elements.namedItem('partId');
-  if(!section||!choice)return;
-  const brand=form.elements.namedItem('brand').value,model=form.elements.namedItem('device').value;
-  const device=describeDevice(brand,model),type=form.elements.namedItem('deviceType').value;
-  const service=form.elements.namedItem('serviceId').value;
-  const hits=model&&service&&service!=='other'?matchingAvailableParts(state,device,service,type):[];
-  if(choice.value&&!hits.some(({part})=>part.id===choice.value))choice.value='';
-  const selected=hits.find(({part})=>part.id===choice.value);
-  const price=form.elements.namedItem('repairTotalKopeks');
-  if(price.dataset.manual!=='true')price.value=selected?roundRepairQuote(selected.part.saleKopeks+state.settings.defaultLabor)/100:'';
-  section.hidden=!hits.length;
-  const row=({part,free})=>{
-    const current=choice.value===part.id;
-    return `<div class="intake-stock-row"><div><strong>${e(part.name)}</strong><small>${free} шт. · ${rub(part.saleKopeks)}</small></div>${btn('intake-stock-use',current?'Убрать':'Использовать',`data-id="${e(part.id)}" aria-pressed="${current}"`,current?'sm':'sm primary')}</div>`;
+  const fields=form.elements;
+  const {model,device}=deviceInputValues(fields.namedItem('brand').value,fields.namedItem('device').value);
+  const type=fields.namedItem('deviceType').value,service=fields.namedItem('serviceId').value;
+  const key=type+'\0'+device+'\0'+service;
+  if(recommendations?.form!==form||recommendations.key!==key){
+    stopIntakeRecommendations();
+    const search=real&&canSearch(device,model,service);
+    const controller=new AbortController();
+    recommendations={form,key,controller,offers:[],pending:search?2:0,errors:[],selection:null,basePrice:fields.namedItem('repairTotalKopeks').defaultValue};
+    if(search){
+      const request=recommendations;
+      request.timer=setTimeout(()=>void fetchIntakeOffers(request,device,service),220);
+    }
+  }
+  Object.assign(recommendations,{state,order,device,model,type,service});
+  renderIntakeParts(recommendations);
+}
+
+async function fetchIntakeOffers(request,device,component){
+  const signal=AbortSignal.any([request.controller.signal,AbortSignal.timeout(6500)]);
+  await Promise.all([['smart48','Smart48'],['liberti','Liberty Parts']].map(async ([supplier,label])=>{
+    try{
+      const query=new URLSearchParams({q:device,supplier,component,preview:'1'});
+      const response=await fetch('/api/suppliers?'+query,{signal,cache:'no-store'});
+      if(!response.ok)throw Error('Не удалось загрузить предложения');
+      const data=await response.json();
+      request.offers.push(...data.offers);
+      if(data.suppliers.some(item=>item.status==='error'))request.errors.push(label);
+    }catch{
+      if(!request.controller.signal.aborted)request.errors.push(label);
+    }
+    request.pending--;
+    if(request===recommendations&&request.form.isConnected)renderIntakeParts(request);
+  }));
+}
+
+function renderRecommendations(form,id,rows,selection){
+  const section=form.querySelector('#'+id+'-results'),list=form.querySelector('#'+id+'-choices');
+  section.hidden=!rows.length;
+  const row=({part,key,note,price,source})=>{
+    const selected=selection===key,own=source==='stock';
+    const attrs=`data-id="${e(key)}" aria-pressed="${selected}"`;
+    return `<div class="intake-stock-row"><div><strong>${e(part.name)}</strong><small>${e(note)} · деталь ${rub(own?part.saleKopeks:part.price)}</small></div><div class="intake-quote-price"><strong>Клиенту ${rub(price)}</strong>${btn('intake-stock-use',selected?'Выбрано':own?'Использовать':'Подставить цену',attrs,selected?'sm':'sm primary')}</div></div>`;
   };
-  const html=hits.slice(0,3).map(row).join('')+(hits.length>3?`<details><summary>Ещё ${hits.length-3}</summary>${hits.slice(3).map(row).join('')}</details>`:'');
+  const html=rows.slice(0,3).map(row).join('')+(rows.length>3?`<details><summary>Ещё ${rows.length-3}</summary>${rows.slice(3).map(row).join('')}</details>`:'');
   if(list.dataset.content!==html){list.innerHTML=html;list.dataset.content=html;}
+}
+
+function renderIntakeParts(request){
+  const {form,state,order,device,model,type,service}=request,priceField=form.elements.namedItem('repairTotalKopeks');
+  const eligible=device.length>=3&&model&&service&&service!=='other',existing=order?partsAmount(order):0;
+  const canReserve=!order||order.status!=='ready';
+  const stock=eligible&&canReserve?matchingAvailableParts(state,device,service,type)
+    .filter(({part})=>!order?.parts.some(line=>line.stockId===part.id&&line.status==='reserved'))
+    .map(({part,free})=>({part,key:'stock:'+part.id,source:'stock',note:free+' шт.',price:roundRepairQuote(part.saleKopeks+existing+state.settings.defaultLabor)})):[];
+  const catalog=eligible?state.catalog.filter(part=>part.source!=='public-live'&&part.stock>0&&partService(part)===service
+    &&(fitsModel(part,device)||adaptiveScore(device,part.model||part.name,{protectModel:true}))):[];
+  const suppliers=eligible?[...request.offers.filter(part=>part.availability==='in_stock'&&part.stock!==0&&!part.stale),...catalog]
+    .filter(part=>partService(part)===service&&Number.isSafeInteger(part.price)&&part.price>=0&&!blockedPart(part,device))
+    .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:part.supplier,price:estimateRepair({device,part,otherPartsKopeks:existing}).repairKopeks}))
+    .sort((left,right)=>left.price-right.price):[];
+  request.rows=new Map([...stock,...suppliers].map(row=>[row.key,row]));
+  const selected=request.rows.get(request.selection);
+  form.elements.namedItem('partId').value=selected?.source==='stock'?selected.part.id:'';
+  if(priceField.dataset.manual!=='true')priceField.value=selected?selected.price/100:request.basePrice;
+  renderRecommendations(form,'intake-stock',stock,request.selection);
+  renderRecommendations(form,'intake-supplier',suppliers,request.selection);
+  const status=form.querySelector('#intake-supplier-status');
+  const message=request.pending?'Проверяем наличие и цены у поставщиков…':request.errors.length?'Не удалось проверить '+request.errors.join(', ')+'.':'';
+  status.hidden=!message;status.textContent=message;
+}
+
+export function chooseIntakePart(form,key){
+  const request=recommendations;
+  if(request?.form!==form||!request.rows.has(key))return;
+  request.selection=request.selection===key?null:key;
+  delete form.elements.namedItem('repairTotalKopeks').dataset.manual;
+  renderIntakeParts(request);
 }
 
 export function stockReceiptPayload(data,money){

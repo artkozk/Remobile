@@ -1,5 +1,6 @@
 // Device names from the ReMobile model catalog.
 export const deviceCatalog=[
+  {brand:"Samsung",type:"Смартфон",models:["Galaxy S26","Galaxy S26 Plus","Galaxy S26 Ultra"]},
   {brand:"Геймпад",type:"Другое",models:["ps5"]},
   {brand:"Ноутбук",type:"Другое",models:["MSI"]},
   {brand:"Яндекс",type:"Другое",models:["Алиса мини"]},

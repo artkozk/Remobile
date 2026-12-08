@@ -1,5 +1,21 @@
 const built=new WeakMap();
 let opened=null,nextId=0;
+function positionMenu(){
+  if(!opened)return;
+  const {menu,button}=opened,rect=button.getBoundingClientRect();
+  const scrollArea=button.closest('.drawer-content')?.getBoundingClientRect();
+  if(!button.isConnected||rect.bottom<=Math.max(0,scrollArea?.top||0)||rect.top>=Math.min(innerHeight,scrollArea?.bottom||innerHeight)){
+    closeChoices();return;
+  }
+  const below=innerHeight-rect.bottom-12,above=rect.top-12;
+  const flip=below<Math.min(210,menu.scrollHeight)&&above>below;
+  const width=Math.min(rect.width,innerWidth-16);
+  menu.style.left=Math.max(8,Math.min(rect.left,innerWidth-width-8))+'px';
+  menu.style.width=width+'px';
+  menu.style.maxHeight=Math.max(0,Math.min(270,flip?above:below))+'px';
+  menu.style.top=flip?'auto':rect.bottom+5+'px';
+  menu.style.bottom=flip?innerHeight-rect.top+5+'px':'auto';
+}
 
 export function closeChoices(){
   if(!opened)return;
@@ -36,15 +52,10 @@ function toggle(select,button){
   if(!choices.length)return;
   const host=select.closest('dialog[open]')||document.body;
   host.append(menu);
-  const rect=button.getBoundingClientRect(),below=innerHeight-rect.bottom-10,above=rect.top-10;
-  const flip=below<Math.min(210,menu.scrollHeight)&&above>below;
-  menu.style.left=Math.max(8,rect.left)+'px';
-  menu.style.width=Math.min(rect.width,innerWidth-16)+'px';
-  menu.style.maxHeight=Math.max(90,Math.min(270,flip?above:below))+'px';
-  if(flip)menu.style.bottom=innerHeight-rect.top+5+'px';else menu.style.top=rect.bottom+5+'px';
   opened={select,button,menu,choices,active:Math.max(0,choices.findIndex(choice=>choice.option.selected))};
   button.setAttribute('aria-expanded','true');button.setAttribute('aria-controls',menu.id);
-  highlight(opened.active);
+  positionMenu();
+  if(opened)highlight(opened.active);
 }
 
 function choose(option){
@@ -103,4 +114,7 @@ export function enhanceChoices(root){
 document.addEventListener('pointerdown',event=>{
   if(opened&&!opened.menu.contains(event.target)&&!opened.button.contains(event.target))closeChoices();
 });
-window.addEventListener('resize',closeChoices);
+document.addEventListener('scroll',event=>{
+  if(opened&&!opened.menu.contains(event.target))positionMenu();
+},true);
+window.addEventListener('resize',positionMenu);

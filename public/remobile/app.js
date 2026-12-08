@@ -1,14 +1,14 @@
 import {saleForm,readSaleDraft,salePayload,refreshSaleTotals,saleDetail,saleRefundForm,saleReceipt} from './sales-ui.js';
 import {canonicalDevice} from './device-model.js';
-import {describeDevice,serviceOptions} from './device-types.js';
-import {installDeviceSuggestions} from './device-suggestions.js';
+import {serviceOptions} from './device-types.js';
+import {deviceInputValues,installDeviceSuggestions} from './device-suggestions.js';
 import {closeChoices,enhanceChoices,refreshChoice} from './choices.js';
 import {procurementPane} from './procurement-ui.js';
 import {matchingParts,modelCatalog} from './repair-flow.js';
 import {publicOffers} from './supplier-ui.js';
 import {STATUS,ACTIVE,total,paid,available,purchaseTotal,purchasePaid,rub} from './shared.js';
 import {e,icon,download,csvDownload,today,options} from './ui-utils.js';
-import {layout,renderPage,filteredOrders,clientGroups} from './views.js';
+import {layout,renderPage,filteredOrders} from './views.js';
 import {focusedTransactions,reportCsv,reversible} from './reports.js';
 import {periodFor} from './report-data.js';
 import {payrollForm,payrollPaymentForm,payrollPayload,payrollPaymentPayload,readPayrollDraft,refreshPayrollEditor,refreshPayrollPayment} from './payroll.js';
@@ -16,8 +16,8 @@ import {archiveDetail,fetchArchive,importBundle} from './legacy-ui.js';
 import {printDocument,printMarkup,printTitles} from './print.js';
 import {stageMenu} from './orders-list.js';
 import {orderDetail,paymentForm,stockIntake,stockDetail,writeoffForm,purchaseForm,financeForm,importForm,clientDetail,activityDetail,helpDetail,frame} from './forms.js';
-import {intakeForm} from './intake.js';
-import {receiveForOrderForm,refreshIntakeStock,stockReceiptPayload} from './linked-stock.js';
+import {intakeForm,refreshIntakeClients} from './intake.js';
+import {chooseIntakePart,receiveForOrderForm,refreshIntakeStock,stopIntakeRecommendations,stockReceiptPayload} from './linked-stock.js';
 import {editOrder,partsPicker,attachForm} from './repair-flow.js';
 const root=document.getElementById('app'),dialog=document.getElementById('drawer'),drawer=document.getElementById('drawer-body');
 let mode='real';try{mode=localStorage.getItem('remobile.mode')||'real';}catch{}if(!['demo','real'].includes(mode))mode='demo';
@@ -59,6 +59,7 @@ async function loadHistory(version){
     if(version!==loadVersion||controller.signal.aborted||d.revision<revision||ui.archiveReady)return;
     state=d.state;revision=d.revision;ui.archiveReady=true;
     if(ui.page==='orders')renderRegion('.orders-panel');
+    if(open?.type==='intake')refreshIntakeClients(drawer.querySelector('#intake-form'),state);
   }catch(err){if(!controller.signal.aborted&&version===loadVersion&&!ui.archiveReady){ui.archiveError='Архив не загрузился. Обновите базу.';if(ui.page==='orders')render(true);}}
 }
 function stableScroll(element){
@@ -94,7 +95,12 @@ function renderRegion(selector){
 }
 function show(config){hideStageMenu();stopSupplierRequest();if(config.type==='picker'){publicResult=null;publicError='';}if(config.type==='attach'){const part=(config.source==='stock'?state.stock:config.source==='supplier'?(publicResult?.offers||[]):state.catalog).find(p=>p.id===config.id);config.part=part?structuredClone(part):null;if(part?.source==='public-live'||config.source==='supplier'){config.expectedPriceKopeks=part?.price;config.supplierId=part?.supplierId;config.query=part?.query||config.query;}}open=config;renderDrawer();if(!dialog.open)dialog.showModal();if(config.type==='picker'&&mode==='real'){const o=state.orders.find(x=>x.id===config.id);if(o?.device){void lookupSuppliers(o.device,o.id);void lookupPricing(o.device,o.id);}}}
 function close(){if(busy)return;stopSupplierRequest();dialog.close();open=null;}
-function stopSupplierRequest(){clearTimeout(supplierTimer);pricingRequest++;pricingController?.abort();supplierRequest++;supplierController?.abort();publicLoading=false;ui.publicLoading=false;}
+function stopSupplierRequest(){clearTimeout(supplierTimer);stopIntakeRecommendations();pricingRequest++;pricingController?.abort();supplierRequest++;supplierController?.abort();publicLoading=false;ui.publicLoading=false;}
+function refreshIntake(form){
+  if(!form?.isConnected)return;
+  const order=open?.type==='edit'?state.orders.find(item=>item.id===open.id):null;
+  refreshIntakeStock(form,state,order,mode==='real');
+}
 function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.id===open.id),p=state.stock.find(p=>p.id===open.id),b=state.purchases.find(b=>b.id===open.id);let html='';
   if(open.type==='sale')html=saleForm(state,open.draft);
   if(open.type==='sale-detail')html=saleDetail(state,(state.sales||[]).find(x=>x.id===open.id));
@@ -125,7 +131,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   const preserveScroll=drawer.dataset.view===open.type?drawer.querySelector('.drawer-content')?.scrollTop:0;
   closeChoices();drawer.innerHTML=html;
   drawer.dataset.view=open.type;
-  if(open.type==='intake')refreshIntakeStock(drawer.querySelector('#intake-form'),state);
+  if(open.type==='intake'||open.type==='edit')refreshIntake(drawer.querySelector('#intake-form,#edit-order-form'));
   if(open.type==='issue'||open.type==='payment')updateIssueTotals(drawer.querySelector('#order-payment-form'));
   enhanceChoices(drawer);
   if(preserveScroll&&drawer.querySelector('.drawer-content'))drawer.querySelector('.drawer-content').scrollTop=preserveScroll;
@@ -177,11 +183,7 @@ installDeviceSuggestions(()=>state);
 const attrs=el=>({id:el.dataset.id,source:el.dataset.source,orderId:el.dataset.order,lineId:el.dataset.line});
 async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=attrs(el);if(busy)return;
   if(a==='intake-stock-use'){
-    const form=el.closest('form');
-    if(form?.id!=='intake-form')return;
-    const field=form.elements.namedItem('partId');
-    field.value=field.value===id?'':id;
-    refreshIntakeStock(form,state);
+    chooseIntakePart(el.closest('form'),id);
   }
   else if(a==='orders-page'){ui.orderOffset=Number(el.dataset.offset);render();}
   else if(a==='status-menu')showStageMenu(el);
@@ -236,29 +238,33 @@ document.addEventListener('pointerdown',event=>{if(!event.target.closest('#statu
 document.addEventListener('scroll',()=>hideStageMenu(),true);window.addEventListener('resize',()=>hideStageMenu());
 dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();else{stopSupplierRequest();open=null;}});dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left)close();}});
 let searchTimer,intakeTimer;
-document.addEventListener('input',event=>{const target=event.target;if(target.form?.id==='order-payment-form'&&['cash','bank','finalTotal'].includes(target.name)){if(['cash','bank'].includes(target.name))target.dataset.manual='1';updateIssueTotals(target.form);}if(target.form?.id==='intake-form'){
+document.addEventListener('input',event=>{const target=event.target;if(target.form?.id==='order-payment-form'&&['cash','bank','finalTotal'].includes(target.name)){if(['cash','bank'].includes(target.name))target.dataset.manual='1';updateIssueTotals(target.form);}if(['intake-form','edit-order-form'].includes(target.form?.id)){
   if(['device','brand'].includes(target.name)){
-    clearTimeout(intakeTimer);intakeTimer=setTimeout(()=>{if(target.form?.isConnected)refreshIntakeStock(target.form,state);},100);
+    clearTimeout(intakeTimer);intakeTimer=setTimeout(()=>refreshIntake(target.form),100);
   }
   if(target.name==='repairTotalKopeks')target.dataset.manual=target.value!==''?'true':'false';
   if(target.name==='deposit')target.form.querySelector('[data-deposit-account]').hidden=!amount(target.value);
-}if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.closest('#payroll-payment-form'))refreshPayrollPayment(target.closest('form'));if(target.id==='main-search'){ui.q=target.value;ui.orderOffset=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(ui.page==='orders')renderRegion('.orders-panel');else if(ui.page==='finance'){ui.financePage=0;renderRegion('#transaction-list');}else if(ui.page==='archive'){ui.archiveOffset=0;void refreshArchive();}else if(ui.page==='parts')renderRegion('#parts-model');else render(true);},100);}if(['repairTotalKopeks','saleKopeks'].includes(target.name))updateSplit();if(target.name==='customer'&&open?.type==='intake'){const c=clientGroups(state).find(c=>c.name===target.value);const phone=dialog.querySelector('[name=phone]');if(c&&phone&&!phone.value)phone.value=c.phone;}});
+}if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.closest('#payroll-payment-form'))refreshPayrollPayment(target.closest('form'));if(target.id==='main-search'){ui.q=target.value;ui.orderOffset=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(ui.page==='orders')renderRegion('.orders-panel');else if(ui.page==='finance'){ui.financePage=0;renderRegion('#transaction-list');}else if(ui.page==='archive'){ui.archiveOffset=0;void refreshArchive();}else if(ui.page==='parts')renderRegion('#parts-model');else render(true);},100);}if(['repairTotalKopeks','saleKopeks'].includes(target.name))updateSplit();if(open?.type==='intake'&&target.name==='customer')refreshIntakeClients(target.form,state);if(open?.type==='intake'&&target.name==='phone')delete target.dataset.autofill;});
 document.addEventListener('change',async event=>{const target=event.target;if(['intake-form','edit-order-form'].includes(target.form?.id)&&target.name==='deviceType'){
   const work=target.form.elements.namedItem('serviceId'),previous=work.value;
   work.innerHTML='<option value="">Выбрать работу</option>'+options(serviceOptions(target.value),previous);
   refreshChoice(work);
 }
-if(open?.type==='intake'&&target.form?.id==='intake-form'&&['serviceId','deviceType'].includes(target.name))refreshIntakeStock(target.form,state);
+if(['intake-form','edit-order-form'].includes(target.form?.id)&&['serviceId','deviceType'].includes(target.name))refreshIntake(target.form);
 if(target.form?.id==='order-payment-form'&&target.name==='paymentMethod'){
   for(const name of ['cash','bank'])delete target.form.elements.namedItem(name).dataset.manual;
   updateIssueTotals(target.form);
 }if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.id==='payroll-payment-employee'){open.employee=target.value;renderDrawer();}if(target.id==='migration-bundle'&&target.files?.[0]){try{await importBundle(target.files[0],mode,toast);await load();await refreshArchive();}catch(e){toast(e.message,true);}}if(target.id==='archive-kind'){ui.archiveKind=target.value;ui.archiveOffset=0;await refreshArchive();}if(target.name==='orderId'&&open?.type==='attach'){const order=state.orders.find(o=>o.id===target.value),box=document.getElementById('repair-split');box.dataset.otherParts=String(order.parts.reduce((n,p)=>n+(p.status==='released'?0:p.saleKopeks*p.quantity),0));dialog.querySelector('[name=repairTotalKopeks]').value=total(order)/100;updateSplit();}if(target.id==='location-filter'){ui.location=target.value;ui.orderOffset=0;render();}if(target.id==='master-filter'){ui.master=target.value;ui.orderOffset=0;render();}if(target.id==='low-filter'){ui.low=target.checked;render();}if(target.id==='supplier-filter'){ui.supplier=target.value;render();}if(/^finance-(range|from|to|direction|account|category)$/.test(target.id)){const key=target.id.slice(8);ui['finance'+key[0].toUpperCase()+key.slice(1)]=target.value;ui.financePage=0;if(['direction','account','category'].includes(key))renderRegion('#transaction-list');else render(true);}if(/^report-(range|from|to)$/.test(target.id)){const key=target.id.slice(7);ui['report'+key[0].toUpperCase()+key.slice(1)]=target.value;if(key==='range')render(true);await refreshReport();}if(target.id==='status-select'&&target.value){const id=target.dataset.id;if(target.value==='cancelled'){show({type:'return',id});return;}const d=await mutate('order.status',{orderId:id,status:target.value},'Статус заказа обновлён');if(d)show({type:'order',id});else target.value='';}if(target.id==='catalog-file'&&target.files?.[0]){const f=target.files[0];if(f.size>500000){toast('Максимальный размер файла — 500 КБ.',true);return;}document.getElementById('catalog-csv').value=await f.text();}});
 document.addEventListener('submit',event=>{event.preventDefault();void submit(event.target).catch(err=>toast(err.message,true));});
-async function submit(form){if(busy)return;const d=Object.fromEntries(new FormData(form).entries());let result=null;const id=open?.id;
+async function submit(form){
+  if(busy)return;
+  if(['intake-form','edit-order-form'].includes(form.id))refreshIntake(form);
+  const d=Object.fromEntries(new FormData(form).entries());let result=null;const id=open?.id;
   if(form.id==='sale-form'){result=await mutate('sale.create',salePayload(form),'Продажа проведена, склад и касса обновлены');if(result)show({type:'sale-detail',id:result.resultId});}
   else if(form.id==='sale-refund-form'){const sale=(state.sales||[]).find(x=>x.id===id);const lines=sale.lines.filter(l=>Number(d['qty-'+l.id])>0).map(l=>({lineId:l.id,quantity:Number(d['qty-'+l.id]),restock:d['restock-'+l.id]==='on'}));result=await mutate('sale.refund',{saleId:id,lines,account:d.account,reason:d.reason},'Возврат учтён');if(result)show({type:'sale-detail',id});}
   else if(form.id==='intake-form'){
-    const order={...d,device:describeDevice(d.brand,d.device),deviceModel:d.device,condition:d.appearance,pricingMode:'included',repairTotalKopeks:d.repairTotalKopeks===''?undefined:amount(d.repairTotalKopeks),laborKopeks:0,deposit:amount(d.deposit),urgent:d.urgent==='on'};
+    const {device,brand,model}=deviceInputValues(d.brand,d.device);
+    const order={...d,device,brand,deviceModel:model,condition:d.appearance,pricingMode:'included',repairTotalKopeks:d.repairTotalKopeks===''?undefined:amount(d.repairTotalKopeks),laborKopeks:0,deposit:amount(d.deposit),urgent:d.urgent==='on'};
     const selection=d.partId?{source:'stock',partId:d.partId}:null;
     if(selection){
       selection.serviceId=d.serviceId;selection.repairTotalKopeks=order.repairTotalKopeks;
@@ -266,7 +272,13 @@ async function submit(form){if(busy)return;const d=Object.fromEntries(new FormDa
     }else result=await mutate('order.create',order,'Устройство принято');
     if(result)show({type:'order',id:result.resultId});
   }
-  else if(form.id==='edit-order-form'){result=await mutate('order.edit',{...d,device:describeDevice(d.brand,d.device),deviceModel:d.device,condition:d.appearance,orderId:id,repairTotalKopeks:amount(d.repairTotalKopeks),urgent:d.urgent==='on'},'Данные ремонта сохранены');if(result)show({type:'order',id});}
+  else if(form.id==='edit-order-form'){
+    const {device,brand,model}=deviceInputValues(d.brand,d.device),repairTotalKopeks=amount(d.repairTotalKopeks);
+    const order={...d,device,brand,deviceModel:model,condition:d.appearance,orderId:id,repairTotalKopeks,urgent:d.urgent==='on'};
+    const selection=d.partId?{source:'stock',partId:d.partId,serviceId:d.serviceId,repairTotalKopeks}:null;
+    result=await mutate(selection?'order.editWithPart':'order.edit',selection?{order,selection}:order,selection?'Данные сохранены, запчасть в резерве':'Данные ремонта сохранены');
+    if(result)show({type:'order',id});
+  }
   else if(form.id==='payroll-form'){result=await mutate('order.payroll',{orderId:id,...payrollPayload(form)},'Работы и начисления сохранены');if(result)show({type:'order',id});}
   else if(form.id==='payroll-payment-form'){result=await mutate('payroll.pay',payrollPaymentPayload(form),'Выплата зарплаты учтена');if(result)close();}
   else if(form.id==='order-payment-form'){

@@ -1,7 +1,7 @@
 import {adaptiveScore} from './adaptive-search.js';
 import {canonicalDevice} from './device-model.js';
 import {deviceCatalog} from './device-catalog.js';
-import {describeDevice} from './device-types.js';
+import {describeDevice,inferPartDeviceType} from './device-types.js';
 
 const brands={
   iphone:'iPhone',samsung:'Samsung',infinix:'Infinix',xiaomi:'Xiaomi',redmi:'Redmi',
@@ -10,8 +10,32 @@ const brands={
 };
 const words={pro:'Pro',max:'Max',plus:'Plus',mini:'mini',air:'Air',ultra:'Ultra',lite:'Lite',se:'SE',fe:'FE'};
 const index=new WeakMap();
-const known=deviceCatalog.flatMap(entry=>entry.models.map(model=>({brand:entry.brand,type:entry.type,value:describeDevice(entry.brand,model)})));
-const brandNames=[...new Set([...deviceCatalog.map(entry=>entry.brand),...Object.values(brands).filter(name=>name!=='iPhone'),'Apple'])];
+const brandLabels=new Map([
+  ['apple','Apple'],...Object.entries(brands).filter(([key])=>key!=='iphone'),
+  ...['Acer','Asus','BlackBerry','Blackview','Doogee','HP','Lenovo','Marchel','MSI','Nokia','OnePlus','Sony','Supra','TCL','Xbox','Яндекс','ZTE'].map(brand=>[brand.toLowerCase(),brand]),
+]);
+const aliases=new Map(Object.entries({
+  'apple iphone':'Apple','apple watch':'Apple','one plus':'OnePlus',
+  'tecno spark':'TECNO','tecno camon':'TECNO','tecno go':'TECNO',
+  'sony playstation':'Sony','sony playstation 5':'Sony','playstaytion 4 slim':'Sony',
+  'xbox one':'Xbox','xbox one s':'Xbox','xiaomi poco':'POCO',
+}));
+const names=[...brandLabels.values()];
+
+function canonicalBrand(input){
+  const raw=input.toLowerCase().trim().replace(/\s+/g,' '),key=identity(input);
+  return aliases.get(raw)||brandLabels.get(raw)||(key==='iphone'?'Apple':brandLabels.get(key))||'';
+}
+
+const known=deviceCatalog.flatMap(entry=>{
+  const brand=canonicalBrand(entry.brand);
+  if(!brand)return [];
+  return entry.models.map(model=>{
+    const value=describeDevice(brand,model);
+    const type=entry.type==='Телефон'?'Смартфон':entry.type==='Другое'?(inferPartDeviceType({model:value})||entry.type):entry.type;
+    return {brand,type,value};
+  });
+});
 
 function identity(input){
   let key='';
@@ -51,10 +75,13 @@ export function suggestDevices(query,state,{brand='',type='',kind='model'}={}){
   const key=identity(entered);
   if(!key)return [];
   if(kind==='brand'){
-    const exact=key==='iphone'?'Apple':brands[key];
+    const exact=canonicalBrand(entered);
     if(exact)return [exact];
-    return brandNames.filter(value=>value.toLowerCase().startsWith(key)).slice(0,7);
+    const matching=names.filter(value=>value.toLowerCase().startsWith(key));
+    for(const [alias,name] of aliases)if(alias.startsWith(key))matching.push(name);
+    return [...new Set(matching)].slice(0,7);
   }
+  brand=canonicalBrand(brand)||brand;
   const full=identity(describeDevice(brand,entered))||key;
   const selected=brand.toLowerCase();
   const models=new Map();
@@ -68,19 +95,55 @@ export function suggestDevices(query,state,{brand='',type='',kind='model'}={}){
   for(const code of devices(state)){
     if(code.startsWith(family+' ')&&!models.has(code))models.set(code,label(code));
   }
-  if(Object.hasOwn(brands,family)&&/\d/.test(full)&&!models.has(full))models.set(full,label(full));
   const results=[];
   for(const [code,value] of models){
     const modelOnly=selected?identity(value.replace(new RegExp('^'+escapePattern(brand)+'\\s+','i'),'')):code;
     const queryKey=selected?key:full;
     const candidate=selected?modelOnly:code;
-    const score=code===full||candidate===queryKey?1000:code.startsWith(full+' ')||candidate.startsWith(queryKey)?100
+    const score=code===full||candidate===queryKey?1000:code.startsWith(full)||candidate.startsWith(queryKey)?100
       :full.includes(' ')&&code.startsWith(family+' ')?adaptiveScore(full,code,{protectModel:true}):0;
     if(score>0)results.push({value,score});
   }
   return results.sort((a,b)=>b.score-a.score||a.value.localeCompare(b.value,'en',{numeric:true})).slice(0,7).map(option=>option.value);
 }
 function escapePattern(value){return value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}
+const withoutBrand=(value,brand)=>value.replace(new RegExp('^'+escapePattern(brand)+'\\s+','i'),'');
+
+export function splitDeviceInput(input){
+  const value=String(input||'').trim().replace(/\s+/g,' ');
+  for(let at=value.lastIndexOf(' ');at>0;at=value.lastIndexOf(' ',at-1)){
+    const brand=canonicalBrand(value.slice(0,at));
+    if(brand)return {brand,model:value.slice(at+1)};
+  }
+  return {brand:canonicalBrand(value),model:''};
+}
+
+export function deviceInputValues(brandValue,modelValue){
+  const brandInput=String(brandValue||'').trim(),modelInput=String(modelValue||'').trim();
+  const fromBrand=splitDeviceInput(brandInput),fromModel=splitDeviceInput(modelInput);
+  const brand=fromBrand.brand||fromModel.brand||brandInput;
+  let model=modelInput||fromBrand.model;
+  if(fromModel.brand===brand&&fromModel.model)model=withoutBrand(modelInput,brand)===modelInput?modelInput:fromModel.model;
+  if(brand==='Apple'&&/^\d/.test(model))model='iPhone '+model;
+  if(brand&&model){
+    const key=identity(describeDevice(brand,model));
+    const knownModel=suggestDevices(model,null,{brand}).find(value=>identity(value)===key);
+    if(knownModel)model=withoutBrand(knownModel,brand);
+  }
+  const device=describeDevice(brand,model);
+  return {brand,model,device};
+}
+
+function suggestionItems(input,state,options){
+  if(options.kind==='brand'){
+    const {brand,model}=splitDeviceInput(input);
+    if(brand&&model){
+      const models=suggestDevices(model,state,{...options,kind:'model',brand});
+      if(models.length)return models.map(value=>({label:value,brand,model:withoutBrand(value,brand)}));
+    }
+  }
+  return suggestDevices(input,state,options).map(value=>({label:value}));
+}
 
 export function installDeviceSuggestions(getState){
   let current=null,items=[],active=-1,dismissed=null;
@@ -98,19 +161,19 @@ export function installDeviceSuggestions(getState){
     if(!list)return;
     if(current!==input)close();
     const form=input.form,kind=input.dataset.deviceSuggest||'model';
-    const values=suggestDevices(input.value,getState(),{
+    const values=suggestionItems(input.value,getState(),{
       kind,brand:kind==='brand'?'':form?.elements.namedItem('brand')?.value?.trim()||'',
       type:form?.elements.namedItem('deviceType')?.value||'',
     });
     if(!values.length){close();return;}
     items=values;active=-1;current=input;
-    list.replaceChildren(...items.map((value,i)=>{
+    list.replaceChildren(...items.map(({label},i)=>{
       const item=document.createElement('span');
       item.id=list.id+'-'+i;
       item.dataset.deviceOption=String(i);
       item.setAttribute('role','option');
       item.setAttribute('aria-selected','false');
-      item.textContent=value;
+      item.textContent=label;
       return item;
     }));
     list.hidden=false;
@@ -120,8 +183,10 @@ export function installDeviceSuggestions(getState){
   function choose(position){
     if(!current||!items[position])return;
     const input=current,chosen=items[position],brand=input.form?.elements.namedItem('brand')?.value?.trim();
-    const value=input.dataset.deviceSuggest!=='brand'&&brand?chosen.replace(new RegExp('^'+escapePattern(brand)+'\\s+','i'),''):chosen;
+    const value=chosen.brand||(input.dataset.deviceSuggest!=='brand'&&brand?withoutBrand(chosen.label,brand):chosen.label);
     input.value=value;
+    const model=input.form?.elements.namedItem('device');
+    if(chosen.model&&model)model.value=chosen.model;
     dismissed={id:input.id,value};
     close();
     input.dispatchEvent(new Event('input',{bubbles:true}));

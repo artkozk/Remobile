@@ -64,6 +64,11 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     const attached=attachOwnedPart(intake.state,intake.resultId,{...p.selection,repairTotalKopeks},actor,now);
     return {state:attached.state,resultId:intake.resultId};
   }
+  if(type==='order.editWithPart'){
+    if(!p.order||typeof p.order!=='object'||p.selection?.source!=='stock')fail('Выберите запчасть со склада.');
+    const revised=executeCommand(original,{type:'order.edit',payload:p.order},actor,now);
+    return attachOwnedPart(revised.state,p.order.orderId,p.selection,actor,now);
+  }
   if(type==='order.receivePart')return attachOwnedPart(original,p.orderId,{...p,source:'receive'},actor,now);
   const s=structuredClone(original); let resultId=null;
   const order=()=>{const o=find(s.orders,p.orderId,'Заказ');if(isClosed(o))fail('Заказ закрыт. Изменение недоступно.');return o;};
