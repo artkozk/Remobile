@@ -42,5 +42,7 @@ assert.equal(matchesQueryModel('samsung s25 plus',{name:'LCD дисплей Sams
 assert.equal(matchesQueryModel('samsung s25',{name:'LCD дисплей Samsung Galaxy S25 Edge SM-S937B'}),false);
 assert.equal(matchesQueryModel('samsung s25',{name:'Дисплей Samsung Galaxy S931 S25 + тачскрин',model:'Samsung Galaxy S931'}),true);
 assert.equal(partService({name:'Шлейф/FLC Samsung Galaxy S25 SM-S931 межплатный на дисплей',serviceId:'flex'}),'other');
+assert.equal(partService({name:'Проклейка дисплейного модуля для iPhone 15 Pro'}),'other');
+assert.equal(partService({name:'Рамка для дисплея iPhone 15 Pro'}),'other');
 assert.equal(composeSupplierQuery({query:'Samsung Galaxy S25+',component:'display'}).searchQuery,'samsung s25 plus дисплей');
 console.log('Проверено округление суммы ремонта вверх до 500 ₽');
