@@ -4,6 +4,7 @@ import {serviceOptions} from './device-types.js';
 import {deviceInputValues,installDeviceSuggestions} from './device-suggestions.js';
 import {closeChoices,enhanceChoices,refreshChoice} from './choices.js';
 import {procurementPane} from './procurement-ui.js';
+import {purchaseDetail} from './purchases-ui.js';
 import {matchingParts,modelCatalog} from './repair-flow.js';
 import {publicOffers} from './supplier-ui.js';
 import {STATUS,ACTIVE,total,paid,available,purchaseTotal,purchasePaid,rub} from './shared.js';
@@ -15,7 +16,7 @@ import {periodFor} from './report-data.js';
 import {payrollForm,payrollPaymentForm,payrollPayload,payrollPaymentPayload,readPayrollDraft,refreshPayrollEditor,refreshPayrollPayment} from './payroll.js';
 import {archiveDetail,fetchArchive,importBundle} from './legacy-ui.js';
 import {printDocument,printMarkup,printTitles} from './print.js';
-import {stageMenu} from './orders-list.js';
+import {stageMenu,loadOrderColumns,changeOrderColumns} from './orders-list.js';
 import {paymentForm,stockIntake,stockDetail,writeoffForm,purchaseForm,financeForm,importForm,clientDetail,activityDetail,helpDetail,frame} from './forms.js';
 import {orderDetail,orderWorkForm} from './order-card.js';
 import {intakeForm,refreshIntakeClients} from './intake.js';
@@ -25,6 +26,7 @@ const root=document.getElementById('app'),dialog=document.getElementById('drawer
 let mode='real';try{mode=localStorage.getItem('remobile.mode')||'real';}catch{}if(!['demo','real'].includes(mode))mode='demo';
 let publicResult=null,publicLoading=false,publicError='',supplierRequest=0,supplierController=null,supplierTimer;
 let state=null,revision=0,busy=false,loadError='',ui={page:'orders',status:'repair',q:'',view:'table',master:'',showFilters:false,stockTab:'stock',low:false,supplier:'',purchaseStatus:'active',financeTab:'cash',financeRange:'month',reportRange:'month',archiveReady:false,mobile:false},open=null;
+ui.orderColumns=loadOrderColumns();
 const stagePopover=document.createElement('div');stagePopover.id='status-popover';stagePopover.className='stage-popover';stagePopover.setAttribute('role','menu');stagePopover.hidden=true;document.body.append(stagePopover);
 let stageAnchor=null,stageOrderId=null;
 let loadVersion=0,archiveFetch,reportFetch,historyFetch,renderedPage='';
@@ -107,7 +109,27 @@ function renderRegion(selector){
   enhanceChoices(next);
   applyScroll(next.querySelector('.table-scroll'),scroll);
 }
-function show(config){hideStageMenu();stopSupplierRequest();if(config.type==='picker'){publicResult=null;publicError='';}if(config.type==='attach'){const part=(config.source==='stock'?state.stock:config.source==='supplier'?(publicResult?.offers||[]):state.catalog).find(p=>p.id===config.id);config.part=part?structuredClone(part):null;if(part?.source==='public-live'||config.source==='supplier'){config.expectedPriceKopeks=part?.price;config.supplierId=part?.supplierId;config.query=part?.query||config.query;}}open=config;renderDrawer();if(!dialog.open)dialog.showModal();if(config.type==='picker'&&mode==='real'){const o=state.orders.find(x=>x.id===config.id);if(o?.device)void lookupSuppliers(o.device,o.id);}}
+function show(config){
+  hideStageMenu();stopSupplierRequest();
+  if(config.type==='order'){
+    ui.selectedOrderId=config.id;
+    for(const row of root.querySelectorAll('.orders-table tbody tr'))row.classList.toggle('selected',row.dataset.id===config.id);
+  }
+  if(config.type==='picker'){publicResult=null;publicError='';}
+  if(config.type==='attach'){
+    const source=config.source==='stock'?state.stock:config.source==='supplier'?(publicResult?.offers||[]):state.catalog;
+    const part=source.find(item=>item.id===config.id);
+    config.part=part?structuredClone(part):null;
+    if(part?.source==='public-live'||config.source==='supplier'){
+      config.expectedPriceKopeks=part?.price;config.supplierId=part?.supplierId;config.query=part?.query||config.query;
+    }
+  }
+  open=config;renderDrawer();if(!dialog.open)dialog.showModal();
+  if(config.type==='picker'&&mode==='real'){
+    const order=state.orders.find(item=>item.id===config.id);
+    if(order?.device)void lookupSuppliers(order.device,order.id);
+  }
+}
 function close(){if(busy)return;stopSupplierRequest();dialog.close();open=null;}
 function stopSupplierRequest(){clearTimeout(supplierTimer);stopIntakeRecommendations();supplierRequest++;supplierController?.abort();publicLoading=false;ui.publicLoading=false;}
 function refreshIntake(form){
@@ -156,6 +178,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
     html=paymentForm(o||!record?state:{...state,orders:[{...record,legacy:true},...state.orders]},record,open.type);
   }
   if(open.type==='picker')html=partsPicker(state,o,open.q||'',{...open,publicResult,publicLoading,publicError});
+  if(open.type==='purchase-detail')html=purchaseDetail(state,b);
   if(open.type==='attach')html=attachForm(state,open.part,open.source,open.orderId,open.quote||{});
   if(open.type==='procurement')html=frame('Проверка и оформление','З-'+b?.number,procurementPane(state,b,open.prepared,{loading:open.loading,error:open.error}));
   if(open.type==='stock-intake')html=stockIntake();if(open.type==='stock')html=stockDetail(state,p);if(open.type==='writeoff')html=writeoffForm(state,p);
@@ -187,7 +210,10 @@ async function mutate(type,payload,success){
   if(busy)return null;
   busy=true;
   const body=JSON.stringify({revision,requestId:crypto.randomUUID(),command:{type,payload}});
-  document.querySelectorAll('#drawer button[type=submit]').forEach(button=>button.disabled=true);
+  const submitters=[...document.querySelectorAll('#drawer button[type=submit]:enabled')];
+  const settingsSubmit=document.activeElement?.closest?.('#settings-form button[type=submit],#opening-balance-form button[type=submit]');
+  if(settingsSubmit)submitters.push(settingsSubmit);
+  for(const button of submitters){button.disabled=true;button.setAttribute('aria-busy','true');}
   try{
     const d=await api({method:'POST',headers:{'Content-Type':'application/json'},body},'&view=changes');
     if(d.revision>=revision){
@@ -201,7 +227,7 @@ async function mutate(type,payload,success){
     if(success)toast(success);
     return d;
   }catch(error){showMutationError(error);return null;}
-  finally{busy=false;document.querySelectorAll('button[type=submit]').forEach(button=>button.disabled=false);}
+  finally{busy=false;for(const button of submitters){button.disabled=false;button.removeAttribute('aria-busy');}}
 }
 const amount=v=>Math.round(Number(String(v||0).replace(',','.'))*100);
 function paymentDue(form){
@@ -267,6 +293,12 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
     else await mutate('order.status',{orderId:id,status},'Статус обновлён: '+STATUS[status].label);
   }
   else if(a==='order-filters'){ui.showFilters=!ui.showFilters;render();}
+  else if(a==='reset-order-columns'){
+    ui.orderColumns=changeOrderColumns(ui.orderColumns);
+    render(true);
+    const menu=root.querySelector('.columns-menu');
+    if(menu){menu.open=true;menu.querySelector('[data-action="reset-order-columns"]').focus();}
+  }
   else if(a==='archive-page'){ui.archiveOffset=Number(el.dataset.offset);await refreshArchive();}
   else if(a==='archive-record'){const d=await fetch('/api/migration?id='+encodeURIComponent(id)).then(r=>r.json());if(d.record)show({type:'archive-record',record:d.record});}
   else if(a==='nav'){close();archiveFetch?.abort();reportFetch?.abort();ui={...ui,page:el.dataset.page,q:'',mobile:false};if(ui.page==='finance')ui.financeTab='cash';render();window.scrollTo(0,0);if(ui.page==='archive')await refreshArchive();if(ui.page==='reports')await refreshReport();if(ui.page==='overview')await refreshOverview();}
@@ -309,6 +341,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='remove-part'){const d=await mutate('order.removePart',{orderId:id,lineId},'Деталь удалена из заказа');if(d)show({type:'order',id});}
   else if(a==='stock-intake')show({type:'stock-intake'});else if(a==='stock-detail')show({type:'stock',id});else if(a==='stock-writeoff')show({type:'writeoff',id});
   else if(a==='purchase-checkout')show({type:'procurement',id});
+  else if(a==='purchase-detail')show({type:a,id});
   else if(a==='procurement-refresh')await refreshProcurement(id);
   else if(a==='procurement-operator-copy'){const b=state.purchases.find(x=>x.id===id);await navigator.clipboard.writeText(b.lines.map(l=>l.name+' — '+l.quantity+' шт.').join('\n'));toast('Список для оператора скопирован.');}
   else if(['purchase-confirm','purchase-receive','purchase-pay'].includes(a))show({type:a,id});
@@ -326,6 +359,21 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='print-execute'&&open?.type==='print-preview')printDocument(state,state.orders.find(o=>o.id===open.id),open.kind,mode,open.documents);
 }
 document.addEventListener('click',event=>{const el=event.target.closest('[data-action]');if(!el)return;event.preventDefault();void action(el).catch(err=>toast(err.message,true));});
+document.addEventListener('keydown',event=>{
+  const columns=event.target.closest?.('.columns-menu[open]');
+  if(event.key==='Escape'&&columns){event.preventDefault();columns.open=false;columns.querySelector('summary').focus();return;}
+  const current=event.target.closest?.('button[role="tab"]');
+  if(!current||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+  const list=current.closest('[role="tablist"]');
+  if(!list)return;
+  const tabs=[...list.querySelectorAll('button[role="tab"]')];
+  const selector=list.dataset.orderTabs!==undefined?'.orders-tabs':'.order-card-tabs';
+  const index=event.key==='Home'?0:event.key==='End'?tabs.length-1:
+    (tabs.indexOf(current)+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
+  event.preventDefault();
+  tabs[index].click();
+  document.querySelector(selector)?.querySelectorAll('button[role="tab"]')[index]?.focus();
+});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!stagePopover.hidden){event.preventDefault();hideStageMenu(true);return;}if(!stagePopover.hidden&&['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();const items=[...stagePopover.querySelectorAll('button:not(:disabled)')],current=items.indexOf(document.activeElement);const index=event.key==='Home'?0:event.key==='End'?items.length-1:(current+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;items[index]?.focus();return;}if(event.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!dialog.open){event.preventDefault();document.getElementById('main-search')?.focus();}if(event.key==='Enter'&&document.activeElement.matches('tr[data-action],article[data-action]')){event.preventDefault();void action(document.activeElement);}});
 document.addEventListener('pointerdown',event=>{if(!event.target.closest('#status-popover,[data-action="status-menu"]'))hideStageMenu();});
 document.addEventListener('scroll',()=>hideStageMenu(),true);window.addEventListener('resize',()=>hideStageMenu());
@@ -342,6 +390,19 @@ document.addEventListener('change',async event=>{const target=event.target;if(['
   const work=target.form.elements.namedItem('serviceId'),previous=work.value;
   work.innerHTML='<option value="">Выбрать работу</option>'+options(serviceOptions(target.value),previous);
   refreshChoice(work);
+}
+if(target.hasAttribute('data-file-picker')){
+  const name=target.closest('.file-picker').querySelector('.file-name');
+  name.textContent=target.files?.[0]?.name||'Файл не выбран';
+}
+if(target.dataset.orderColumn||target.dataset.orderWidth){
+  const key=target.dataset.orderColumn||target.dataset.orderWidth;
+  ui.orderColumns=changeOrderColumns(ui.orderColumns,key,target.dataset.orderColumn?{shown:target.checked}:{width:target.valueAsNumber});
+  const width=target.closest('.column-setting').querySelector('[data-order-width]');
+  width.disabled=!ui.orderColumns[key].shown;
+  width.value=ui.orderColumns[key].width;
+  renderRegion('.orders-panel');
+  return;
 }
 if(target.id==='order-card-master'){
   const id=target.dataset.id,order=state.orders.find(item=>item.id===id);
@@ -465,13 +526,22 @@ function refreshPickerUI(){const field=document.activeElement,id=field?.id,posit
 function refreshQuotePrices(){
   const picker=open?.type==='picker';
   if(!picker&&(ui.page!=='parts'||dialog.open))return;
-  const target=(picker?drawer:root).querySelector('#repair-results');
+  const view=picker?drawer:root,target=view.querySelector('#repair-results');
   if(!target)return;
   const order=picker?state.orders.find(o=>o.id===open.id):null;
   const context=picker?open:ui;
+  const position=stableScroll(target.querySelector('.quotes-scroll'));
+  const focus=target.contains(document.activeElement)?document.activeElement:null;
   target.outerHTML=modelCatalog(state,order?.device||ui.q,picker?open.q||'':ui.detailSearch||'',{
     ...context,order,publicResult,publicLoading,publicError,resultsOnly:true,
   });
+  const next=view.querySelector('#repair-results');
+  applyScroll(next?.querySelector('.quotes-scroll'),position);
+  if(focus){
+    const same=[...(next?.querySelectorAll('button,a')||[])].find(el=>
+      el.dataset.id===focus.dataset.id&&el.dataset.action===focus.dataset.action&&el.textContent===focus.textContent);
+    same?.focus({preventScroll:true});
+  }
 }
 async function lookupSuppliers(query,orderId='',{fresh=false,complete=false}={}){
   if(mode!=='real')return;

@@ -1,10 +1,16 @@
 import {available,rub,balance} from './shared.js';
 import {frame} from './forms.js';
-import {e,btn,pageHeading,field,input,options,date,notice,empty,accountSelect} from './ui-utils.js';
+import {e,btn,pageHeading,field,input,options,date,notice,empty,accountSelect,search} from './ui-utils.js';
 const stockOptions=(s,id)=>options([['','Выберите со склада'],...s.stock.filter(p=>available(s,p)>0||p.id===id).map(p=>[p.id,`${p.name} · свободно ${available(s,p)} шт.`])],id||'');
 export function salesView(s,u){
   const sales=(s.sales||[]).filter(x=>(x.customer+' '+x.number+' '+x.lines.map(l=>l.name).join(' ')).toLowerCase().includes((u.q||'').toLowerCase()));
-  return pageHeading('Продажи','Товары со склада и услуги без создания ремонта',btn('stock-intake','Добавить на склад')+btn('sale-new','Новая продажа','','primary'))+`<div class="panel"><div class="panel-heading"><h2>Товары и услуги</h2><span class="small muted">Стекло с поклейкой — 500 ₽ по умолчанию</span></div><div class="panel-body">${notice('Товар списывается сразу после оплаты. Остаток, зарезервированный под ремонт, защищён от продажи. У услуги поклейки можно выбрать конкретное стекло со склада.')}</div></div><section class="panel spaced"><div class="panel-heading"><h2>Журнал продаж</h2><span>${sales.length}</span></div>${sales.length?`<div class="table-scroll"><table><thead><tr><th>Продажа</th><th>Товары и услуги</th><th>Клиент</th><th>Итог</th><th>Возвраты</th></tr></thead><tbody>${sales.map(x=>`<tr data-action="sale-detail" data-id="${e(x.id)}" tabindex="0"><td>П-${x.number}<div class="cell-sub">${date(x.at,true)}</div></td><td>${x.lines.map(l=>e(l.name)+' × '+l.quantity).join('<br>')}</td><td>${e(x.customer||'Розничный покупатель')}</td><td>${rub(x.totalKopeks)}</td><td>${x.refundedKopeks?rub(x.refundedKopeks):'—'}</td></tr>`).join('')}</tbody></table></div>`:empty('Продаж пока нет','Продайте свободную деталь или добавьте услугу поклейки стекла.')}</section>`;
+  return pageHeading('Продажи','',btn('sale-new','Новая продажа','','primary')+btn('stock-intake','Добавить на склад'))+
+    `<section class="panel"><div class="table-toolbar">${search(u.q,'Номер, товар или клиент')}<span class="small muted">Найдено: ${sales.length}</span></div>
+    ${sales.length?`<div class="table-scroll"><table><thead><tr><th>Продажа</th><th>Товары и услуги</th><th>Клиент</th>
+      <th class="money">Итог</th><th class="money">Возвраты</th></tr></thead><tbody>${sales.map(x=>`<tr data-action="sale-detail" data-id="${e(x.id)}" tabindex="0">
+      <td>П-${x.number}<span class="cell-sub">${date(x.at,true)}</span></td><td>${x.lines.map(l=>e(l.name)+' × '+l.quantity).join('<br>')}</td>
+      <td>${e(x.customer||'Розничный покупатель')}</td><td class="money">${rub(x.totalKopeks)}</td><td class="money">${x.refundedKopeks?rub(x.refundedKopeks):'—'}</td></tr>`).join('')}</tbody></table></div>`:
+      empty(u.q?'Продажи не найдены':'Продаж пока нет',u.q?'Проверьте поисковый запрос.':'Оформите продажу товара или услуги.')}</section>`;
 }
 export function saleForm(s,draft=null){
   const lines=draft?.lines||[{kind:'stock',quantity:'1',price:'',stockId:'',name:''}];

@@ -21,7 +21,7 @@ import {preparePurchase} from '../procurement.mjs';
 import {readJSON,json} from '../http.mjs';
 import {startBridge} from './bridge.mjs';
 const root=fileURLToPath(new URL('../../public/',import.meta.url));
-const loginPage=`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Вход · Remobile</title><link rel="stylesheet" href="/remobile/styles.css"><body><main class="login-shell"><form id="login-form" class="panel"><h1>Remobile</h1><p>Рабочая платформа сервиса</p><label class="field">Имя пользователя<input name="username" autocomplete="username" required></label><label class="field">Пароль<input name="password" type="password" autocomplete="current-password" required></label><p id="login-error" role="alert"></p><button class="btn primary" type="submit">Войти</button></form></main><script type="module" src="/remobile/login.js"></script></body></html>`;
+const loginPage=`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Вход · Remobile</title><link rel="stylesheet" href="/remobile/styles.css"><link rel="stylesheet" href="/remobile/workspace.css"><body><main class="login-shell"><form id="login-form"><h1>Remobile</h1><label class="field"><span>Имя пользователя</span><input name="username" autocomplete="username" required></label><label class="field"><span>Пароль</span><input name="password" type="password" autocomplete="current-password" required></label><p id="login-error" role="alert"></p><button class="btn primary" type="submit">Войти</button></form></main><script type="module" src="/remobile/login.js"></script></body></html>`;
 export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin}){
   const auth=createAuth({username,hash,secret,secure:origin.startsWith('https:')});
   return async function handle(request,{ip='local',trustedStaff=false}={}){
@@ -60,7 +60,7 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
       if(request.method!=='GET'&&request.method!=='HEAD')return new Response('Method not allowed',{status:405});
       const relative=path==='/'?'remobile/index.html':decodeURIComponent(path).replace(/^\/+/,''),file=resolve(root,relative);
       if(!file.startsWith(resolve(root)+'/')&&!file.startsWith(resolve(root)+'\\'))return new Response('Not found',{status:404});
-      const body=await readFile(file),type=({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png'})[extname(file)]||'application/octet-stream';return new Response(body,{headers:{'Content-Type':type,'Cache-Control':'no-store'}});
+      const body=await readFile(file),type=({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'})[extname(file)]||'application/octet-stream';return new Response(body,{headers:{'Content-Type':type,'Cache-Control':'no-store'}});
     }catch(error){if(error?.code==='ENOENT')return new Response('Not found',{status:404});return json({error:error instanceof DomainError||error?.code?error.message:'Не удалось выполнить действие.',code:error.code||'operation_failed',...(error.latestOffer?{latestOffer:error.latestOffer,latestPriceKopeks:error.latestPriceKopeks}:{})},400);}
   };
 }

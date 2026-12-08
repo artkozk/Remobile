@@ -1,8 +1,27 @@
-import {e,btn,date,search,options,notice,pageHeading} from './ui-utils.js';
+import {e,btn,date,search,options,notice,pageHeading,filePicker} from './ui-utils.js';
 import {rub,total} from './shared.js';
 import {frame} from './forms.js';
 export async function fetchArchive(kind,offset,q,signal){const res=await fetch('/api/migration?'+new URLSearchParams({kind,offset,q}),{cache:'no-store',signal});if(!res.ok)throw new Error('Не удалось открыть историю импорта.');return res.json();}
-export function archiveView(s,u){const counts=s.legacyCounts||{},a=u.archive||{total:0,records:[]},kind=u.archiveKind||'transactions';return pageHeading('Архив LiveSklad','Исходные данные, локации и история платежей')+`<div class="legacy-note">Заказы: <b>${counts.orders||0}</b> · Транзакции: <b>${counts.transactions||0}</b> · Остатки: <b>${counts.stock||0}</b><br>Исторические транзакции сохранены отдельно и не меняют текущие кассы. Начальный остаток касс в выгрузке не указан. Склад без локации импортирован с отметкой «Выгрузка без склада».</div><div class="archive-toolbar">${search(u.q,'Номер, клиент, устройство, статья…')}<select id="archive-kind" aria-label="Раздел архива">${options([['transactions','Транзакции'],['orders','Заказы'],['stock','Исходный склад']],kind)}</select></div><section id="archive-results" class="panel"><div class="table-scroll"><table><thead><tr><th>Дата / код</th><th>Локация / назначение</th><th>Данные</th><th>Сумма</th><th></th></tr></thead><tbody>${a.records.map(r=>`<tr><td>${e(kind==='stock'?r.externalId||r.sourceCode:date(r.at||r.createdAt,true))}<div class="cell-sub">${e(r.document||r.number||'')}</div></td><td>${e(r.location||'Не указана')}<div class="cell-sub">${e(r.category||r.device||r.name)}</div></td><td>${e(r.description||r.customer||r.model||'')}<div class="cell-sub">${e(r.method||r.phone||'')}</div></td><td class="money">${rub(kind==='transactions'?r.signedKopeks:kind==='stock'?r.unitCost:total(r))}</td><td>${btn('archive-record','Исходные поля',`data-id="${e(r.id)}"`,'sm')}</td></tr>`).join('')||'<tr><td colspan="5">Нет записей в выбранном разделе.</td></tr>'}</tbody></table></div><div class="archive-pagination"><span class="small muted">${a.total?Number(u.archiveOffset||0)+1:0}–${Number(u.archiveOffset||0)+a.records.length} из ${a.total}</span><div>${Number(u.archiveOffset||0)>0?btn('archive-page','← Назад',`data-offset="${Math.max(0,Number(u.archiveOffset)-100)}"`,'sm'):''}${Number(u.archiveOffset||0)+100<a.total?btn('archive-page','Далее →',`data-offset="${Number(u.archiveOffset||0)+100}"`,'sm'):''}</div></div></section><section class="panel spaced"><div class="panel-body"><h3>Загрузка подготовленной выгрузки</h3><p class="small muted" style="margin:12px 0">JSON-пакет переносится в рабочую базу порциями. Повтор того же файла не создаёт дубликаты и не восстанавливает уже израсходованный остаток.</p><input type="file" id="migration-bundle" accept="application/json,.json" aria-label="Подготовленный пакет LiveSklad"></div></section>`;}
+export function archiveView(s,u){
+  const counts=s.legacyCounts||{},archive=u.archive||{total:0,records:[]},kind=u.archiveKind||'transactions',offset=Number(u.archiveOffset||0);
+  const kinds=[['transactions','Транзакции'],['orders','Заказы'],['stock','Исходный склад']];
+  return pageHeading('Архив LiveSklad','')+`<div class="archive-toolbar">${search(u.q,'Номер, клиент, устройство, статья…')}
+    <select id="archive-kind" aria-label="Раздел архива">${options(kinds,kind)}</select>
+    <span class="small muted">Заказы ${counts.orders||0} · Транзакции ${counts.transactions||0} · Остатки ${counts.stock||0}</span></div>
+    <section id="archive-results" class="panel"><div class="table-scroll"><table><thead><tr><th>Дата / код</th><th>Локация / назначение</th>
+    <th>Данные</th><th class="money">Сумма</th><th><span class="sr-only">Действия</span></th></tr></thead><tbody>
+    ${archive.records.map(record=>`<tr><td>${e(kind==='stock'?record.externalId||record.sourceCode:date(record.at||record.createdAt,true))}<span class="cell-sub">${e(record.document||record.number||'')}</span></td>
+      <td>${e(record.location||'Не указана')}<span class="cell-sub">${e(record.category||record.device||record.name)}</span></td>
+      <td>${e(record.description||record.customer||record.model||'')}<span class="cell-sub">${e(record.method||record.phone||'')}</span></td>
+      <td class="money">${rub(kind==='transactions'?record.signedKopeks:kind==='stock'?record.unitCost:total(record))}</td>
+      <td>${btn('archive-record','Исходные поля',`data-id="${e(record.id)}"`,'sm')}</td></tr>`).join('')||'<tr><td colspan="5">Нет записей в выбранном разделе.</td></tr>'}</tbody></table></div>
+    <div class="archive-pagination"><span>${archive.total?offset+1:0}–${offset+archive.records.length} из ${archive.total}</span><div>
+      ${offset>0?btn('archive-page','Назад',`data-offset="${Math.max(0,offset-100)}"`,'sm'):''}
+      ${offset+100<archive.total?btn('archive-page','Далее',`data-offset="${offset+100}"`,'sm'):''}</div></div></section>
+    <section class="settings-layout spaced"><div class="panel-heading"><h2>Загрузка подготовленной выгрузки</h2></div>
+      ${filePicker('migration-bundle','Подготовленный пакет LiveSklad','application/json,.json')}
+      <p class="analytics-note">Импорт принимает подготовленный JSON. Исторические операции отображаются отдельно от текущих касс.</p></section>`;
+}
 export function archiveDetail(r){
   const fields=r.sourceFields,ready=r.status==='ready';
   const summary=notice(ready?'Заказ перенесён из LiveSklad. При выдаче учтём уже внесённую оплату.':'Историческая запись из LiveSklad.')

@@ -2,24 +2,145 @@ import {salesView} from './sales-ui.js';
 import {currentMonthOverview,financeView,reportsView} from './reports.js';
 import {modelCatalog} from './repair-flow.js';
 import {payrollView} from './payroll.js';
+import {purchasesView} from './purchases-ui.js';
 import {launchSection} from './launch.js';
-import {publicOffers} from './supplier-ui.js';
 import {adaptiveMatch} from './adaptive-search.js';
 import {archiveView} from './legacy-ui.js';
 import {ordersView,filteredOrders} from './orders-list.js';
+import {ACTIVE,total,paid,available,reserved,norm,purchaseTotal,purchasePaid,rub} from './shared.js';
+import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input} from './ui-utils.js';
+
 export {ordersView,filteredOrders};
-import { ACTIVE, total, paid, available, reserved, norm, purchaseTotal, purchasePaid } from './shared.js';
-import {e,icon,btn,badge,statusBadge,initials,date,search,empty,notice,pageHeading,stat,field,input} from './ui-utils.js';
 export const orderAttrs=id=>`data-id="${e(id)}"`;
-function ordersStats(s){const active=s.orders.filter(o=>ACTIVE.includes(o.status));return `<div class="stats-grid">${stat('В работе',active.filter(o=>['new','diagnostics','approval','repair'].includes(o.status)).length,'принятые и текущие ремонты','wrench','blue')}${stat('Ожидают запчасти',active.filter(o=>o.status==='waiting').length,'контроль закупок и поставок','truck','orange')}${stat('Готовы к выдаче',active.filter(o=>o.status==='ready').length,'можно связаться с клиентами','check','green')}${stat('К получению',e(new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(active.reduce((n,o)=>n+Math.max(0,total(o)-paid(s,o.id)),0)/100))+' ₽','остаток оплаты активных заказов','wallet','violet','money-card')}</div>`;}
-const money=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:n%100?2:0}).format(n/100)+' ₽';
-export function stockView(s,u){const rows=s.stock.filter(p=>adaptiveMatch(u.q,[p.name,p.model,p.sku].join(' '),{protectModel:true})&&(!u.low||available(s,p)<=p.minStock));const m=s.movements.filter(p=>norm([p.name,p.sku,p.reason].join(' ')).includes(norm(u.q)));return pageHeading('Склад','Остатки, резервы и вся история движения деталей',btn('export-stock',`${icon('export')}Экспорт`)+btn('stock-intake',`${icon('plus')}Оприходовать`,'','primary'))+`<div class="stats-grid">${stat('Стоимость остатков',money(s.stock.reduce((n,p)=>n+p.unitCost*p.quantity,0)),'по закупочной стоимости','box','blue','money-card')}${stat('Свободно',s.stock.reduce((n,p)=>n+available(s,p),0)+' шт.','доступно для новых ремонтов','check','green')}${stat('В резерве',s.stock.reduce((n,p)=>n+reserved(s,p.id),0)+' шт.','под конкретные заказы','orders','violet')}${stat('Требуют пополнения',s.stock.filter(p=>available(s,p)<=p.minStock).length,'остаток ниже минимального','truck','orange')}</div><section class="panel"><div class="table-toolbar">${search(u.q,'Название, модель или артикул')}<label class="check-line"><input id="low-filter" type="checkbox" ${u.low?'checked':''}>Только мало на складе</label></div><div class="tabs">${[['stock','Остатки'],['movements','Движения']].map(([k,v])=>`<button class="tab ${u.stockTab===k?'active':''}" data-action="stock-tab" data-tab="${k}">${v}<span>${k==='stock'?s.stock.length:s.movements.length}</span></button>`).join('')}</div>${u.stockTab==='movements'?(m.length?`<div class="table-scroll"><table><thead><tr><th>Дата</th><th>Деталь</th><th>Операция</th><th>Количество</th><th>Основание</th></tr></thead><tbody>${m.map(p=>`<tr><td class="muted">${date(p.at,true)}</td><td><div class="cell-title">${e(p.name)}</div><div class="cell-sub">${e(p.sku)}</div></td><td>${badge(({receipt:'Поступление',installation:'Установка',writeoff:'Списание',sale:'Продажа',sale_return:'Возврат продажи'})[p.kind],p.delta>0?'green':'orange')}</td><td class="money ${p.delta>0?'positive':'negative'}">${p.delta>0?'+':''}${p.delta} шт.</td><td class="muted">${e(p.reason)}</td></tr>`).join('')}</tbody></table></div>`:empty('Движений пока нет','Поступления, установки и списания будут отображаться здесь.')):(rows.length?`<div class="table-scroll"><table><thead><tr><th>Деталь / артикул</th><th>Расположение</th><th>Остаток</th><th>Резерв</th><th>Доступно</th><th>Закупка</th><th>Для клиента</th><th></th></tr></thead><tbody>${rows.map(p=>`<tr><td><div class="cell-title">${e(p.name)}</div><div class="cell-sub">${e(p.sku)} · ${e(p.model)}</div></td><td class="muted">${e(p.location)}</td><td class="money">${p.quantity}</td><td class="muted">${reserved(s,p.id)||'—'}</td><td>${badge(available(s,p)+' шт.',available(s,p)<=p.minStock?'orange':'green')}</td><td class="money">${money(p.unitCost)}</td><td class="money">${money(p.saleKopeks)}</td><td>${btn('stock-detail','Открыть',orderAttrs(p.id),'sm')}</td></tr>`).join('')}</tbody></table></div>`:empty('Склад пока пуст','Оприходуйте свои детали или примите закупку. Резервы под ремонты считаются автоматически.',btn('stock-intake','Добавить поступление','','primary')))}</section>`;}
-export function partsView(s,u){return pageHeading('Стоимость ремонта','Введите модель — все детали и варианты цены появятся автоматически',btn('catalog-import',icon('upload')+'Загрузить прайс'))+'<section class="panel"><div class="table-toolbar">'+search(u.q,'Например, iPhone 15 Pro',true)+'</div><div class="panel-body" id="parts-model">'+modelCatalog(s,u.q,u.detailSearch||'',{...u,pricingHistory:u.pricingHistory||[]})+'</div></section>';}
-function integrations(){return [['S48','Smart-48','Публичный поиск по модели и импорт прайса. Персональная цена и отправка не подключены.'],['Л','Либерти','Публичный поиск по модели и общая корзина. Наличие в Липецке и оформление не подтверждены.'],['LS','LiveSklad','История перенесена из XLSX. Текущие изменения и выплаты из LiveSklad не синхронизируются.']].map(([logo,name,copy])=>`<div class="integration-row"><span class="supplier-logo">${logo}</span><div><h3>${name}</h3><p class="connection-copy">${copy}</p></div>${badge('Не подключён','gray')}</div>`).join('');}
-function offerCard(p,source,s){const own=source==='stock';const stale=p.updatedAt&&Date.now()-Date.parse(p.updatedAt)>48*3600000;return `<article class="offer-card ${own?'best':''}"><div class="offer-top"><span class="supplier-tag">${own?icon('box','sm')+' Свой склад':e(p.supplier)}</span>${badge(own?'В сервисе':p.stock===0?'Нет в прайсе':'По прайсу',own?'green':p.stock===0?'gray':'blue')}</div><h3 class="offer-title">${e(p.name)}</h3><div class="offer-meta">Артикул ${e(p.sku)} · ${e(p.model)}<br>${own?`Доступно ${available(s,p)} шт. · ${e(p.location)}`:`Остаток в прайсе: ${p.stock} шт. · ${e(p.quality)}<br>Дата цены: ${p.updatedAt?date(p.updatedAt,true):'неизвестна'}${stale?' · возможно устарела':''}<br>Ценовая группа: ${e(p.priceScope)}`}</div><div class="offer-bottom"><div><div class="offer-price money">${money(own?p.unitCost:p.price)}</div><span class="muted small">${own?'Закупочная стоимость':'Из загруженного прайса'}</span></div>${btn('part-select','В ремонт '+icon('plus'),`data-id="${e(p.id)}" data-source="${source}" ${!own&&p.stock===0?'disabled':''}`,'sm primary')}</div></article>`;}
-export function purchasesView(s,u){const rows=s.purchases.filter(b=>(u.purchaseStatus==='all'||u.purchaseStatus==='active'&&['draft','ordered','partial'].includes(b.status)||b.status===u.purchaseStatus)&&norm([b.supplier,b.reference,b.number,...b.lines.map(l=>l.name)].join(' ')).includes(norm(u.q)));const labels={draft:['Черновик','gray'],ordered:['Ожидаем поставку','orange'],partial:['Частично получено','amber'],received:['Поступило','green'],cancelled:['Отменена','gray']};return pageHeading('Закупки','От потребности в детали до поступления и оплаты',btn('nav',`${icon('search')}Найти запчасть`,'data-page="parts"','primary'))+notice('Черновики формируются из ремонтов и объединяются по поставщику. Перед оформлением перепроверьте цены и наличие общей корзины. Либерти: готовим список оператору; Smart-48: автоматическая корзина требует подключения кабинета.')+`<div class="panel"><div class="table-toolbar">${search(u.q,'Поставщик, номер или деталь')}<span class="small muted">${s.purchases.filter(b=>['ordered','partial'].includes(b.status)).length} поставок в ожидании</span></div><div class="tabs">${[['active','Активные'],['draft','Черновики'],['received','Полученные'],['all','Все закупки']].map(([k,v])=>`<button class="tab ${u.purchaseStatus===k?'active':''}" data-action="purchase-filter" data-status="${k}">${v}</button>`).join('')}</div>${rows.length?rows.map(b=>`<article class="purchase-card"><div class="purchase-head"><div><h3>З-${String(b.number).padStart(4,'0')} <span class="muted">·</span> ${e(b.supplier)}</h3><div class="cell-sub">Создана ${date(b.createdAt)}${b.reference?' · Заказ поставщика '+e(b.reference):''}</div></div>${badge(...labels[b.status])}</div><div class="purchase-lines">${b.lines.map(l=>`<div class="purchase-line"><div>${e(l.name)}<div class="cell-sub">${e(l.sku)} · ${btn('order','#'+s.orders.find(o=>o.id===l.orderId)?.number,orderAttrs(l.orderId),'sm ghost')}</div></div><span class="money">${l.quantity} × ${money(l.unitCost)}${l.received?`<div class="cell-sub positive">Получено ${l.received}</div>`:''}</span></div>`).join('')}</div><div class="purchase-meta"><span>Сумма <b class="money">${money(purchaseTotal(b))}</b></span><span>Оплачено <b class="money">${money(purchasePaid(s,b.id))}</b></span><span>Ожидаем: <b>${b.eta?date(b.eta):'срок не указан'}</b></span></div><div class="purchase-actions spaced">${btn('purchase-copy',icon('export')+'Список закупки',orderAttrs(b.id),'sm')}${b.status==='draft'?btn('purchase-checkout','Проверить и заказать',orderAttrs(b.id),'sm primary')+btn('purchase-confirm','Уже оформлено вручную',orderAttrs(b.id),'sm'):''}${['ordered','partial'].includes(b.status)?btn('purchase-receive','Принять поставку',orderAttrs(b.id),'sm primary'):''}${['ordered','partial','received'].includes(b.status)&&purchaseTotal(b)>purchasePaid(s,b.id)?btn('purchase-pay','Учесть оплату',orderAttrs(b.id),'sm'):''}</div></article>`).join(''):empty('Активных закупок нет','Добавьте деталь из прайса в ремонт — закупка появится автоматически.',btn('nav','Перейти к запчастям','data-page="parts"','primary'))}</div>`;}
-export function clientGroups(s){const map=new Map();for(const o of s.orders){const digits=String(o.phone||'').replace(/\D/g,'');const key=digits.length>=7?digits:'order:'+o.id;if(!map.has(key))map.set(key,{key,name:o.customer,phone:o.phone,orders:[]});map.get(key).orders.push(o);}return [...map.values()];}
-export function clientsView(s,u){const rows=clientGroups(s).filter(c=>norm(c.name+c.phone).includes(norm(u.q)));return pageHeading('Клиенты','История устройств, обращений и оплат без повторного ввода')+`<section class="panel"><div class="table-toolbar">${search(u.q,'Имя или телефон')}<span class="small muted">${rows.length} клиентов</span></div>${rows.length?`<div class="table-scroll"><table><thead><tr><th>Клиент</th><th>Телефон</th><th>Ремонтов</th><th>Оплачено</th><th>Последнее обращение</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr class="clickable" data-action="client" data-key="${e(c.key)}"><td><div class="client-name"><span class="avatar">${e(initials(c.name))}</span><strong>${e(c.name)}</strong></div></td><td class="muted">${e(c.phone||'Не указан')}</td><td>${c.orders.length}</td><td class="money">${money(c.orders.reduce((n,o)=>n+paid(s,o.id),0))}</td><td class="muted">${date(c.orders[0].createdAt)}</td><td>${icon('chevron','sm')}</td></tr>`).join('')}</tbody></table></div>`:empty('Клиентская база пока пуста','Клиенты добавляются при приёмке устройства. Следующие обращения будут связаны по телефону.')}</section>`;}
-export function settingsView(s,u={}){return pageHeading('Настройки','Данные сервиса, мастера и базовая стоимость работы')+`<form id="settings-form" class="panel settings-layout"><div class="settings-section"><h3>Документы</h3><div class="form-grid">${field('Срок гарантии',input('warrantyText',s.settings.warrantyText||'','text','maxlength="200"'))}${field('Условия гарантии',`<textarea name="warrantyTerms" maxlength="4000">${e(s.settings.warrantyTerms||'')}</textarea>`)}${field('Условия приёма',`<textarea name="intakeTerms" maxlength="4000">${e(s.settings.intakeTerms||'')}</textarea>`,'wide')}</div></div><div class="settings-section"><h3>Сервисный центр</h3><div class="form-grid">${field('Название',input('name',s.settings.name,'text','required maxlength="100"'))}${field('Город',input('city',s.settings.city,'text','required maxlength="100"'))}${field('Адрес для печатной квитанции',input('address',s.settings.address),true)}${field('Телефон сервиса',input('phone',s.settings.phone),true)}</div></div><div class="settings-section"><h3>Рабочий процесс</h3><div class="form-grid">${field('Мастера через запятую',input('employees',s.settings.employees.join(', '),'text','required'),true)}${field('Работы по умолчанию, ₽',input('defaultLabor',s.settings.defaultLabor/100,'number','required min="0" step="0.01"'))}</div><p class="analytics-note">Сумму можно изменить в каждом ремонте. Это список ответственных, без отдельных учётных записей и прав доступа сотрудников.</p></div><div class="settings-footer"><div class="form-error" role="alert"></div><button class="btn primary" type="submit">${icon('check')}Сохранить настройки</button></div></form><div class="panel settings-layout spaced"><div class="panel-heading"><h2>Данные и подключения</h2></div><div class="panel-body">${notice('Заказы, склад и финансы сохраняются на сервере. Демо и рабочая база разделены. Выгрузка содержит данные клиентов — храните её в надёжном месте.')}${integrations()}</div></div>${launchSection(s,u.mode||'real')}`;}
-export function overviewView(s,u){const active=s.orders.filter(o=>ACTIVE.includes(o.status));const ready=active.filter(o=>o.status==='ready');return pageHeading('Рабочий стол','Главное по сервису на '+new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'Europe/Moscow'}),btn('intake',icon('plus')+'Принять устройство','','primary'))+currentMonthOverview(u)+ordersStats(s)+`<div class="two-col"><section class="panel"><div class="panel-heading"><h2>Готовы к выдаче</h2>${badge(String(ready.length),ready.length?"green":"gray")}</div><div class="panel-body">${ready.slice(0,6).map(o=>`<div class="attention-row"><span class="stat-icon ${o.status==='ready'?'green':'orange'}">${icon(o.status==='ready'?'check':'clock')}</span><div><h3>#${o.number} · ${e(o.device)}</h3><p>${e(o.customer)} · ${date(o.createdAt,true)}</p></div>${btn('order','Открыть',orderAttrs(o.id),'sm')}</div>`).join('')||empty('Всё спокойно','Просроченные и готовые к выдаче заказы появятся здесь.')}</div></section><section class="panel"><div class="panel-heading"><h2>Загрузка мастеров</h2></div><div class="panel-body">${s.settings.employees.map(master=>{const n=active.filter(o=>o.master===master).length;return `<div class="summary-row"><span>${e(master)}</span><strong>${n} заказов</strong></div><div class="progress-track"><span style="width:${Math.min(100,n/Math.max(active.length,1)*100)}%"></span></div>`;}).join('')}<div class="summary-row total"><span>Ожидают оплату поставщикам</span><strong style="font-size:19px">${money(s.purchases.filter(b=>['ordered','partial','received'].includes(b.status)).reduce((n,b)=>n+purchaseTotal(b)-purchasePaid(s,b.id),0))}</strong></div>${btn('nav','Открыть закупки '+icon('arrow'),'data-page="purchases"','sm ghost')}</div></section></div><section class="panel spaced"><div class="panel-heading"><h2>Последние действия</h2>${btn('activity','Вся история','','sm ghost')}</div><div class="panel-body">${s.activity.slice(0,7).map(a=>`<div class="attention-row"><span class="stat-icon blue">${icon('check')}</span><div><h3>${e(a.message)}</h3><p>${date(a.at,true)} · ${e(a.actor)}</p></div></div>`).join('')||'<p class="small muted">Здесь будет история работы команды.</p>'}</div></section>`;}
-export function renderPage(s,u){return ({sales:salesView,payroll:payrollView,archive:archiveView,orders:ordersView,overview:overviewView,stock:stockView,parts:partsView,purchases:purchasesView,finance:financeView,reports:reportsView,clients:clientsView,settings:settingsView})[u.page](s,u);}
+
+const stockTabs=[['stock','Остатки'],['movements','Движения']];
+const movementNames={
+  receipt:'Поступление',installation:'Установка','installation-reversal':'Возврат в резерв',
+  writeoff:'Списание',sale:'Продажа',sale_return:'Возврат продажи',
+};
+
+function stockTable(s,rows){
+  if(!rows.length)return empty('Запчасти не найдены','Проверьте поиск и фильтр остатка.');
+  return `<div class="table-scroll stock-scroll"><table><thead><tr><th>Деталь / артикул</th><th>Расположение</th>
+    <th class="numeric">Остаток</th><th class="numeric">Резерв</th><th class="numeric">Доступно</th>
+    <th class="money">Закупка</th><th class="money">Для клиента</th><th><span class="sr-only">Действия</span></th></tr></thead>
+    <tbody>${rows.map(p=>{
+      const free=available(s,p);
+      return `<tr data-action="stock-detail" ${orderAttrs(p.id)}><td><span class="cell-title">${e(p.name)}</span><small class="cell-sub">${e([p.sku,p.model].filter(Boolean).join(' · '))}</small></td>
+        <td>${e(p.location)}</td><td class="numeric">${p.quantity}</td><td class="numeric">${reserved(s,p.id)||'—'}</td>
+        <td class="numeric">${free<=p.minStock?badge(free,'orange'):free}</td><td class="money">${rub(p.unitCost)}</td>
+        <td class="money">${rub(p.saleKopeks)}</td><td>${btn('stock-detail','Открыть',orderAttrs(p.id),'sm ghost')}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+
+function movementTable(rows){
+  if(!rows.length)return empty('Движения не найдены','Поступления, установки и списания появятся здесь.');
+  return `<div class="table-scroll stock-scroll"><table><thead><tr><th>Дата</th><th>Деталь</th><th>Операция</th>
+    <th class="numeric">Количество</th><th>Основание</th></tr></thead><tbody>${rows.map(m=>`<tr>
+      <td>${date(m.at,true)}</td><td>${e(m.name)}<small class="cell-sub">${e(m.sku)}</small></td><td>${e(movementNames[m.kind]||m.kind)}</td>
+      <td class="numeric ${m.delta>0?'positive':'negative'}">${m.delta>0?'+':''}${m.delta} шт.</td><td>${e(m.reason)}</td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
+export function stockView(s,u){
+  const withParts={orders:s.orders.filter(o=>o.parts?.length)};
+  const rows=s.stock.filter(p=>adaptiveMatch(u.q,[p.name,p.model,p.sku].join(' '),{protectModel:true})&&(!u.low||available(withParts,p)<=p.minStock));
+  const movements=s.movements.filter(m=>norm([m.name,m.sku,m.reason].join(' ')).includes(norm(u.q)));
+  const totals=s.stock.reduce((result,p)=>{
+    const held=reserved(withParts,p.id);
+    result.value+=p.unitCost*p.quantity;
+    result.held+=held;
+    result.free+=p.quantity-held;
+    if(p.quantity-held<=p.minStock)result.low++;
+    return result;
+  },{value:0,held:0,free:0,low:0});
+  const actions=btn('stock-intake',icon('plus')+'Добавить поступление','','primary')+btn('export-stock',icon('export')+'Экспорт');
+  return pageHeading('Склад','',actions)+`<section class="inventory-page">
+    <div class="table-toolbar">${search(u.q,'Название, модель или артикул')}<div class="tabs" aria-label="Разделы склада">
+    ${stockTabs.map(([key,label])=>`<button class="tab ${u.stockTab===key?'active':''}" data-action="stock-tab" data-tab="${key}" aria-pressed="${u.stockTab===key}">${label}<span>${key==='stock'?s.stock.length:s.movements.length}</span></button>`).join('')}</div>
+    <label class="check-line"><input id="low-filter" type="checkbox" ${u.low?'checked':''}>Низкий остаток</label></div>
+    ${u.stockTab==='movements'?movementTable(movements):s.stock.length?stockTable(withParts,rows):empty('Склад пока пуст','Добавьте поступление или примите поставку.')}
+    <dl class="stats-grid stock-summary">${stat('Стоимость остатков',rub(totals.value),'По закупочной цене')}${stat('Свободно',totals.free+' шт.')}
+    ${stat('В резерве',totals.held+' шт.')}${stat('Требуют пополнения',totals.low)}</dl></section>`;
+}
+
+export function partsView(s,u){
+  return pageHeading('Стоимость ремонта','',btn('catalog-import',icon('upload')+'Загрузить прайс'))+
+    `<section class="quote-workspace"><div class="table-toolbar">${search(u.q,'Модель устройства',true)}</div>
+      <div id="parts-model">${modelCatalog(s,u.q,u.detailSearch||'',u)}</div></section>`;
+}
+
+export function clientGroups(s){
+  const map=new Map();
+  for(const order of s.orders){
+    const digits=String(order.phone||'').replace(/\D/g,'');
+    const key=digits.length>=7?digits:'order:'+order.id;
+    if(!map.has(key))map.set(key,{key,name:order.customer,phone:order.phone,orders:[]});
+    map.get(key).orders.push(order);
+  }
+  return [...map.values()];
+}
+
+export function clientsView(s,u){
+  const rows=clientGroups(s).filter(c=>norm(c.name+c.phone).includes(norm(u.q)));
+  return pageHeading('Клиенты','')+`<div class="table-toolbar">${search(u.q,'Имя или телефон')}<span class="small muted">Найдено: ${rows.length}</span></div>
+    ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Клиент</th><th>Телефон</th><th class="numeric">Ремонтов</th>
+      <th class="money">Оплачено</th><th>Последнее обращение</th></tr></thead><tbody>${rows.map(c=>`<tr data-action="client" data-key="${e(c.key)}">
+      <td>${btn('client',e(c.name),`data-key="${e(c.key)}"`,'sm ghost')}</td><td>${e(c.phone||'—')}</td><td class="numeric">${c.orders.length}</td>
+      <td class="money">${rub(c.orders.reduce((n,o)=>n+paid(s,o.id),0))}</td><td>${date(c.orders[0].createdAt)}</td></tr>`).join('')}</tbody></table></div>`
+      :empty('Клиенты не найдены','Клиенты добавляются при приёмке устройства.')}`;
+}
+
+function integrations(){
+  const rows=[
+    ['Smart48','Публичный поиск и импорт прайса','Личный кабинет'],
+    ['Liberty Parts','Публичный поиск и корзина закупок','Личный кабинет'],
+    ['LiveSklad','История из выгрузок XLSX','Синхронизация'],
+  ];
+  return `<div class="table-scroll"><table><thead><tr><th>Источник</th><th>Доступно</th><th>Требует подключения</th></tr></thead>
+    <tbody>${rows.map(row=>`<tr>${row.map(cell=>`<td>${e(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+export function settingsView(s,u={}){
+  const cfg=s.settings;
+  return pageHeading('Настройки','')+`<form id="settings-form" class="settings-layout">
+    <section class="settings-section"><h2>Документы</h2><div class="form-grid">${field('Срок гарантии',input('warrantyText',cfg.warrantyText||'','text','maxlength="200"'))}
+      ${field('Условия гарантии',`<textarea name="warrantyTerms" maxlength="4000">${e(cfg.warrantyTerms||'')}</textarea>`)}
+      ${field('Условия приёма',`<textarea name="intakeTerms" maxlength="4000">${e(cfg.intakeTerms||'')}</textarea>`,true)}</div></section>
+    <section class="settings-section"><h2>Сервисный центр</h2><div class="form-grid">${field('Название',input('name',cfg.name,'text','required maxlength="100"'))}
+      ${field('Город',input('city',cfg.city,'text','required maxlength="100"'))}
+      ${field('Адрес для печатной квитанции',input('address',cfg.address),true)}${field('Телефон сервиса',input('phone',cfg.phone),true)}</div></section>
+    <section class="settings-section"><h2>Рабочий процесс</h2><div class="form-grid">${field('Мастера через запятую',input('employees',cfg.employees.join(', '),'text','required'),true)}
+      ${field('Работы по умолчанию, ₽',input('defaultLabor',cfg.defaultLabor/100,'number','required min="0" step="0.01"'))}</div></section>
+    <div class="settings-footer"><div class="form-error" role="alert"></div><button class="btn primary" type="submit">Сохранить настройки</button></div></form>
+    <section class="panel settings-layout spaced"><div class="panel-heading"><h2>Подключения</h2></div>${integrations()}</section>${launchSection(s,u.mode||'real')}`;
+}
+
+function readyOrders(orders){
+  if(!orders.length)return empty('Готовых заказов пока нет','');
+  return `<div class="table-scroll overview-table"><table><thead><tr><th>Заказ</th><th>Устройство</th><th>Клиент</th><th><span class="sr-only">Действия</span></th></tr></thead>
+    <tbody>${orders.slice(0,6).map(o=>`<tr><td>${e(o.number)}</td><td>${e(o.device)}</td><td>${e(o.customer)}</td><td>${btn('order','Открыть',orderAttrs(o.id),'sm ghost')}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+export function overviewView(s,u){
+  const active=s.orders.filter(o=>ACTIVE.includes(o.status)),ready=active.filter(o=>o.status==='ready');
+  const due=active.reduce((n,o)=>n+Math.max(0,total(o)-paid(s,o.id)),0);
+  const supplyDue=s.purchases.filter(b=>['ordered','partial','received'].includes(b.status)).reduce((n,b)=>n+purchaseTotal(b)-purchasePaid(s,b.id),0);
+  return pageHeading('Рабочий стол','',btn('intake',icon('plus')+'Принять устройство','','primary'))+currentMonthOverview(u)+`
+    <section class="panel"><div class="panel-heading"><h2>Актуальные заказы</h2></div><dl class="stats-grid">
+      ${stat('В работе',active.filter(o=>['new','diagnostics','approval','repair'].includes(o.status)).length)}
+      ${stat('Ожидают запчасти',active.filter(o=>o.status==='waiting').length)}${stat('Готовы к выдаче',ready.length)}
+      ${stat('К получению',rub(due),'Остаток оплаты активных заказов')}</dl></section>
+    <div class="two-col"><section class="panel"><div class="panel-heading"><h2>Готовы к выдаче</h2></div>${readyOrders(ready)}</section>
+    <section class="panel"><div class="panel-heading"><h2>Загрузка мастеров</h2></div><div class="panel-body">
+      ${s.settings.employees.map(master=>`<div class="summary-row"><span>${e(master)}</span><strong>${active.filter(o=>o.master===master).length} заказов</strong></div>`).join('')}
+      <div class="summary-row total"><span>К оплате поставщикам</span><strong>${rub(supplyDue)}</strong></div>
+      ${btn('nav','Открыть закупки','data-page="purchases"','sm ghost')}</div></section></div>
+    <section class="panel spaced"><div class="panel-heading"><h2>Последние действия</h2>${btn('activity','Вся история','','sm')}</div><div class="panel-body">
+      ${s.activity.slice(0,7).map(a=>`<div class="attention-row"><div><h3>${e(a.message)}</h3><p>${date(a.at,true)} · ${e(a.actor)}</p></div></div>`).join('')||'<p class="small muted">Действий пока нет.</p>'}</div></section>`;
+}
+
+export function renderPage(s,u){
+  return ({sales:salesView,payroll:payrollView,archive:archiveView,orders:ordersView,overview:overviewView,stock:stockView,
+    parts:partsView,purchases:purchasesView,finance:financeView,reports:reportsView,clients:clientsView,settings:settingsView})[u.page](s,u);
+}

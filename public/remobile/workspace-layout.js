@@ -1,24 +1,27 @@
 import {e,icon} from './ui-utils.js';
 
 const navigation=[
-  ['overview','Главная','grid'],['orders','Заказы','orders'],['sales','Продажи','wallet'],
+  ['overview','Главная','grid'],['orders','Заказы','orders'],['sales','Продажи','tag'],
   ['stock','Склад','box'],['parts','Прайсы','search'],['purchases','Закупки','truck'],
-  ['finance','Финансы','wallet'],['reports','Аналитика','grid'],['clients','Клиенты','users'],
-  ['archive','Архив импорта','orders'],['settings','Настройки','settings'],
+  ['finance','Финансы','wallet'],['reports','Аналитика','chart'],['clients','Клиенты','users'],
+  ['archive','Архив импорта','table'],['settings','Настройки','settings'],
 ];
 
 export function layout(s,u,mode,body){
   const activePage=navigation.find(([key])=>u.page===key)?.[1]||(u.page==='payroll'?'Зарплата':'Remobile');
   const nav=navigation.map(([key,name,glyph])=>{
     const active=u.page===key||key==='finance'&&u.page==='payroll';
-    const children=key==='finance'?`<div class="workspace-subnav">${[
+    const children=key==='finance'?`<div class="workspace-subnav" aria-label="Финансы">${[
       ['cash','Кассы'],['payroll','Зарплата'],['transactions','Транзакции'],
-    ].map(([tab,label])=>`<button type="button" class="nav-item ${(tab==='payroll'?u.page==='payroll':u.page==='finance'&&(u.financeTab||'cash')===tab)?'active':''}" data-action="finance-section" data-tab="${tab}">${label}</button>`).join('')}</div>`:'';
+    ].map(([tab,label])=>{
+      const selected=tab==='payroll'?u.page==='payroll':u.page==='finance'&&(u.financeTab||'cash')===tab;
+      return `<button type="button" class="nav-item ${selected?'active':''}" data-action="finance-section" data-tab="${tab}"${selected?' aria-current="page"':''}>${label}</button>`;
+    }).join('')}</div>`:'';
     return `<div><button type="button" class="nav-item ${active?'active':''}" data-action="nav" data-page="${key}"${active?' aria-current="page"':''}>${icon(glyph)}<span>${name}</span></button>${children}</div>`;
   }).join('');
   return `<div class="app-shell"><div class="mobile-nav-backdrop ${u.mobile?'show':''}" data-action="mobile-close"></div>
     <aside class="sidebar ${u.mobile?'open':''}">
-      <a class="brand" href="#" data-action="nav" data-page="orders"><span class="brand-symbol">r</span>Remobile</a>
+      <a class="brand" href="#" data-action="nav" data-page="orders"><span class="brand-symbol" aria-hidden="true">r</span>Remobile</a>
       <nav class="workspace-nav" aria-label="Разделы">${nav}</nav>
       <div class="sidebar-bottom">
         <button type="button" class="nav-item" data-action="activity">${icon('bell')}История</button>
