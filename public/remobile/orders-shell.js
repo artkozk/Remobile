@@ -21,6 +21,7 @@ const drawings={
   filter:'M4 5h16v2l-6.3 6.3V18l-3.4 1.6v-6.3L4 7z',
   export:'M5 5h4m6 0h4v14H5V5m7-2v11m-3-3 3 3 3-3',
   down:'m6 9 6 6 6-6',
+  close:'m6 6 12 12M18 6 6 18',
   check:'m5 12 4 4 10-10',
   arrow:'M5 12h14m-6-6 6 6-6 6',
   person:'M12 4a3.3 3.3 0 1 0 0 6.6A3.3 3.3 0 0 0 12 4zm-6 14v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1z',
@@ -29,23 +30,26 @@ const drawings={
 export const deskIcon=(name)=>`<svg class="desk-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${drawings[name]}"/></svg>`;
 
 export function ordersLayout(u,mode,body,navigation,financeSections){
+  const financeLinks=financeSections.map(([tab,text])=>
+    `<button type="button" class="desk-nav-item" data-action="finance-section" data-tab="${tab}">${e(text)}</button>`).join('');
   const nav=navigation.map(([key,label,icon])=>{
     const active=key==='orders';
-    return `<div><button type="button" class="desk-nav-item ${active?'is-current':''}" data-action="nav" data-page="${key}"${active?' aria-current="page"':''}>
+    return `<div class="desk-nav-group"><button type="button" class="desk-nav-item ${active?'is-current':''}" title="${e(label)}" data-action="nav" data-page="${key}"${active?' aria-current="page"':''}>
       ${deskIcon(key==='parts'?'magnifier':icon)}<span>${e(label)}</span></button>
-      ${key==='finance'?`<div class="desk-nav-children" aria-label="Финансы">${financeSections.map(([tab,text])=>
-        `<button type="button" class="desk-nav-item" data-action="finance-section" data-tab="${tab}">${e(text)}</button>`).join('')}</div>`:''}</div>`;
+      ${key==='finance'?`<div class="desk-nav-children" aria-label="Разделы финансов">${financeLinks}</div>
+      <details class="desk-compact-finance"><summary title="Разделы финансов">${deskIcon('down')}<span class="sr-only">Разделы финансов</span></summary>
+      <div class="desk-finance-menu">${financeLinks}</div></details>`:''}</div>`;
   }).join('');
   return `<div class="order-desk">
     <div class="mobile-nav-backdrop ${u.mobile?'show':''}" data-action="mobile-close"></div>
     <aside class="sidebar desk-sidebar ${u.mobile?'open':''}">
-      <a class="desk-brand" href="#" data-action="nav" data-page="orders">${deskIcon('brand')}<span>Remobile</span></a>
+      <a class="desk-brand" href="#" data-action="nav" data-page="orders" title="Remobile">${deskIcon('brand')}<span>Remobile</span></a>
       <nav class="desk-navigation" aria-label="Разделы">${nav}</nav>
       <div class="desk-side-foot">
-        <button type="button" class="desk-nav-item" data-action="activity">${deskIcon('bell')}История</button>
-        <button type="button" class="desk-nav-item" data-action="help">${deskIcon('help')}Помощь</button>
+        <button type="button" class="desk-nav-item" data-action="activity" title="История">${deskIcon('bell')}<span>История</span></button>
+        <button type="button" class="desk-nav-item" data-action="help" title="Помощь">${deskIcon('help')}<span>Помощь</span></button>
         <div class="desk-session"><button type="button" class="desk-icon-button" data-action="refresh" aria-label="Обновить базу" title="Обновить базу">${deskIcon('refresh')}</button>
-          <button type="button" class="desk-text-button" data-action="mode" data-mode="${mode==='demo'?'real':'demo'}" aria-label="${mode==='demo'?'Перейти в рабочую базу':'Открыть демо'}">${mode==='demo'?'Демо · выйти':'Рабочая база'}</button></div>
+          <button type="button" class="desk-text-button" data-action="mode" data-mode="${mode==='demo'?'real':'demo'}" title="${mode==='demo'?'Перейти в рабочую базу':'Открыть демо'}" aria-label="${mode==='demo'?'Перейти в рабочую базу':'Открыть демо'}">${deskIcon('table')}<span>${mode==='demo'?'Демо · выйти':'Рабочая база'}</span></button></div>
       </div>
     </aside>
     <main class="desk-main">
