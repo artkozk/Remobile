@@ -4,13 +4,20 @@ import {e,btn,empty} from './ui-utils.js';
 import {deskIcon} from './orders-shell.js';
 
 const withoutRepair=o=>['cancelled','lost'].includes(o.status);
-const columnStorage='remobile.orders.columns';
+const columnStorage='remobile.orders.columns.v2';
+const previousColumnStorage='remobile.orders.columns';
+const previousWidths={
+  number:[76,98],status:[110,99],date:[94,110],master:[88,89],kind:[86,88],
+  deviceType:[104,110],device:[125,130],fault:[134,145],customer:[120,134],amount:[94,84],
+};
 const columns=[
-  ['number','Заказ',98],['status','Статус',99],['date','Дата приёма',110],['master','Мастер',89],
-  ['kind','Тип заказа',88],['deviceType','Тип устройства',110],['device','Устройство',130],
-  ['fault','Неисправность',145],['customer','Клиент',134],['amount','Сумма, ₽',84],
+  ['number','Заказ',112,136],['status','Статус',106,119],['date','Дата приёма',128],['master','Мастер',86,111],
+  ['kind','Тип заказа',74],['deviceType','Тип устройства',112,135],['device','Устройство',118,127],
+  ['fault','Неисправность',124,134],['customer','Клиент',134,170],['amount','Сумма, ₽',94],
 ];
 const columnMin=(key,width)=>key==='status'?95:Math.max(62,width-24);
+const compactTableWidth=columns.reduce((sum,[,,width])=>sum+width,0);
+const referenceTableWidth=1515;
 const deskDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'});
 const deskMoney=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 
@@ -26,7 +33,15 @@ function normalizeColumns(input={}){
 }
 
 export function loadOrderColumns(){
-  try{return normalizeColumns(JSON.parse(localStorage.getItem(columnStorage)));}
+  try{
+    const saved=localStorage.getItem(columnStorage);
+    if(saved)return normalizeColumns(JSON.parse(saved));
+    const previous=JSON.parse(localStorage.getItem(previousColumnStorage));
+    return normalizeColumns(Object.fromEntries(columns.map(([key])=>{
+      const {shown,width}=previous?.[key]||{};
+      return [key,{shown,width:previousWidths[key].includes(width)?undefined:width}];
+    })));
+  }
   catch{return normalizeColumns();}
 }
 
@@ -34,6 +49,19 @@ export function changeOrderColumns(current,key,change){
   const next=normalizeColumns(key?{...current,[key]:{...current[key],...change}}:undefined);
   try{localStorage.setItem(columnStorage,JSON.stringify(next));}catch{ /* The current tab still keeps its layout. */ }
   return next;
+}
+
+function columnWidth([key,,compact,wide],width){
+  if(width!==compact)return ` style="width:${width}px"`;
+  // The spare space between order details and the device keeps the right-hand fields aligned.
+  if(key==='kind')return '';
+  if(!wide)return ` style="width:${width}px"`;
+  const scale=(wide-compact)/(referenceTableWidth-compactTableWidth);
+  const sizes=`clamp(${compact}px,calc(${compact}px + (100cqw - ${compactTableWidth}px) * ${scale}),${wide}px)`;
+  const grow={master:.08,device:.32,fault:.40,customer:.20}[key];
+  return grow
+    ?` style="width:calc(${sizes} + max(0px, (100cqw - ${referenceTableWidth}px) * ${grow}))"`
+    :` style="width:${sizes}"`;
 }
 
 export function filteredOrders(s,u){
@@ -109,8 +137,8 @@ export function ordersView(s,u){
     <button type="button" class="desk-text-button desk-filter" data-action="order-filters" aria-expanded="${!!u.showFilters}">${deskIcon('filter')}Фильтры</button></div>`;
   const filters=u.showFilters?`<div class="orders-extra-filters"><label>Мастер <select id="master-filter" aria-label="Фильтр по мастеру"><option value="">Все мастера</option>${s.settings.employees.map(master=>`<option ${u.master===master?'selected':''} value="${e(master)}">${e(master)}</option>`).join('')}</select></label><label>Локация <select id="location-filter" aria-label="Локация заказов"><option value="">Все локации</option>${[...new Set(s.orders.map(o=>o.location).filter(Boolean))].map(location=>`<option value="${e(location)}" ${u.location===location?'selected':''}>${e(location)}</option>`).join('')}</select></label></div>`:'';
   const body=shown.length?`<div class="table-scroll orders-scroll"><table class="orders-table" style="--table-min:${minWidth}px">
-    <colgroup>${shownColumns.map(([key])=>`<col style="width:${preferences[key].width}px">`).join('')}</colgroup>
-    <thead><tr>${shownColumns.map(([key,title])=>`<th scope="col" ${key==='amount'?'class="money"':''}>${title}</th>`).join('')}</tr></thead>
+    <colgroup>${shownColumns.map(column=>`<col${columnWidth(column,preferences[column[0]].width)}>`).join('')}</colgroup>
+    <thead><tr>${shownColumns.map(([key,title])=>`<th scope="col"${key==='amount'?' class="money"':''}>${title}</th>`).join('')}</tr></thead>
     <tbody>${shown.map(o=>orderRow(s,o,shownColumns,u.selectedOrderId)).join('')}</tbody></table></div>`
     :!u.archiveReady&&(['all','issued','cancelled'].includes(filter)||u.q)
       ?`<div class="panel-body" aria-busy="${!u.archiveError}">${e(archiveStatus)}</div>`
