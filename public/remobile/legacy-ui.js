@@ -5,7 +5,7 @@ export async function fetchArchive(kind,offset,q,signal){const res=await fetch('
 export function archiveView(s,u){
   const counts=s.legacyCounts||{},archive=u.archive||{total:0,records:[]},kind=u.archiveKind||'transactions',offset=Number(u.archiveOffset||0);
   const kinds=[['transactions','Транзакции'],['orders','Заказы'],['stock','Исходный склад']];
-  return pageHeading('Архив LiveSklad','')+`<div class="archive-toolbar">${search(u.q,'Номер, клиент, устройство, статья…')}
+  return pageHeading('Архив LiveSklad','')+`<div class="archive-toolbar">${search(u.q,'Заказ, клиент или статья')}
     <select id="archive-kind" aria-label="Раздел архива">${options(kinds,kind)}</select>
     <span class="small muted">Заказы ${counts.orders||0} · Транзакции ${counts.transactions||0} · Остатки ${counts.stock||0}</span></div>
     <section id="archive-results" class="panel"><div class="table-scroll"><table><thead><tr><th>Дата / код</th><th>Локация / назначение</th>

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import advertisingSources from '../../public/remobile/advertising-sources.json'
 import { Box, Clock3, FileText, History, LogOut, Minus, Package, Pencil, Plus, Printer, Search, Trash2, User, WalletCards, Wrench } from 'lucide-react'
 import { employees } from '../data'
 import { compatiblePart, inferDeviceType, orderTotals, ruleFor, ruleSupportsDevice } from '../lib/domain'
@@ -212,7 +213,7 @@ export function OrderDetails({ order, parts, catalogParts, rules, settings, acco
       <label>Внешний вид<input value={draft.device.appearance} onChange={event => setDraft({ ...draft, device: { ...draft.device, appearance: event.target.value } })} /></label>
       <label>Пароль<input value={draft.device.password} onChange={event => setDraft({ ...draft, device: { ...draft.device, password: event.target.value } })} /></label>
       <label>Мастер<Select ariaLabel="Мастер при редактировании" value={employees.some(employee => employee.name === draft.master) ? draft.master : ''} onChange={value => setDraft({ ...draft, master: value })} options={employees.map(employee => employee.name)} /></label>
-      <label>Рекламный источник<Select ariaLabel="Рекламный источник заказа" value={draft.advertisingSource ?? ''} onChange={value => setDraft({ ...draft, advertisingSource: value })} options={[{ value: '', label: 'Не выбран' }, 'Авито', 'Рекомендация', 'Яндекс Карты']} /></label>
+      <label>Рекламный источник<Select ariaLabel="Рекламный источник заказа" value={draft.advertisingSource ?? ''} onChange={value => setDraft({ ...draft, advertisingSource: value })} options={[{ value: '', label: 'Не указан' }, ...advertisingSources, ...(draft.advertisingSource && !advertisingSources.includes(draft.advertisingSource) ? [draft.advertisingSource] : [])]} /></label>
       <label>Предоплата<input type="number" min="0" value={draft.prepayment} disabled title="Изменяется через оплату заказа или кассовую операцию" /></label>
       {!draft.items.length && <><label>Стоимость заказа<input type="number" min="0" value={draft.totalOverride ?? 0} onChange={event => setDraft({ ...draft, totalOverride: Number(event.target.value) })} /></label><label>Себестоимость<input type="number" min="0" value={draft.costOverride ?? 0} onChange={event => setDraft({ ...draft, costOverride: Number(event.target.value) })} /></label></>}
       <label className="field-full">Неисправность со слов клиента<input value={draft.problem} onChange={event => setDraft({ ...draft, problem: event.target.value })} /></label>

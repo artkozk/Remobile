@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import advertisingSources from '../../public/remobile/advertising-sources.json'
 import { ArrowRight, Check, Package, Plus, Search, Trash2, Wrench } from 'lucide-react'
 import { deviceModels, employees } from '../data'
 import { compatiblePart, inferDeviceType, orderTotals, ruleFor, ruleSupportsDevice } from '../lib/domain'
@@ -187,7 +188,7 @@ export function NewOrder({ parts, catalogParts, rules, settings, accounts, nextN
           <label><span>Имя <b>*</b></span><input value={customer} onChange={e => setCustomer(e.target.value)} autoFocus /></label>
           <label>Телефон<div className="phone-field"><input value={phones[0]} onChange={e => setPhones([e.target.value, ...phones.slice(1)])} inputMode="tel" /><button type="button" className="icon-button" onClick={() => setPhones([...phones, ''])} aria-label="Добавить телефон"><Plus size={16} /></button></div></label>
           {phones.slice(1).map((phone, index) => <label key={index}>Дополнительный телефон<div className="phone-field"><input value={phone} onChange={e => setPhones(phones.map((value, phoneIndex) => phoneIndex === index + 1 ? e.target.value : value))} inputMode="tel" /><button type="button" className="icon-button" onClick={() => setPhones(phones.filter((_, phoneIndex) => phoneIndex !== index + 1))} aria-label="Удалить телефон"><Trash2 size={15} /></button></div></label>)}
-          <label>Рекламный источник<Select ariaLabel="Рекламный источник" value={advertisingSource} onChange={setAdvertisingSource} options={[{ value: '', label: 'Не выбран' }, 'Авито', 'Рекомендация', 'Яндекс Карты']} /></label>
+          <label>Рекламный источник<Select ariaLabel="Рекламный источник" value={advertisingSource} onChange={setAdvertisingSource} options={[{ value: '', label: 'Не указан' }, ...advertisingSources]} /></label>
           <label>ИНН<input value={inn} onChange={e => setInn(e.target.value)} inputMode="numeric" /></label>
         </div></section>
         <section className="form-section"><h3>Устройство и неисправности</h3><div className="form-grid two">

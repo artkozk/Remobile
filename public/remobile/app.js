@@ -10,7 +10,7 @@ import {publicOffers} from './supplier-ui.js';
 import {STATUS,ACTIVE,total,paid,available,purchaseTotal,purchasePaid,rub,isClosed} from './shared.js';
 import {e,icon,download,csvDownload,today,options} from './ui-utils.js';
 import {renderPage,filteredOrders} from './views.js';
-import {layout} from './workspace-layout.js';
+import {layout,syncLayout} from './workspace-layout.js';
 import {focusedTransactions,reportCsv,reversible} from './reports.js';
 import {periodFor} from './report-data.js';
 import {payrollForm,payrollPaymentForm,payrollPayload,payrollPaymentPayload,readPayrollDraft,refreshPayrollEditor,refreshPayrollPayment} from './payroll.js';
@@ -90,13 +90,15 @@ function render(preserve=false){
   ui.mode=mode;hideStageMenu();closeChoices();
   const focused=document.activeElement,focusId=preserve?focused?.id:'';
   const selection=focusId&&typeof focused.selectionStart==='number'?[focused.selectionStart,focused.selectionEnd]:null;
-  const same=renderedPage===ui.page,sidebar=stableScroll(root.querySelector('.sidebar'));
+  const same=renderedPage===ui.page;
   const table=same?stableScroll(root.querySelector('.table-scroll')):null;
   const y=window.scrollY;
-  root.innerHTML=layout(state,ui,mode,renderPage(state,ui));
-  enhanceChoices(root);
+  if(!root.querySelector('.app-shell'))root.innerHTML=layout();
+  const shell=root.querySelector('.app-shell'),view=shell.querySelector('#workspace-view');
+  syncLayout(shell,ui,mode);
+  view.innerHTML=renderPage(state,ui);
+  enhanceChoices(view);
   renderedPage=ui.page;
-  applyScroll(root.querySelector('.sidebar'),sidebar);
   applyScroll(root.querySelector('.table-scroll'),table);
   if(same&&window.scrollY!==y)window.scrollTo(0,y);
   if(focusId){const field=document.getElementById(focusId);field?.focus({preventScroll:true});if(selection&&field?.setSelectionRange)field.setSelectionRange(...selection);}
@@ -128,7 +130,7 @@ function selectOrderTab(tab){
     tab.querySelector('.desk-tab-indicator').animate([
       {transform:`translateX(${from.left-to.left}px) scaleX(${from.width/to.width})`},
       {transform:'none'},
-    ],{duration:parseFloat(timing.getPropertyValue('--orders-normal')),easing:timing.getPropertyValue('--orders-easing').trim()});
+    ],{duration:parseFloat(timing.getPropertyValue('--motion-tab')),easing:timing.getPropertyValue('--motion-easing').trim()});
   }
 }
 function show(config){
@@ -339,7 +341,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='archive-record'){const d=await fetch('/api/migration?id='+encodeURIComponent(id)).then(r=>r.json());if(d.record)show({type:'archive-record',record:d.record});}
   else if(a==='nav'){close();archiveFetch?.abort();reportFetch?.abort();ui={...ui,page:el.dataset.page,q:'',mobile:false};if(ui.page==='finance')ui.financeTab='cash';render();window.scrollTo(0,0);if(ui.page==='archive')await refreshArchive();if(ui.page==='reports')await refreshReport();if(ui.page==='overview')await refreshOverview();}
   else if(a==='finance-section'){close();reportFetch?.abort();archiveFetch?.abort();const tab=el.dataset.tab;ui={...ui,page:tab==='payroll'?'payroll':'finance',financeTab:tab,q:'',mobile:false};render();window.scrollTo(0,0);}
-  else if(a==='mode'){if(el.dataset.mode===mode)return;close();mode=el.dataset.mode;archiveFetch?.abort();reportFetch?.abort();historyFetch?.abort();ui.archive=null;ui.reportData=null;ui.overviewData=null;try{localStorage.setItem('remobile.mode',mode);}catch{}state=null;ui.q='';root.innerHTML='<div class="boot"><span class="brand-symbol">r</span>Открываем '+(mode==='demo'?'учебную':'рабочую')+' базу…</div>';await load();}
+  else if(a==='mode'){if(el.dataset.mode===mode)return;close();mode=el.dataset.mode;archiveFetch?.abort();reportFetch?.abort();historyFetch?.abort();ui.archive=null;ui.reportData=null;ui.overviewData=null;try{localStorage.setItem('remobile.mode',mode);}catch{}state=null;ui.q='';root.innerHTML='<div class="boot"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24">Открываем '+(mode==='demo'?'учебную':'рабочую')+' базу…</div>';await load();}
   else if(a==='refresh'){await load();if(open)renderDrawer();if(!loadError)toast('Общая база обновлена');}
   else if(a==='mobile'||a==='mobile-close'){
     ui.mobile=a==='mobile'&&!ui.mobile;

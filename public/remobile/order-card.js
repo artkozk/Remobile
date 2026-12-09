@@ -78,6 +78,7 @@ function orderInformation(o,editingDevice){
   const phone=o.phone?`<a href="tel:${e(o.phone.replace(/[^+\d]/g,''))}">${e(o.phone)}</a>`:'';
   const fields=[
     ['Клиент',e(o.customer)],['Телефон',phone],['Дата приёма',e(orderDate(o.createdAt))],['Тип заказа',e(o.orderType)],
+    ['Рекламный источник',e(o.advertisingSource||'Не указан')],
   ];
   const device=[
     ['Марка и модель',o.device||'—'],['Тип устройства',o.deviceType],['Серийный номер / IMEI',o.serial],

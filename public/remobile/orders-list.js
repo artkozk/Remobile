@@ -1,7 +1,7 @@
 import {adaptiveMatch} from './adaptive-search.js';
 import {STATUS,ACTIVE,WORKING,STAGE_OPTIONS,TRANSITIONS,total,paid,isClosed} from './shared.js';
-import {e,btn,empty} from './ui-utils.js';
-import {deskIcon} from './orders-shell.js';
+import {e,btn,empty,icon} from './ui-utils.js';
+const deskIcon=name=>icon(name,'desk-icon');
 
 const withoutRepair=o=>['cancelled','lost'].includes(o.status);
 const columnStorage='remobile.orders.columns.v3';
@@ -100,12 +100,12 @@ function orderRow(s,o,shownColumns,selectedId){
 }
 
 function columnMenu(preferences){
-  return `<details class="columns-menu desk-column-menu"><summary class="desk-icon-button" role="button" title="Настроить столбцы">${deskIcon('settings')}<span class="sr-only">Столбцы</span></summary>
+  return `<details class="columns-menu desk-column-menu"><summary class="icon-button ghost desk-icon-button" role="button" title="Настроить столбцы">${deskIcon('settings')}<span class="sr-only">Столбцы</span></summary>
     <div class="columns-editor"><strong>Столбцы</strong>${columns.map(([key,label,,compact])=>{
       const {shown,width}=preferences[key];
       return `<div class="column-setting"><label class="check-line"><input type="checkbox" data-order-column="${key}" ${shown?'checked':''} ${key==='number'?'disabled':''}>${label}</label>
         <input type="number" aria-label="Ширина столбца ${label}, пиксели" data-order-width="${key}" min="${compact}" max="420" value="${width}" ${shown?'':'disabled'}></div>`;
-    }).join('')}${btn('reset-order-columns','Сбросить ширину и видимость','','desk-control')}</div></details>`;
+    }).join('')}${btn('reset-order-columns','Сбросить ширину и видимость','','')}</div></details>`;
 }
 
 export function ordersView(s,u){
@@ -126,13 +126,12 @@ export function ordersView(s,u){
   if(s.deletedOrders?.length)tabs.push(['deleted','Удалённые',s.deletedOrders.length]);
   const archiveStatus=u.archiveReady?'':u.archiveError||'Загружаем историю заказов…';
   const header=`<div class="orders-titlebar">
-    <button type="button" class="desk-icon-button desk-mobile-menu" data-action="mobile" aria-label="Открыть меню" aria-controls="orders-navigation" aria-expanded="${Boolean(u.mobile)}">${deskIcon('menu')}</button>
-    <h1>Заказы</h1><p class="order-archive-status" role="status">${e(archiveStatus)}</p>${btn('export-orders',deskIcon('export')+'Экспорт','','desk-text-button')}</div>`;
-  const toolbar=`<div class="orders-tools">${btn('intake',deskIcon('plus')+'Создать','','desk-control desk-primary')}
-    <div class="desk-search">${deskIcon('magnifier')}<input id="main-search" type="search" aria-label="Поиск" value="${e(u.q)}" placeholder="Номер, клиент, модель" autocomplete="off">
-      <button type="button" class="desk-icon-button desk-search-clear" data-action="clear-order-search" aria-label="Очистить поле поиска">${deskIcon('close')}</button></div>
+    <h1>Заказы</h1><p class="order-archive-status" role="status">${e(archiveStatus)}</p>${btn('export-orders',deskIcon('export')+'Экспорт','','ghost')}</div>`;
+  const toolbar=`<div class="orders-tools">${btn('intake',deskIcon('plus')+'Создать','','primary')}
+    <div class="search-field desk-search">${deskIcon('search')}<input id="main-search" type="search" aria-label="Поиск" value="${e(u.q)}" placeholder="Номер, клиент, модель" autocomplete="off">
+      <button type="button" class="icon-button ghost desk-icon-button desk-search-clear" data-action="clear-order-search" aria-label="Очистить поле поиска">${deskIcon('close')}</button></div>
     <div class="orders-tabs" data-order-tabs role="tablist" aria-label="Списки заказов">${tabs.map(([key,label,count])=>`<button type="button" role="tab" aria-selected="${filter===key}" data-action="status-filter" data-status="${key}" class="orders-tab ${filter===key?'selected':''}">${label}${count?` <span class="desk-tab-count">${count}</span>`:''}<span class="desk-tab-indicator" aria-hidden="true"></span></button>`).join('')}</div>
-    <button type="button" id="orders-filter-toggle" class="desk-text-button desk-filter" data-action="order-filters" aria-expanded="${!!u.showFilters}">${deskIcon('filter')}Фильтры</button>
+    <button type="button" id="orders-filter-toggle" class="btn ghost desk-filter" data-action="order-filters" aria-expanded="${!!u.showFilters}">${deskIcon('filter')}Фильтры</button>
     ${columnMenu(preferences)}</div>`;
   const filters=u.showFilters?`<div class="orders-extra-filters"><label>Мастер <select id="master-filter" aria-label="Фильтр по мастеру"><option value="">Все мастера</option>${s.settings.employees.map(master=>`<option ${u.master===master?'selected':''} value="${e(master)}">${e(master)}</option>`).join('')}</select></label><label>Локация <select id="location-filter" aria-label="Локация заказов"><option value="">Все локации</option>${[...new Set(s.orders.map(o=>o.location).filter(Boolean))].map(location=>`<option value="${e(location)}" ${u.location===location?'selected':''}>${e(location)}</option>`).join('')}</select></label></div>`:'';
   const body=shown.length?`<div class="table-scroll orders-scroll"><table class="orders-table" role="table">
@@ -147,8 +146,8 @@ export function ordersView(s,u){
     <thead role="rowgroup"><tr role="row">${shownColumns.map(([key,title])=>`<th role="columnheader" scope="col"${key==='amount'?' class="money"':''}>${title}</th>`).join('')}</tr></thead>
     <tbody role="rowgroup">${shown.map(o=>orderRow(s,o,shownColumns,u.selectedOrderId)).join('')}</tbody></table></div>`
     :!u.archiveReady&&(['all','issued','cancelled'].includes(filter)||u.q)
-      ?`<div class="panel-body desk-table-notice" aria-busy="${!u.archiveError}">${e(archiveStatus)}${u.archiveError?btn('refresh','Повторить','','desk-control'):''}</div>`
-      :empty(u.q||u.master||u.location?'Ничего не найдено':'Заказов в этом списке нет',u.q||u.master||u.location?'Измените поиск или фильтр.':'',u.q?btn('clear-order-search','Очистить поиск','','desk-control'):'');
+      ?`<div class="panel-body desk-table-notice" aria-busy="${!u.archiveError}">${e(archiveStatus)}${u.archiveError?btn('refresh','Повторить','',''):''}</div>`
+      :empty(u.q||u.master||u.location?'Ничего не найдено':'Заказов в этом списке нет',u.q||u.master||u.location?'Измените поиск или фильтр.':'',u.q?btn('clear-order-search','Очистить поиск','',''):'');
   const pagination=`<div class="orders-footer"><span>Показано <b>${rows.length?offset+1:0}–${offset+shown.length}</b> из ${rows.length}</span><div>${offset?btn('orders-page','←',`data-offset="${offset-100}"`,'sm'):''}${offset+100<rows.length?btn('orders-page','→',`data-offset="${offset+100}"`,'sm'):''}</div></div>`;
   return `<section class="orders-workspace">${header}${toolbar}${filters}
     <div class="desk-orders-results"><section class="orders-panel">${body}${pagination}</section></div></section>`;

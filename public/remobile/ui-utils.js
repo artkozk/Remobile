@@ -1,6 +1,45 @@
 import {STATUS,isClosed} from './shared.js';
 export const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const paths={orders:'M8 3h8v4H8zM8 5H5v17h14V5h-3M9 12h6m-6 4h6',grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',search:'m21 21-5-5M3 10a7 7 0 1 0 14 0 7 7 0 0 0-14 0',plus:'M12 5v14M5 12h14',chevron:'m9 5 7 7-7 7',down:'m6 9 6 6 6-6',box:'m3 7 9-5 9 5v10l-9 5-9-5V7Zm0 0 9 5 9-5M12 12v10M7.5 4.5l9 5',truck:'M2 5h12v12H2zM14 9h4l4 5v3h-8M5 17a2 2 0 1 0 4 0m8 0a2 2 0 1 0 4 0',wallet:'M3 6h18v15H3V6Zm0 0 15-4v4m-2 6h6v5h-6z',users:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M5 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0m12-3a4 4 0 0 1 0 8',settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8m9 4-2-1-.7-2 1-2-2-2-2 1-2-.7-1-2h-3l-1 2-2 .7-2-1-2 2 1 2-.7 2-2 1v3l2 1 .7 2-1 2 2 2 2-1 2 .7 1 2h3l1-2 2-.7 2 1 2-2-1-2 .7-2 2-1v-3Z',bell:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-11 9a5 5 0 0 0 10 0',help:'M9 8a3 3 0 0 1 6 0c0 2-3 2-3 5m0 4v.01M2 12a10 10 0 1 0 20 0 10 10 0 0 0-20 0',refresh:'M20 7v5h-5M4 17v-5h5m10-4a8 8 0 0 0-14-2m0 12a8 8 0 0 0 14-2',export:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',upload:'M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5',clock:'M12 7v5l3 2M2 12a10 10 0 1 0 20 0 10 10 0 0 0-20 0',check:'m5 12 4 4 10-10',wrench:'M14 5a6 6 0 0 0-7 7l-5 5a3 3 0 0 0 5 5l5-5a6 6 0 0 0 7-7l-4 4-5-5 4-4Z',tag:'M3 3h9l9 9-9 9-9-9V3Zm4 4h.01',table:'M3 4h18v16H3V4Zm0 5h18M9 9v11',board:'M3 4h18v16H3V4Zm6 0v16m6-16v16',arrow:'M5 12h14m-6-6 6 6-6 6',back:'M19 12H5m6-6-6 6 6 6',close:'m6 6 12 12M6 18 18 6',print:'M6 9V2h12v7M6 17H3V9h18v8h-3M6 14h12v8H6zM17 12h.01',info:'M12 11v6m0-10h.01M2 12a10 10 0 1 0 20 0 10 10 0 0 0-20 0',shield:'m12 2 9 4v6c0 5-9 10-9 10S3 17 3 12V6l9-4Zm-5 10 3 3 7-7',menu:'M4 6h16M4 12h16M4 18h16',dots:'M5 12h.01M12 12h.01M19 12h.01',link:'M10 13a5 5 0 0 0 7 .5l4-4a5 5 0 0 0-7-7l-2 2m2 6a5 5 0 0 0-7-.5l-4 4a5 5 0 0 0 7 7l2-2',transfer:'M3 7h18m-4-4 4 4-4 4M21 17H3m4-4-4 4 4 4',chart:'M4 20h17M7 16v-5m5 5V6m5 10V3',phone:'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm2 17h4',logout:'M9 3H3v18h6m5-14 5 5-5 5m-7-5h12',calendar:'M3 5h18v16H3zM7 2v6m10-6v6M3 10h18'};
+const paths={
+  orders:'m12 2.8 9.5 4.7v2L12 14.2 2.5 9.5v-2z M2.5 12.1l9.5 4.7 9.5-4.7v2L12 18.8l-9.5-4.7z M2.5 16.7l9.5 4.7 9.5-4.7v2L12 23.4l-9.5-4.7z',
+  grid:'M11 3a9 9 0 1 0 10 10H11z M14 2v8h8a9 9 0 0 0-8-8z',
+  search:'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zm4.8 11.3L20 20',
+  plus:'M12 5v14M5 12h14',
+  chevron:'m9 5 7 7-7 7',
+  down:'m6 9 6 6 6-6',
+  box:'M8 3.5h8v8H8zM3 12.5h9v8H3zM12 12.5h9v8h-9zM11 3.5v3h2v-3M6.5 12.5v3h2v-3M15.5 12.5v3h2v-3',
+  truck:'M3 5h12v4h4l3 4v4h-3m-4 0H9m-4 0H3z M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  wallet:'m8.6 3.5 1.3 4H14l1.4-4h-6.8zM9.8 7.5h4.4c3 2.4 5.3 5.9 5.3 9.4 0 2.6-2.7 3.6-7.5 3.6s-7.5-1-7.5-3.6c0-3.5 2.3-7 5.3-9.4z M14.2 12h-2.8a1.5 1.5 0 0 0 0 3h1.2a1.5 1.5 0 0 1 0 3H9.8m2.2-7.5v9',
+  users:'M10 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M3 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2z M16 6a3 3 0 0 1 0 6m2 2a4 4 0 0 1 4 4v2',
+  settings:'M9 4.5 10 2h4l1 2.5 2 .9 2.5-.8 2 3.5-1.6 2v2.6l1.6 2-2 3.5-2.5-.8-2 .9-1 2.5h-4l-1-2.5-2-.9-2.5.8-2-3.5 1.6-2v-2.6l-1.6-2 2-3.5 2.5.8z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  bell:'M9 4a3 3 0 0 1 6 0c3 1 4 3 4 7v3l2 3H3l2-3v-3c0-4 1-6 4-7zm1 16a2 2 0 0 0 4 0',
+  help:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm-2.5 6a2.5 2.5 0 1 1 4 2c-1 .6-1.5 1.2-1.5 2.5m0 3h.01',
+  refresh:'M20 5v5h-5 M4 19v-5h5 M20 10a8 8 0 0 0-14-4m-2 8a8 8 0 0 0 14 4',
+  export:'M5 5h4m6 0h4v14H5V5m7-2v11m-3-3 3 3 3-3',
+  upload:'M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5',
+  clock:'M12 7v5l3 2M2 12a10 10 0 1 0 20 0 10 10 0 0 0-20 0',
+  check:'m5 12 4 4 10-10',
+  wrench:'M14 5a6 6 0 0 0-7 7l-5 5a3 3 0 0 0 5 5l5-5a6 6 0 0 0 7-7l-4 4-5-5 4-4Z',
+  tag:'M4.5 10.5v9h15v-9M3 9.8l2-5.3h14l2 5.3v.7a2.25 2.25 0 0 1-4.5 0 2.25 2.25 0 0 1-4.5 0 2.25 2.25 0 0 1-4.5 0 2.25 2.25 0 0 1-4.5 0zM9 19.5v-5h6v5',
+  table:'M4 3h11l5 5v13H4z M15 3v5h5 M8 12h8m-8 4h8',
+  board:'M3 4h18v16H3V4Zm6 0v16m6-16v16',
+  arrow:'M5 12h14m-6-6 6 6-6 6',
+  back:'M19 12H5m6-6-6 6 6 6',
+  close:'m6 6 12 12M18 6 6 18',
+  print:'M6 9V2h12v7M6 17H3V9h18v8h-3M6 14h12v8H6zM17 12h.01',
+  info:'M12 11v6m0-10h.01M2 12a10 10 0 1 0 20 0 10 10 0 0 0-20 0',
+  shield:'m12 2 9 4v6c0 5-9 10-9 10S3 17 3 12V6l9-4Zm-5 10 3 3 7-7',
+  menu:'M4 6h16M4 12h16M4 18h16',
+  dots:'M5 12h.01M12 12h.01M19 12h.01',
+  link:'M10 13a5 5 0 0 0 7 .5l4-4a5 5 0 0 0-7-7l-2 2m2 6a5 5 0 0 0-7-.5l-4 4a5 5 0 0 0 7 7l2-2',
+  transfer:'M3 7h18m-4-4 4 4-4 4M21 17H3m4-4-4 4 4 4',
+  chart:'M3 4h18v16H3z M7 16v-3m5 3V8m5 8v-6',
+  phone:'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm2 17h4',
+  logout:'M9 3H3v18h6m5-14 5 5-5 5m-7-5h12',
+  calendar:'M3 5h18v16H3zM7 2v6m10-6v6M3 10h18',
+  filter:'M4 5h16v2l-6.3 6.3V18l-3.4 1.6v-6.3L4 7z',
+  person:'M12 4a3.3 3.3 0 1 0 0 6.6A3.3 3.3 0 0 0 12 4zm-6 14v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1z',
+};
 export const icon=(name,cls='')=>`<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name]||paths.info}"/></svg>`;
 export const btn=(action,label,attrs='',cls='')=>`<button type="button" class="btn ${cls}" data-action="${action}" ${attrs}>${label}</button>`;
 export const badge=(label,tone='gray')=>`<span class="badge ${tone}">${e(label)}</span>`;

@@ -5,6 +5,7 @@ import {intakeStockSection} from './linked-stock.js';
 import {orderDeviceFields} from './device-fields.js';
 import {serviceOptions} from './device-types.js';
 import {canEditOrderPrice,isClosed,total} from './shared.js';
+import advertisingSources from './advertising-sources.json' with {type:'json'};
 const clientIndexes=new WeakMap();
 const nameKey=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
 const phoneKey=value=>String(value||'').replace(/\D/g,'').replace(/^[78](?=\d{10}$)/,'');
@@ -55,6 +56,12 @@ function section(title,body){
   return `<section class="intake-section"><h3>${title}</h3><div class="form-grid">${body}</div></section>`;
 }
 
+function advertisingSourceField(current=''){
+  const choices=[['','Не указан'],...advertisingSources];
+  if(current&&!advertisingSources.includes(current))choices.push(current);
+  return field('Рекламный источник',`<select name="advertisingSource">${options(choices,current)}</select>`,true);
+}
+
 export function intakeFields(s,o){
   const type=o?.deviceType||'Смартфон';
   const idPrefix=o?'edit':'intake';
@@ -65,7 +72,8 @@ export function intakeFields(s,o){
   return `<div class="intake-compact">
     <div class="intake-order-type">${field('Тип заказа',`<select name="orderType">${options(orderTypes,o?.orderType||'Платный')}</select>`)}</div>
     ${section('Клиент',field(customerRequired?'Имя клиента *':'Имя клиента',input('customer',o?.customer,'text',`${customerRequired?'required':''} maxlength="120" autocomplete="off" ${o?'':'list="existing-clients"'}`))
-      +field('Телефон',input('phone',o?.phone,'tel','maxlength="80" placeholder="+7…"')))}
+      +field('Телефон',input('phone',o?.phone,'tel','maxlength="80" placeholder="+7…"'))
+      +advertisingSourceField(o?.advertisingSource))}
     ${clients}
     ${section('Устройство и неисправность',orderDeviceFields(o,idPrefix,{type}))}
     ${section('Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`))}
@@ -77,7 +85,6 @@ export function intakeFields(s,o){
       +field('Мастер',`<select name="master">${options([...new Set([...(o?[o.master]:[]),...s.settings.employees].filter(Boolean))],o?.master||s.settings.employees[0])}</select>`))}
     <details class="intake-more"><summary>Дополнительно</summary><div class="form-grid">
       ${field('ИНН',input('inn',o?.inn,'text','inputmode="numeric" maxlength="20"'))}
-      ${field('Рекламный источник',input('advertisingSource',o?.advertisingSource,'text','maxlength="80"'))}
       ${field('Пароль устройства',input('unlockCode',o?.unlockCode,'text','maxlength="80" autocomplete="off"'))}
       ${field('Комментарий приёмщика',`<textarea name="comment" maxlength="1000" rows="2">${e(o?.comment)}</textarea>`,true)}
       <label class="check-line"><input name="urgent" type="checkbox" ${o?.urgent?'checked':''}>Срочно</label>

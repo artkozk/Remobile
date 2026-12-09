@@ -56,7 +56,7 @@ export function stockView(s,u){
   },{value:0,held:0,free:0,low:0});
   const actions=btn('stock-intake',icon('plus')+'Добавить поступление','','primary')+btn('export-stock',icon('export')+'Экспорт');
   return pageHeading('Склад','',actions)+`<section class="inventory-page">
-    <div class="table-toolbar">${search(u.q,'Название, модель или артикул')}<div class="tabs" aria-label="Разделы склада">
+    <div class="table-toolbar">${search(u.q,'Деталь, модель, артикул')}<div class="tabs" aria-label="Разделы склада">
     ${stockTabs.map(([key,label])=>`<button class="tab ${u.stockTab===key?'active':''}" data-action="stock-tab" data-tab="${key}" aria-pressed="${u.stockTab===key}">${label}<span>${key==='stock'?s.stock.length:s.movements.length}</span></button>`).join('')}</div>
     <label class="check-line"><input id="low-filter" type="checkbox" ${u.low?'checked':''}>Низкий остаток</label></div>
     ${u.stockTab==='movements'?movementTable(movements):s.stock.length?stockTable(withParts,rows):empty('Склад пока пуст','Добавьте поступление или примите поставку.')}
@@ -126,18 +126,19 @@ export function overviewView(s,u){
   const active=s.orders.filter(o=>ACTIVE.includes(o.status)),ready=active.filter(o=>o.status==='ready');
   const due=active.reduce((n,o)=>n+Math.max(0,total(o)-paid(s,o.id)),0);
   const supplyDue=s.purchases.filter(b=>['ordered','partial','received'].includes(b.status)).reduce((n,b)=>n+purchaseTotal(b)-purchasePaid(s,b.id),0);
-  return pageHeading('Рабочий стол','',btn('intake',icon('plus')+'Принять устройство','','primary'))+currentMonthOverview(u)+`
+  return `<div class="overview-layout">`+pageHeading('Рабочий стол','',btn('intake',icon('plus')+'Принять устройство','','primary'))+currentMonthOverview(u)+`
     <section class="panel"><div class="panel-heading"><h2>Актуальные заказы</h2></div><dl class="stats-grid">
       ${stat('В работе',active.filter(o=>['new','diagnostics','approval','repair'].includes(o.status)).length)}
       ${stat('Ожидают запчасти',active.filter(o=>o.status==='waiting').length)}${stat('Готовы к выдаче',ready.length)}
       ${stat('К получению',rub(due),'Остаток оплаты активных заказов')}</dl></section>
-    <div class="two-col"><section class="panel"><div class="panel-heading"><h2>Готовы к выдаче</h2></div>${readyOrders(ready)}</section>
-    <section class="panel"><div class="panel-heading"><h2>Загрузка мастеров</h2></div><div class="panel-body">
+    <div class="overview-work"><section class="panel"><div class="panel-heading"><h2>Готовы к выдаче</h2></div>${readyOrders(ready)}</section>
+    <div class="overview-side"><section class="panel"><div class="panel-heading"><h2>Загрузка мастеров</h2></div><div class="panel-body surface-card">
       ${s.settings.employees.map(master=>`<div class="summary-row"><span>${e(master)}</span><strong>${active.filter(o=>o.master===master).length} заказов</strong></div>`).join('')}
-      <div class="summary-row total"><span>К оплате поставщикам</span><strong>${rub(supplyDue)}</strong></div>
-      ${btn('nav','Открыть закупки','data-page="purchases"','sm ghost')}</div></section></div>
-    <section class="panel spaced"><div class="panel-heading"><h2>Последние действия</h2>${btn('activity','Вся история','','sm')}</div><div class="panel-body">
-      ${s.activity.slice(0,7).map(a=>`<div class="attention-row"><div><h3>${e(a.message)}</h3><p>${date(a.at,true)} · ${e(a.actor)}</p></div></div>`).join('')||'<p class="small muted">Действий пока нет.</p>'}</div></section>`;
+      </div></section><section class="panel"><div class="panel-heading"><h2>К оплате поставщикам</h2></div>
+      <div class="panel-body surface-card overview-supplier"><strong class="money">${rub(supplyDue)}</strong>
+      ${btn('nav','Открыть закупки','data-page="purchases"','sm ghost')}</div></section></div></div>
+    <section class="panel overview-activity"><div class="panel-heading"><h2>Последние действия</h2>${btn('activity','Вся история','','sm')}</div>
+      ${s.activity.length?`<ul class="overview-log surface-card">${s.activity.slice(0,7).map(a=>`<li><span>${e(a.message)}</span><time datetime="${e(a.at)}">${date(a.at,true)} · ${e(a.actor)}</time></li>`).join('')}</ul>`:empty('Действий пока нет','')}</section></div>`;
 }
 
 export function renderPage(s,u){

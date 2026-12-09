@@ -4,6 +4,7 @@ import {DomainError} from './domain.mjs';
 const intakeFieldNames={
   orderType:'Тип заказа',deviceType:'Тип устройства',brand:'Марка',deviceModel:'Модель',
   color:'Цвет',kit:'Комплектация',appearance:'Внешний вид',comment:'Комментарий приемщика',
+  advertisingSource:'Источник рекламы заказа',
 };
 
 function orderIntakeDetails(order,fields){
@@ -55,7 +56,10 @@ export async function hydrateLegacy(db,workspace,{activeOnly=false}={}){
   for(const row of rows.results){
     const {sourceFields,...order}=JSON.parse(row.data);
     const live=current.get(order.id);
-    if(live)Object.assign(live,orderIntakeDetails(live,sourceFields));
+    if(live){
+      Object.assign(live,orderIntakeDetails(live,sourceFields));
+      if(live.advertisingSource===undefined&&typeof order.advertisingSource==='string')live.advertisingSource=order.advertisingSource;
+    }
     else if(!deleted.has(order.id))workspace.state.orders.push({...order,...orderIntakeDetails(order,sourceFields)});
   }
   const counts=await db.prepare('SELECT kind,COUNT(*) AS n FROM remobile_legacy WHERE run_id IN (SELECT id FROM remobile_imports WHERE completed=1) GROUP BY kind').all();

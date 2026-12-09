@@ -20,7 +20,7 @@ export function purchasesView(s,u){
   });
   const tabs=[['active','Активные'],['draft','Черновики'],['received','Полученные'],['all','Все закупки']];
   return pageHeading('Закупки','',btn('nav',icon('search')+'Найти запчасть','data-page="parts"','primary'))+`
-    <div class="table-toolbar">${search(u.q,'Поставщик, номер или деталь')}
+    <div class="table-toolbar">${search(u.q,'Поставщик, номер, деталь')}
       <div class="tabs" aria-label="Закупки по статусу">${tabs.map(([key,label])=>`<button class="tab ${u.purchaseStatus===key?'active':''}" data-action="purchase-filter" data-status="${key}" aria-pressed="${u.purchaseStatus===key}">${label}</button>`).join('')}</div></div>
     ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Закупка</th><th>Поставщик</th><th>Статус</th><th>Поступление</th><th class="money">Сумма</th><th class="money">Оплачено</th><th><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>${rows.map(b=>`<tr data-action="purchase-detail" ${attrs(b)}><td>${btn('purchase-detail',e(number(b)),attrs(b),'sm ghost')}<span class="cell-sub">${date(b.createdAt)}</span></td>

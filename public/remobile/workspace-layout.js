@@ -1,5 +1,4 @@
-import {e,icon} from './ui-utils.js';
-import {ordersLayout} from './orders-shell.js';
+import {e,icon,btn} from './ui-utils.js';
 
 const navigation=[
   ['overview','Главная','grid'],['orders','Заказы','orders'],['sales','Продажи','tag'],
@@ -9,32 +8,56 @@ const navigation=[
 ];
 const financeSections=[['cash','Кассы'],['payroll','Зарплата'],['transactions','Транзакции']];
 
-export function layout(s,u,mode,body){
-  if(u.page==='orders')return ordersLayout(u,mode,body,navigation,financeSections);
-  const activePage=navigation.find(([key])=>u.page===key)?.[1]||(u.page==='payroll'?'Зарплата':'Remobile');
-  const nav=navigation.map(([key,name,glyph])=>{
-    const active=u.page===key||key==='finance'&&u.page==='payroll';
-    const children=key==='finance'?`<div class="workspace-subnav" aria-label="Финансы">${financeSections.map(([tab,label])=>{
-      const selected=tab==='payroll'?u.page==='payroll':u.page==='finance'&&(u.financeTab||'cash')===tab;
-      return `<button type="button" class="nav-item ${selected?'active':''}" data-action="finance-section" data-tab="${tab}"${selected?' aria-current="page"':''}>${label}</button>`;
-    }).join('')}</div>`:'';
-    return `<div><button type="button" class="nav-item ${active?'active':''}" data-action="nav" data-page="${key}"${active?' aria-current="page"':''}>${icon(glyph)}<span>${name}</span></button>${children}</div>`;
-  }).join('');
-  return `<div class="app-shell"><div class="mobile-nav-backdrop ${u.mobile?'show':''}" data-action="mobile-close"></div>
-    <aside class="sidebar ${u.mobile?'open':''}">
-      <a class="brand" href="#" data-action="nav" data-page="orders"><span class="brand-symbol" aria-hidden="true">r</span>Remobile</a>
-      <nav class="workspace-nav" aria-label="Разделы">${nav}</nav>
-      <div class="sidebar-bottom">
-        <button type="button" class="nav-item" data-action="activity">${icon('bell')}История</button>
-        <button type="button" class="nav-item" data-action="help">${icon('help')}Помощь</button>
-        <div class="workspace-session">
-          <button type="button" class="icon-button" data-action="refresh" aria-label="Обновить базу">${icon('refresh','sm')}</button>
-          <button type="button" class="mode-caption" data-action="mode" data-mode="${mode==='demo'?'real':'demo'}" aria-label="${mode==='demo'?'Перейти в рабочую базу':'Открыть демо'}">${mode==='demo'?'Демо · выйти':'Рабочая база'}</button>
+
+export function layout(){
+  const financeLinks=financeSections.map(([tab,label])=>
+    btn('finance-section',e(label),`data-tab="${tab}"`,'desk-nav-item')).join('');
+  const nav=navigation.map(([key,label,glyph])=>`<div class="desk-nav-group">
+    ${btn('nav',icon(glyph,'desk-icon')+`<span>${e(label)}</span>`,`data-page="${key}" title="${e(label)}"`,'desk-nav-item')}
+    ${key==='finance'?`<div class="desk-nav-children" aria-label="Разделы финансов">${financeLinks}</div>
+    <details class="desk-compact-finance"><summary title="Разделы финансов">${icon('down','desk-icon')}<span class="sr-only">Разделы финансов</span></summary>
+    <div class="desk-finance-menu">${financeLinks}</div></details>`:''}</div>`).join('');
+  return `<div class="app-shell">
+    <div class="mobile-nav-backdrop" data-action="mobile-close"></div>
+    <aside id="workspace-navigation" class="sidebar desk-sidebar">
+      <a class="desk-brand" href="#" data-action="nav" data-page="orders" title="Remobile"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24"><span>Remobile</span></a>
+      <nav class="desk-navigation" aria-label="Разделы">${nav}</nav>
+      <div class="desk-side-foot">
+        ${btn('activity',icon('bell','desk-icon')+'<span>История</span>','title="История"','desk-nav-item')}
+        ${btn('help',icon('help','desk-icon')+'<span>Помощь</span>','title="Помощь"','desk-nav-item')}
+        <div class="desk-session">
+          <button type="button" class="icon-button ghost desk-icon-button" data-action="refresh" aria-label="Обновить базу" title="Обновить базу">${icon('refresh','desk-icon')}</button>
+          ${btn('mode',icon('table','desk-icon')+'<span></span>','','ghost desk-text-button')}
         </div>
       </div>
     </aside>
-    <main class="main ${u.page==='orders'?'orders-main':''}">
-      <header class="topbar"><button type="button" class="icon-button mobile-menu" data-action="mobile" aria-label="Открыть меню">${icon('menu')}</button><strong>${e(activePage)}</strong></header>
-      <div class="content">${mode==='demo'?'<div class="demo-banner">Учебная база</div>':''}${body}</div>
+    <main class="main desk-main">
+      <div class="workspace-mobile-bar"><button type="button" class="icon-button desk-mobile-menu" data-action="mobile" aria-label="Открыть меню" aria-controls="workspace-navigation" aria-expanded="false">${icon('menu','desk-icon')}</button></div>
+      <p class="desk-demo" hidden>Учебная база</p>
+      <div id="workspace-view" class="content"></div>
     </main></div>`;
+}
+
+export function syncLayout(shell,u,mode){
+  shell.classList.toggle('order-desk',u.page==='orders');
+  shell.querySelector('.desk-sidebar').classList.toggle('open',Boolean(u.mobile));
+  shell.querySelector('.mobile-nav-backdrop').classList.toggle('show',Boolean(u.mobile));
+  shell.querySelector('.desk-mobile-menu').setAttribute('aria-expanded',String(Boolean(u.mobile)));
+  shell.querySelector('.desk-demo').hidden=mode!=='demo';
+  const switchMode=shell.querySelector('[data-action="mode"]');
+  const label=mode==='demo'?'Перейти в рабочую базу':'Открыть демо';
+  switchMode.dataset.mode=mode==='demo'?'real':'demo';
+  switchMode.title=label;
+  switchMode.setAttribute('aria-label',label);
+  switchMode.querySelector('span').textContent=mode==='demo'?'Демо · выйти':'Рабочая база';
+
+  for(const item of shell.querySelectorAll('nav .desk-nav-item')){
+    const {page,tab}=item.dataset;
+    const active=page===u.page||page==='finance'&&u.page==='payroll'
+      ||(tab==='payroll'?u.page==='payroll':!!tab&&u.page==='finance'&&(u.financeTab||'cash')===tab);
+    item.classList.toggle('is-current',active);
+    if(active)item.setAttribute('aria-current',tab||page!=='finance'?'page':'true');
+    else item.removeAttribute('aria-current');
+  }
+  if(!u.mobile)shell.querySelector('.desk-compact-finance').open=false;
 }
