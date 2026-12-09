@@ -123,7 +123,6 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     if(p.repairTotalKopeks!==undefined)setOrderTotal(o,amount(p.repairTotalKopeks,'стоимость ремонта',true));
     if(p.serviceId!==undefined){if(p.serviceId&&!SERVICE_TYPES[p.serviceId])fail('Неизвестный вид замены.');o.serviceId=p.serviceId;o.workName=SERVICE_TYPES[p.serviceId]||o.workName;}
     if(changesPrice&&dueFor(s,o)<0)fail('Цена ниже уже внесённой оплаты.');
-    if(!isClosed(o)&&total(o)<paid(s,o.id))fail('Цена ниже уже внесённой оплаты.');
     if(changesPrice&&o.status==='issued')o.paymentDeferred=dueFor(s,o)>0;
     o.updatedAt=now;event(s,o.id,changesPrice?'Обновлены данные и стоимость ремонта':'Обновлены данные заказа',actor,now);
   }else if(type==='order.workSave'||type==='order.workRemove'){

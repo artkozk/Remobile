@@ -89,6 +89,16 @@ const prepaid=apply('order.create',{...baseOrder,repairTotalKopeks:100000,deposi
 apply('order.issue',{orderId:prepaid,collectInCash:true});
 assert.deepEqual(state.transactions.filter(tx=>tx.orderId===prepaid).map(tx=>[tx.kind,tx.account,tx.amount]),[['payment','bank',100000]]);
 
+const oldTablet=apply('order.create',{...baseOrder,device:'Lenovo Tab P11 Pro',repairTotalKopeks:100000});
+Object.assign(order(oldTablet),{status:'waiting',importSource:'LiveSklad',importedPaidKopeks:200000});
+apply('order.edit',{orderId:oldTablet,device:'Lenovo Tab P12 Pro',brand:'Lenovo',deviceModel:'Tab P12 Pro',deviceType:'Планшет',serial:'SERIAL-123'});
+assert.equal(order(oldTablet).device,'Lenovo Tab P12 Pro');
+assert.equal(order(oldTablet).serial,'SERIAL-123');
+assert.equal(order(oldTablet).status,'waiting');
+assert.equal(total(order(oldTablet)),100000);
+assert.equal(paid(state,oldTablet),200000);
+assert.throws(()=>executeCommand(state,{type:'order.edit',payload:{orderId:oldTablet,repairTotalKopeks:150000}}),/ниже уже внесённой оплаты/);
+
 const partForEdit=apply('stock.receive',{name:'Аккумулятор Samsung S25 Ultra',sku:'AUDIT-S25-BAT',model:'Samsung S25 Ultra',unitCost:69000,saleKopeks:69000,quantity:1});
 const edited=apply('order.create',{...baseOrder});
 apply('order.editWithPart',{order:{orderId:edited,device:'Samsung S25 Ultra',serviceId:'battery',repairTotalKopeks:250000},selection:{source:'stock',partId:partForEdit,serviceId:'battery',repairTotalKopeks:250000}});

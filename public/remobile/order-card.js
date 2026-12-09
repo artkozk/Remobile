@@ -1,6 +1,7 @@
 import {STATUS,TRANSITIONS,STAGE_OPTIONS,canEditOrder,dueFor,isClosed,paid,rub,total,orderWorkItems} from './shared.js';
 import {badge,btn,e,empty,field,icon,input,options,statusBadge} from './ui-utils.js';
 import {frame} from './forms.js';
+import {orderDeviceFields} from './device-fields.js';
 
 const dataId=id=>`data-id="${e(id)}"`;
 const partStates={
@@ -68,15 +69,35 @@ function orderItems(s,o,open){
   </section>`;
 }
 
-function orderInformation(o){
+function infoRows(fields){
+  return `<dl>${fields.filter(([,value])=>value).map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
+}
+
+function orderInformation(o,editingDevice){
+  const canEdit=canEditOrder(o);
+  const phone=o.phone?`<a href="tel:${e(o.phone.replace(/[^+\d]/g,''))}">${e(o.phone)}</a>`:'';
   const fields=[
-    ['Клиент',o.customer],['Телефон',o.phone],['Дата приёма',orderDate(o.createdAt)],['Устройство',o.device],
-    ['Тип заказа',o.orderType],['Тип устройства',o.deviceType],['Серийный номер / IMEI',o.serial],
+    ['Клиент',e(o.customer)],['Телефон',phone],['Дата приёма',e(orderDate(o.createdAt))],['Тип заказа',e(o.orderType)],
+  ];
+  const device=[
+    ['Марка и модель',o.device||'—'],['Тип устройства',o.deviceType],['Серийный номер / IMEI',o.serial],
     ['Неисправность',o.fault],['Внешний вид',o.appearance||o.condition],['Комплектация',o.kit],
-    ['Цвет',o.color],['Комментарий приёмщика',o.comment],
-  ].filter(([,value])=>value);
+    ['Цвет',o.color],
+  ].map(([label,value])=>[label,e(value)]);
+  const editor=canEdit&&editingDevice?`<form id="order-device-form">
+    <div class="form-grid">${orderDeviceFields(o,'device-edit',{type:o.deviceType||'',appearanceDefault:''})}</div>
+    <div class="form-error" role="alert"></div>
+    <div class="row-actions order-device-actions">${btn('order-device-cancel','Отмена')}
+      <button type="submit" class="btn primary">Сохранить устройство</button></div>
+  </form>`:'';
   return `<section class="order-info-panel" id="order-info" role="tabpanel" aria-labelledby="order-tab-info">
-    <dl>${fields.map(([label,value])=>`<div><dt>${label}</dt><dd>${label==='Телефон'?`<a href="tel:${e(o.phone.replace(/[^+\d]/g,''))}">${e(value)}</a>`:e(value)}</dd></div>`).join('')}</dl>
+    ${infoRows(fields)}
+    <section class="order-device-info" aria-labelledby="order-device-heading">
+      <div class="detail-section-head"><h3 id="order-device-heading">Устройство</h3>
+        ${canEdit&&!editingDevice?btn('order-device-edit','Изменить устройство','','sm'):''}</div>
+      ${editor||infoRows(device)}
+    </section>
+    ${o.comment?infoRows([['Комментарий приёмщика',e(o.comment)]]):''}
     ${o.legacy||o.importSource==='LiveSklad'?btn('archive-record','Исходные данные LiveSklad',dataId(o.id),'sm'):''}
   </section>`;
 }
@@ -91,7 +112,7 @@ export function orderWorkForm(o,lineId=''){
     {form:'order-work-form',submit:'Сохранить работу',back:o.id});
 }
 
-export function orderDetail(s,o,tab='items'){
+export function orderDetail(s,o,tab='items',editingDevice=false){
   if(!o)return frame('Заказ не найден','',empty('Обновите список заказов',''));
   const open=!isClosed(o),attrs=dataId(o.id),stageOptions=(TRANSITIONS[o.status]||[])
     .filter(key=>STAGE_OPTIONS.includes(key)).map(key=>[key,STATUS[key].label]);
@@ -114,7 +135,7 @@ export function orderDetail(s,o,tab='items'){
     ${tabs.map(([key,label])=>`<button type="button" role="tab" id="order-tab-${key}" aria-controls="order-${key}" aria-selected="${tab===key}" data-action="order-tab" data-tab="${key}">${label}</button>`).join('')}
     </div><div class="order-stage-row"><div class="order-stage stage-${STATUS[o.status].tone}">${status}</div>
     ${oldInstallation?btn('order-reopen','Вернуть в работу',attrs,'sm ghost'):''}</div>
-    ${tab==='info'?orderInformation(o):orderItems(s,o,open)}</div>
+    ${tab==='info'?orderInformation(o,editingDevice):orderItems(s,o,open)}</div>
     <footer class="drawer-footer order-card-footer"><div class="form-error" role="alert"></div>${footer}</footer>
     </div>${orderHistory(s,o)}</div>`;
 }

@@ -169,7 +169,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   if(open.type==='order'){
     const removed=state.deletedOrders?.find(order=>order.id===open.id);
     html=removed?frame('Удалённый заказ #'+e(removed.number),'',`<p>${e(removed.device)} · ${e(removed.customer)}</p>`,{footer:`<button type="button" class="btn primary" data-action="order-restore" data-id="${e(removed.id)}">Восстановить заказ</button>`})
-      :orderDetail(state,o,open.tab);
+      :orderDetail(state,o,open.tab,open.editingDevice);
   }
   if(open.type==='order-delete'&&o)html=frame('Удалить заказ #'+e(o.number),'',`<p>Заказ попадёт в раздел «Удалённые». Резерв запчастей освободится.</p><p class="cell-sub">${e(o.device)} · ${e(o.customer)}</p>`,{form:'order-delete-form',submit:'Удалить заказ',back:o.id});
   if(open.type==='order-reopen'&&o)html=frame('Вернуть заказ в работу','Заказ № '+e(o.number),
@@ -280,6 +280,12 @@ async function issueOrder(id,button){
   }
 }
 
+function toggleDeviceEditor(editing){
+  open.tab='info';open.editingDevice=editing;
+  renderDrawer();
+  drawer.querySelector(editing?'#device-edit-device':'[data-action="order-device-edit"]')?.focus();
+}
+
 function showMutationError(error){
   const box=dialog.open?dialog.querySelector('.form-error'):document.querySelector('.form-error');
   if(!box){toast(error.message,true);return;}box.textContent=error.message;
@@ -343,13 +349,15 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   }
   else if(a==='close')close();
   else if(a==='intake')show({type:'intake'});
-  else if(a==='order'||a==='order-edit')show({type:a==='order'?'order':'edit',id,record:open?.record?.id===id?open.record:undefined});
+  else if(a==='order'||a==='order-edit')show({type:a==='order'?'order':'edit',id,
+    tab:open?.id===id?open.tab:undefined,record:open?.record?.id===id?open.record:undefined});
   else if(a==='order-pay')show({type:'payment',id,record:open?.record});
   else if(a==='order-refund')show({type:'refund',id,record:open?.record});
   else if(a==='order-return')show({type:'return',id,record:open?.record});
   else if(a==='issue')await issueOrder(id,el);
   else if(a==='status-filter')selectOrderTab(el);else if(a==='view'){ui.view=el.dataset.view;render();}else if(a==='stock-tab'){ui.stockTab=el.dataset.tab;render();}else if(a==='purchase-filter'){ui.purchaseStatus=el.dataset.status;render();}
-  else if(a==='order-tab'&&open?.type==='order'){open.tab=el.dataset.tab;renderDrawer();}
+  else if(a==='order-tab'&&open?.type==='order'&&open.tab!==el.dataset.tab){open.tab=el.dataset.tab;open.editingDevice=false;renderDrawer();}
+  else if((a==='order-device-edit'||a==='order-device-cancel')&&open?.type==='order')toggleDeviceEditor(a==='order-device-edit');
   else if(a==='order-delete')show({type:'order-delete',id});
   else if(a==='order-reopen')show({type:a,id});
   else if(a==='order-part-reserve'){const d=await mutate('order.reserveRestoredPart',{orderId:id,lineId},'Резерв восстановлен');if(d)show({type:'order',id});}
@@ -483,7 +491,23 @@ async function submit(form){
     const order={...d,device,brand,deviceModel:model,condition:d.appearance,orderId:id,repairTotalKopeks,urgent:d.urgent==='on'};
     const choice=selectedIntakePart(form),selection=choice?{...choice,serviceId:d.serviceId,repairTotalKopeks:price}:null;
     result=await mutate(selection?'order.editWithPart':'order.edit',selection?{order,selection}:order,selection?'Запчасть добавлена. Заказ в работе.':'Данные ремонта сохранены');
-    if(result)show({type:'order',id});
+    if(result)show({type:'order',id,tab:open.tab});
+  }
+  else if(form.id==='order-device-form'&&open?.type==='order'){
+    const changed={};
+    for(const name of ['deviceType','serial','color','kit','appearance','fault']){
+      const field=form.elements.namedItem(name);
+      const initial=name==='deviceType'?[...field.options].find(option=>option.defaultSelected)?.value:field.defaultValue;
+      if(d[name]!==initial)changed[name]=d[name];
+    }
+    if(Object.hasOwn(changed,'appearance'))changed.condition=changed.appearance;
+    if(['brand','device'].some(name=>d[name]!==form.elements.namedItem(name).defaultValue)){
+      const {device,brand,model}=deviceInputValues(d.brand,d.device);
+      Object.assign(changed,{device,brand,deviceModel:model});
+    }
+    if(!Object.keys(changed).length||await mutate('order.edit',{orderId:id,...changed},'Данные устройства сохранены')){
+      toggleDeviceEditor(false);
+    }
   }
   else if(form.id==='order-delete-form'){result=await mutate('order.delete',{orderId:id},'Заказ перемещён в удалённые');if(result)close();}
   else if(form.id==='order-reopen-form'){
