@@ -65,9 +65,29 @@ assert.equal(order(returned).returnReason,'');
 assert.equal(paid(state,returned),0);
 const legacy=apply('order.create',baseOrder);
 order(legacy).priceConfirmed=false;
+assert.throws(()=>executeCommand(state,{type:'order.issue',payload:{orderId:legacy,collectInCash:true}}),/итоговую стоимость/);
 apply('order.issue',{orderId:legacy,finalTotalKopeks:0});
 assert.equal(order(legacy).status,'issued');
 assert.equal(order(legacy).priceConfirmed,true);
+
+const imported=apply('order.create',{...baseOrder,repairTotalKopeks:400000});
+Object.assign(order(imported),{importSource:'LiveSklad',importedPaidKopeks:200000,status:'waiting'});
+const stockMoves=state.movements.length;
+order(imported).parts.push({id:'installed-part',stockId:battery,name:'Установленная деталь',saleKopeks:190000,quantity:1,status:'consumed'});
+apply('order.issue',{orderId:imported,collectInCash:true});
+assert.equal(order(imported).status,'issued');
+assert.equal(dueFor(state,order(imported)),0);
+assert.deepEqual(state.transactions.filter(tx=>tx.orderId===imported).map(tx=>[tx.kind,tx.account,tx.amount]),[['payment','cash',200000]]);
+assert.equal(state.movements.length,stockMoves);
+assert.throws(()=>executeCommand(state,{type:'order.issue',payload:{orderId:imported,collectInCash:true}}),/Заказ закрыт/);
+apply('order.edit',{orderId:imported,phone:'+7 000 123-45-67'});
+assert.equal(order(imported).phone,'+7 000 123-45-67');
+assert.equal(order(imported).status,'issued');
+assert.equal(state.transactions.filter(tx=>tx.orderId===imported).length,1);
+
+const prepaid=apply('order.create',{...baseOrder,repairTotalKopeks:100000,deposit:100000,account:'bank'});
+apply('order.issue',{orderId:prepaid,collectInCash:true});
+assert.deepEqual(state.transactions.filter(tx=>tx.orderId===prepaid).map(tx=>[tx.kind,tx.account,tx.amount]),[['payment','bank',100000]]);
 
 const partForEdit=apply('stock.receive',{name:'Аккумулятор Samsung S25 Ultra',sku:'AUDIT-S25-BAT',model:'Samsung S25 Ultra',unitCost:69000,saleKopeks:69000,quantity:1});
 const edited=apply('order.create',{...baseOrder});

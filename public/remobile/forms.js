@@ -1,4 +1,4 @@
-import {total,paid,balance,available,reserved,purchaseTotal,purchasePaid,partsAmount,addedWorkAmount,rub} from './shared.js';
+import {total,paid,balance,available,reserved,purchaseTotal,purchasePaid,rub} from './shared.js';
 import {e,icon,btn,statusBadge,date,field,input,filePicker,accountSelect,options,notice} from './ui-utils.js';
 import {clientGroups} from './views.js';
 const attr=id=>`data-id="${e(id)}"`;
@@ -7,10 +7,10 @@ export function frame(title,subtitle,body,{form='',submit='',footer='',back='',w
 }
 export function paymentForm(s,o,kind){
   if(!o)return frame('Заказ не найден','','');
-  const issue=kind==='issue',cancel=kind==='return',refund=kind==='refund'||cancel;
-  const already=paid(s,o.id),price=issue&&o.priceConfirmed===false?Math.max(total(o),already):total(o);
+  const cancel=kind==='return',refund=kind==='refund'||cancel;
+  const already=paid(s,o.id),price=total(o);
   const due=Math.max(0,price-already-(o.refundedAfterIssue||0));
-  const methodOptions=[['cash','Наличными'],['bank','Картой / на счёт'],['split','Наличными и картой'],...(issue?[['defer','Выдать в долг']]:[])];
+  const methodOptions=[['cash','Наличными'],['bank','Картой / на счёт'],['split','Наличными и картой']];
   const originalPayments=refund?s.transactions.filter(t=>t.orderId===o.id&&t.kind==='payment'):[];
   const paymentAccounts=[['cash','Наличными'],['bank','Картой / на счёт']];
   const lastAccount=originalPayments[0]?.account||'cash';
@@ -18,22 +18,19 @@ export function paymentForm(s,o,kind){
     `<div>${date(t.at,true)} · ${t.account==='bank'?'Картой / на счёт':'Наличными'} · ${rub(t.amount)}</div>`).join('')}</div>`:'';
   const fields=refund
     ?paymentHistory+`<div class="form-grid">${field('Сумма возврата, ₽',input('amount',already/100,'number',`required min="${cancel?'0':'0.01'}" max="${already/100}" step="0.01"`))}${already>0?field('Касса возврата',`<select name="account">${options(paymentAccounts,lastAccount)}</select>`):''}</div>`
-    :`<div class="payment-controls" data-payment-due="${due}" data-payment-paid="${already}" data-payment-adjustment="${o.refundedAfterIssue||0}" ${issue&&!due?'hidden':''}>
+    :`<div class="payment-controls" data-payment-due="${due}">
       ${field('Способ оплаты',`<select name="paymentMethod">${options(methodOptions,'cash')}</select>`)}
       <div class="form-grid">
         <div data-payment-cash>${field('Наличными, ₽',input('cash',due||o.priceConfirmed===false?due/100:'','number','min="0" step="0.01"'))}</div>
         <div data-payment-bank hidden>${field('Картой / на счёт, ₽',input('bank','','number','min="0" step="0.01"'))}</div>
       </div>
-      ${issue?'<p class="small muted" id="issue-cash-summary" role="status"></p>':''}
     </div>`;
-  const summary=`<section class="order-hero"><h2>${e(o.device)}</h2><div class="summary-row"><span>Стоимость ремонта</span>${issue
-    ?input('finalTotal',price/100,'number',`aria-label="Стоимость ремонта" class="issue-price" required min="${Math.max(already,partsAmount(o)+addedWorkAmount(o))/100}" step="0.01"`)
-    :`<strong>${rub(price)}</strong>`}</div>
+  const summary=`<section class="order-hero"><h2>${e(o.device)}</h2><div class="summary-row"><span>Стоимость ремонта</span><strong>${rub(price)}</strong></div>
     <div class="summary-row"><span>Уже оплачено</span><strong>${rub(already)}</strong></div>
     <div class="summary-row total"><span>${refund?'Доступно к возврату':'Осталось оплатить'}</span><strong data-payment-remainder>${rub(refund?already:due)}</strong></div></section>`;
-  return frame(cancel?'Возврат без ремонта':refund?'Вернуть оплату':issue?'Выдать устройство':'Принять оплату','Заказ #'+e(o.number)+' · '+e(o.customer),
+  return frame(cancel?'Возврат без ремонта':refund?'Вернуть оплату':'Принять оплату','Заказ #'+e(o.number)+' · '+e(o.customer),
     summary+fields,
-    {form:'order-payment-form',submit:cancel?'Вернуть устройство':refund?'Учесть возврат':issue?'Выдать заказ':'Сохранить оплату',back:o.id});
+    {form:'order-payment-form',submit:cancel?'Вернуть устройство':refund?'Учесть возврат':'Сохранить оплату',back:o.id});
 }
 export function stockIntake(){return frame('Поступление на склад','Добавьте имеющуюся деталь или новую поставку',`<div class="form-grid">${field('Название детали *',input('name','','text','required maxlength="200"'),true)}${field('Артикул *',input('sku','','text','required maxlength="100"'))}${field('Совместимые модели',input('model'))}${field('Поставщик',input('supplier'))}${field('Расположение',input('location','Основной склад'))}${field('Количество, шт.',input('quantity','1','number','required min="1" max="10000" step="1"'))}${field('Минимальный остаток',input('minStock','1','number','required min="1" step="1"'))}${field('Закупка за штуку, ₽',input('unitCost','','number','required min="0" step="0.01"'))}${field('Цена для клиента, ₽',input('saleKopeks','','number','required min="0" step="0.01"'))}<label class="check-line field wide"><span><input name="payNow" type="checkbox"> Учесть оплату поставщику сейчас</span></label>${field('Касса для оплаты',accountSelect())}</div>${notice('Поступление увеличит остаток. При отмеченной оплате расход денег на закупку попадёт в журнал финансов.','')}`,{form:'stock-intake-form',submit:'Оприходовать'});}
 export function stockDetail(s,p){return frame(e(p.name),`Артикул ${e(p.sku)}`,`<div class="detail-grid"><div><div class="detail-label">Совместимые модели</div><div class="detail-value">${e(p.model||'Не указаны')}</div></div><div><div class="detail-label">Расположение</div><div class="detail-value">${e(p.location)}</div></div><div><div class="detail-label">Свободно / в резерве</div><div class="detail-value"><strong>${available(s,p)} / ${reserved(s,p.id)} шт.</strong></div></div><div><div class="detail-label">Закупочная стоимость</div><div class="detail-value"><strong>${rub(p.unitCost)}</strong></div></div></div><div class="row-actions spaced">${btn('part-select','В ремонт',`data-id="${e(p.id)}" data-source="stock"`,'primary')}${btn('stock-writeoff','Списать',attr(p.id),'danger')}</div><section class="detail-section"><h3>История движения</h3><div class="timeline spaced">${s.movements.filter(m=>m.stockId===p.id).map(m=>`<div class="timeline-item"><p>${e(m.reason)} · ${m.delta>0?'+':''}${m.delta} шт.</p><time>${date(m.at,true)}</time></div>`).join('')}</div></section>`);}

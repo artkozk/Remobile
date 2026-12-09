@@ -57,11 +57,11 @@
   min-inline-size: 0; margin-block-end: var(--s2);
 }
 .table-toolbar > :is(.check-line,.small) { color: var(--text-secondary); }
-.table-scroll > table { min-inline-size: var(--table-min, 620px); }
+.table-scroll > table { min-inline-size: var(--table-min, 0px); }
 .content .table-scroll { max-block-size: max(260px, calc(100dvh - var(--table-reserve, 172px))); }
+.content .table-scroll > table :is(th,td) { white-space: normal; overflow-wrap: anywhere; }
 .stock-scroll { --table-reserve: 236px; }
 .stock-summary { margin-block-start: var(--s2); }
-.overview-table { --table-min: 370px; }
 .archive-pagination, .orders-footer {
   display: flex; align-items: center; justify-content: space-between; gap: var(--s2);
   min-block-size: 32px; padding: 4px 8px; border-block-start: 1px solid var(--rule);
@@ -77,7 +77,8 @@
 .report-status:not(:empty), .analytics-note, .legacy-note, .month-overview-placeholder { margin-block: var(--s2); }
 .report-placeholder { min-block-size: var(--s10); border-block-start: 1px solid var(--rule); }
 .transaction-count { padding-block: 0 var(--s1); color: var(--text-muted); }
-.report-table { --table-min: 1100px; }
+.report-table { table-layout: fixed; }
+.report-cell-label { display: none; }
 
 .orders-titlebar { display: flex; align-items: center; gap: var(--s2); margin-block-end: var(--s2); }
 .order-archive-status { margin-inline-start: auto; color: var(--text-muted); }
@@ -151,7 +152,6 @@
 .intake-quote-price { justify-content: flex-end; flex-wrap: wrap; }
 .intake-quote-price strong { white-space: nowrap; }
 .payment-controls p:empty { display: none; }
-.issue-price { inline-size: min(100%, 120px); text-align: right; }
 .file-box, .cost-box, .sale-editor-line { padding: var(--s3) 0; border-block-end: 1px solid var(--rule); }
 .file-picker { position: relative; display: flex; align-items: center; gap: var(--s2); min-inline-size: 0; }
 .file-picker label { cursor: pointer; }
@@ -195,8 +195,26 @@ dialog {
   border: 0; border-inline-start: 1px solid var(--border); color: var(--text); background: var(--surface);
 }
 dialog::backdrop { background: var(--scrim); }
-dialog:has(.order-card) { inline-size: min(1152px, 100%); }
+dialog:has(.order-card) { inline-size: min(920px, max(700px, 62vi), 100%); }
 dialog:has(#drawer-body[data-view=picker]) { inline-size: min(960px, 100%); }
+@media (prefers-reduced-motion: no-preference) {
+  #drawer {
+    --drawer-offset: min(18vi, 112px);
+    translate: var(--drawer-offset) 0; opacity: 0;
+    transition: translate 260ms cubic-bezier(.2,.75,.22,1), opacity 200ms ease-out,
+      display 260ms allow-discrete, overlay 260ms allow-discrete;
+  }
+  #drawer[open] { translate: none; opacity: 1; }
+  #drawer::backdrop {
+    background: transparent;
+    transition: background-color 220ms ease, display 260ms allow-discrete, overlay 260ms allow-discrete;
+  }
+  #drawer[open]::backdrop { background: var(--scrim); }
+  @starting-style {
+    #drawer[open] { translate: var(--drawer-offset) 0; opacity: 0; }
+    #drawer[open]::backdrop { background: transparent; }
+  }
+}
 #drawer-body { display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
 .drawer-header, .drawer-footer {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s2);
@@ -210,7 +228,10 @@ dialog:has(#drawer-body[data-view=picker]) { inline-size: min(960px, 100%); }
 .drawer-footer .form-error { flex: 1 0 min(100%, 150px); margin-inline-end: auto; }
 .order-hero { margin-block-end: var(--s3); }
 .order-hero h2 { margin-block-end: var(--s2); }
-.order-card { display: grid; grid-template-columns: minmax(0,1fr) minmax(200px,28%); block-size: 100%; min-block-size: 0; }
+.order-card {
+  display: grid; grid-template-columns: minmax(0,1fr) clamp(172px, 25%, 224px);
+  block-size: 100%; min-block-size: 0;
+}
 .order-card-main { display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
 .order-heading { display: flex; align-items: center; gap: var(--s2); }
 .order-heading h2 { font-size: var(--type-order); line-height: 1.15; }
@@ -230,8 +251,9 @@ dialog:has(#drawer-body[data-view=picker]) { inline-size: min(960px, 100%); }
 .order-stage .choice-trigger { min-block-size: 22px; gap: var(--s1); padding: 2px 6px; background: transparent; color: inherit; border: 0; font-size: var(--type-small); }
 .order-items-toolbar { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: var(--s2); margin-block-end: var(--s2); }
 .order-master-field { display: grid; gap: var(--s1); inline-size: min(44%, 248px); min-inline-size: 118px; color: var(--text-secondary); font-size: var(--type-small); }
-.order-items-table { --table-min: 490px; }
-.order-items-table td:first-child { min-inline-size: 164px; }
+.order-items-table { --table-min: 0px; }
+.order-items-table :is(th,td) { white-space: normal; overflow-wrap: anywhere; }
+.order-items-table td:first-child { inline-size: 34%; }
 .order-items-table td small { display: block; margin-block-start: var(--s1); color: var(--text-muted); }
 .order-row-actions { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: 2px; }
 .order-row-actions .btn { min-block-size: 24px; padding: 2px 4px; }
@@ -278,6 +300,18 @@ dialog:has(#drawer-body[data-view=picker]) { inline-size: min(960px, 100%); }
   .orders-tools > .orders-tabs { order: 1; flex: 1 1 100%; overflow: auto; }
   .orders-titlebar .order-archive-status { max-inline-size: 180px; }
   .columns-editor { inset-inline: auto 0; }
+  .content .table-scroll td .btn { white-space: normal; overflow-wrap: anywhere; }
+  .report-table, .report-table tbody { display: block; }
+  .report-table thead {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .report-table tbody tr {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 8px;
+    padding: var(--s2); border-block-end: 1px solid var(--rule);
+  }
+  .report-table tbody td { block-size: auto; padding: 4px; border: 0; text-align: start; }
+  .report-table tbody td:first-child { grid-column: 1 / -1; font-weight: 500; }
+  .report-cell-label { display: block; color: var(--text-secondary); font-size: var(--type-small); }
 }
 @media (max-width: 600px) {
   .two-col { grid-template-columns: minmax(0,1fr); }
@@ -288,4 +322,8 @@ dialog:has(#drawer-body[data-view=picker]) { inline-size: min(960px, 100%); }
   .order-heading h2 { font-size: 23px; }
   .order-history { flex: none; border-inline-start: 0; border-block-start: 1px solid var(--rule); }
   .drawer-header, .drawer-content, .drawer-footer { padding-inline: var(--s3); }
+}
+
+@media (max-width: 760px) {
+  dialog:has(.order-card) { inline-size: 100%; }
 }

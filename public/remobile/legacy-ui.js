@@ -28,7 +28,9 @@ export function archiveDetail(r){
     +`<div class="detail-value" style="margin:16px 0">${e(r.customer||r.name||r.category||'')}<br>${e(r.device||r.description||'')}<br>${e(r.phone||'')}</div>`;
   const original=fields?`<dl class="legacy-fields">${Object.entries(fields).map(([k,v])=>`<dt>${e(k)}</dt><dd>${e(v===null?'':String(v))}</dd>`).join('')}</dl>`
     :btn('archive-record','Показать все исходные поля',`data-id="${e(r.id)}"`,'primary');
+  const attrs=`data-id="${e(r.id)}"`;
+  const actions=r.number?btn('order','Открыть заказ',attrs,'primary'):'';
   return frame(r.number?'Заказ '+e(r.number):'Исходная запись LiveSklad',e(r.location||'Локация не указана'),summary+original,
-    {footer:ready?btn('issue','Выдать',`data-id="${e(r.id)}"`,'success'):['issued','cancelled','lost'].includes(r.status)&&r.paidKopeks>0?btn('order-refund','Возврат средств',`data-id="${e(r.id)}"`,'primary'):''});
+    {footer:actions+(ready?btn('issue','Выдать',attrs):['issued','cancelled','lost'].includes(r.status)&&r.paidKopeks>0?btn('order-refund','Возврат средств',attrs):'')});
 }
 export async function importBundle(file,mode,toast){if(mode!=='real')throw new Error('Для импорта выберите рабочую базу.');if(file.size>40000000)throw new Error('Слишком большой файл.');const bundle=JSON.parse(await file.text());if(bundle.format!=='remobile-livesklad-v1'||!Array.isArray(bundle.datasets))throw new Error('Ожидается подготовленный пакет Remobile.');for(const set of bundle.datasets){for(let i=0;i<set.records.length;i+=50){const res=await fetch('/api/migration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...set,records:set.records.slice(i,i+50),complete:false})});const d=await res.json();if(!res.ok)throw new Error(d.error);toast(`${set.kind}: ${d.saved} / ${d.expected}`);}const r=await fetch('/api/migration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...set,records:[],complete:true})});const d=await r.json();if(!r.ok)throw new Error(d.error);}toast('Все разделы сохранены в рабочую базу.');}

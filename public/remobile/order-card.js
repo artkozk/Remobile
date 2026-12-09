@@ -1,4 +1,4 @@
-import {STATUS,TRANSITIONS,STAGE_OPTIONS,dueFor,isClosed,paid,rub,total,orderWorkItems} from './shared.js';
+import {STATUS,TRANSITIONS,STAGE_OPTIONS,canEditOrder,dueFor,isClosed,paid,rub,total,orderWorkItems} from './shared.js';
 import {badge,btn,e,empty,field,icon,input,options,statusBadge} from './ui-utils.js';
 import {frame} from './forms.js';
 
@@ -46,7 +46,7 @@ function orderItems(s,o,open){
   const editable=open&&o.status!=='ready',parts=o.parts.filter(part=>part.status!=='released');
   const work=orderWorkItems(o),attrs=dataId(o.id),master=o.master||'Не назначен';
   const masters=[...new Set([master,...s.settings.employees])];
-  const masterField=open?`<select id="order-card-master" aria-label="Мастер" ${attrs}>${options(masters,master)}</select>`:`<span>${e(master)}</span>`;
+  const masterField=canEditOrder(o)?`<select id="order-card-master" aria-label="Мастер" ${attrs}>${options(masters,master)}</select>`:`<span>${e(master)}</span>`;
   const add=editable?(parts.length?`<details class="order-add-menu"><summary class="btn">Добавить ещё</summary>
       <div class="order-doc-items">${btn('order-parts','Добавить запчасть',dataId(o.id))}${btn('order-stock-receipt','Принять новую запчасть на склад',dataId(o.id))}</div>
     </details>`:btn('order-parts','Выбрать запчасть',attrs,'primary')):'';
@@ -100,8 +100,8 @@ export function orderDetail(s,o,tab='items'){
   const status=open&&!oldInstallation?`<select id="status-select" ${attrs} aria-label="Изменить статус"><option value="">${STATUS[o.status].label}</option>
     ${options(stageOptions,'')}</select>`:statusBadge(o);
   const paymentAllowed=(open||o.status==='issued'&&o.paymentDeferred)&&(dueFor(s,o)>0||o.priceConfirmed===false);
-  const actions=[open?btn('order-edit','Изменить',attrs,'ghost'):'',paymentAllowed?btn('order-pay','Оплата',attrs,'ghost'):'',
-    orderDocuments(o),open?btn('issue','Выдать',attrs,'primary'):''].join('');
+  const actions=[canEditOrder(o)?btn('order-edit','Изменить',attrs,'ghost'):'',paymentAllowed?btn('order-pay','Оплата',attrs,'ghost'):'',
+    orderDocuments(o),open?btn('issue','Выдать',attrs+' title="Учесть остаток наличными и распечатать гарантию"','primary'):''].join('');
   const footer=`<div class="order-footer-actions">
     ${open?btn('order-delete','Удалить заказ',attrs,'danger-text'):''}
     ${open?btn('order-return','Вернуть без ремонта',attrs,'ghost'):''}

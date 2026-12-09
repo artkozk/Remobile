@@ -4,7 +4,7 @@ import {e,field,input,options,accountSelect,deviceField} from './ui-utils.js';
 import {intakeStockSection} from './linked-stock.js';
 import {deviceInputValues} from './device-suggestions.js';
 import {deviceTypes,serviceOptions} from './device-types.js';
-import {total} from './shared.js';
+import {canEditOrderPrice,isClosed,total} from './shared.js';
 const clientIndexes=new WeakMap();
 const nameKey=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
 const phoneKey=value=>String(value||'').replace(/\D/g,'').replace(/^[78](?=\d{10}$)/,'');
@@ -60,14 +60,18 @@ export function intakeFields(s,o){
   const idPrefix=o?'edit':'intake';
   const device=o?deviceInputValues(o.brand,o.deviceModel||o.device):{};
   const clients=o?'':'<datalist id="existing-clients"></datalist>';
+  const customerRequired=!o||Boolean(o.customer)||!(o.legacy||o.importSource==='LiveSklad');
+  const orderTypes=[...new Set(['Платный','Гарантийный',o?.orderType].filter(Boolean))];
+  const types=[...new Set([...deviceTypes,type])];
+  const selectablePrice=!o||canEditOrderPrice(o);
   return `<div class="intake-compact">
-    <div class="intake-order-type">${field('Тип заказа',`<select name="orderType">${options(['Платный','Гарантийный'],o?.orderType||'Платный')}</select>`)}</div>
-    ${section('Клиент',field('Имя клиента *',input('customer',o?.customer,'text',`required maxlength="120" autocomplete="off" ${o?'':'list="existing-clients"'}`))
+    <div class="intake-order-type">${field('Тип заказа',`<select name="orderType">${options(orderTypes,o?.orderType||'Платный')}</select>`)}</div>
+    ${section('Клиент',field(customerRequired?'Имя клиента *':'Имя клиента',input('customer',o?.customer,'text',`${customerRequired?'required':''} maxlength="120" autocomplete="off" ${o?'':'list="existing-clients"'}`))
       +field('Телефон',input('phone',o?.phone,'tel','maxlength="80" placeholder="+7…"')))}
     ${clients}
     ${section('Устройство и неисправность',
       field('Серийный номер / IMEI',input('serial',o?.serial,'text','maxlength="100"'))
-      +field('Тип устройства',`<select name="deviceType" id="${idPrefix}-device-type">${options(deviceTypes,type)}</select>`)
+      +field('Тип устройства',`<select name="deviceType" id="${idPrefix}-device-type">${options(types,type)}</select>`)
       +field('Марка',deviceField(idPrefix+'-brand',device.brand,'Например, Samsung',{name:'brand',label:'Марка',kind:'brand'}))
       +field('Модель',deviceField(idPrefix+'-device',device.model,'Например, Galaxy A54',{label:'Модель'}))
       +field('Цвет',input('color',o?.color,'text','maxlength="60"'))
@@ -75,9 +79,9 @@ export function intakeFields(s,o){
       +field('Внешний вид',input('appearance',o?.appearance??o?.condition??'Потёртости, царапины','text','maxlength="400"'))
       +field('Неисправность',input('fault',o?.fault,'text','maxlength="1000" placeholder="Со слов клиента"')))}
     ${section('Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`))}
-    ${intakeStockSection()}
+    ${!o||!isClosed(o)?intakeStockSection():''}
     ${section('Оплата и мастер',
-      field('Стоимость ремонта, ₽',input('repairTotalKopeks',o?total(o)/100:'','number','min="0" step="0.01" placeholder="0"'))
+      field('Стоимость ремонта, ₽',input('repairTotalKopeks',o&&o.priceConfirmed!==false?total(o)/100:'','number',`min="0" step="0.01" placeholder="0"${selectablePrice?'':' disabled'}`))
       +(o?'':field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"'))+
         `<div data-deposit-account hidden>${field('Касса предоплаты',accountSelect())}</div>`)
       +field('Мастер',`<select name="master">${options([...new Set([...(o?[o.master]:[]),...s.settings.employees].filter(Boolean))],o?.master||s.settings.employees[0])}</select>`))}

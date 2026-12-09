@@ -72,7 +72,6 @@ body:has(.order-desk) {
   --orders-table-head: 36px;
   --orders-fast: 120ms;
   --orders-normal: 160ms;
-  --orders-panel: 240ms;
   --orders-easing: cubic-bezier(.2,0,0,1);
   --orders-shadow: 0 4px 12px rgb(24 36 56 / 8%), 0 12px 28px rgb(24 36 56 / 6%);
   font-family: var(--font);
@@ -188,36 +187,44 @@ body:has(.order-desk) :where(.order-desk,#drawer,#status-popover,.choice-menu) :
   max-block-size: max(220px,calc(100dvh - 164px));
   scrollbar-gutter: stable; background: var(--canvas);
 }
-.order-desk .orders-table { border-spacing: 0; font: 400 13px/18px var(--font); background: var(--surface); }
+.order-desk .orders-table { min-inline-size: 0; border-spacing: 0; font: 400 13px/18px var(--font); background: var(--surface); }
 .order-desk .orders-table :is(th,td) { padding: 8px 12px; border-block-end: 1px solid var(--rule); vertical-align: middle; text-overflow: clip; }
 .order-desk .orders-table th {
   block-size: var(--orders-table-head); background: var(--table-head);
-  font-size: 12px; font-weight: 500; color: var(--text-secondary);
+  font-size: 12px; font-weight: 500; color: var(--text-secondary); white-space: normal; overflow-wrap: anywhere;
 }
 .order-desk .orders-table td {
   block-size: var(--orders-row); line-height: 18px; color: var(--text); white-space: normal; overflow-wrap: anywhere;
 }
 .order-desk .orders-table .fault-cell { white-space: pre-line; }
-.order-desk .orders-table .money { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.order-desk .orders-table th:last-child { padding-inline-end: 36px; }
+.order-desk .orders-table .money { text-align: right; font-variant-numeric: tabular-nums; }
 .order-desk .orders-table tbody tr:hover { background: var(--hover); }
 .order-desk .orders-table tbody tr.selected, .order-desk .orders-table tbody tr.selected:hover { background: var(--orders-selected); }
 .order-desk .orders-table :is(.desk-order-date,.desk-order-master,.order-cell-meta,.desk-empty-value) { color: var(--text-muted); }
-.order-desk .orders-table .desk-order-date { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
+.order-desk .orders-table .desk-order-date { font-size: 12px; font-variant-numeric: tabular-nums; }
+.desk-order-date time span { white-space: nowrap; }
+.desk-order-time { color: var(--text-secondary); }
+.desk-cell-label { display: none; }
+.order-desk .orders-table :is(.stage-label,.stage-trigger) {
+  max-inline-size: 100%; white-space: normal; overflow-wrap: normal; text-align: start;
+}
 .order-desk .order-cell-meta { font-size: 12px; line-height: 16px; }
 .desk-order-number { display: flex; align-items: center; flex-wrap: wrap; column-gap: 4px; font-variant-numeric: tabular-nums; }
 .order-desk :is(.order-link,.desk-client-link,.desk-contact-icon) {
   background: transparent; border: 0; padding: 0; text-align: left; font: inherit;
 }
-.order-desk .order-link { color: var(--text); white-space: nowrap; }
+.order-desk .order-link { color: var(--text); max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
 .order-desk :is(.desk-client-link,.desk-contact-icon) { color: var(--link); }
 .order-desk .desk-client-link { overflow: visible; text-overflow: clip; overflow-wrap: anywhere; max-inline-size: 100%; }
 .order-desk :is(.order-link,.desk-client-link):hover { color: var(--link); text-decoration: underline; }
 .desk-contact-icon { display: inline-grid; place-items: center; inline-size: 18px; block-size: 20px; flex: none; }
 .desk-contact-icon .desk-icon { inline-size: 15px; block-size: 15px; }
-.order-desk .columns-menu.desk-column-menu { position: absolute; inset: 3px 12px auto auto; z-index: 4; }
+.order-desk .columns-menu.desk-column-menu { margin-inline-start: auto; flex: none; z-index: 5; }
 .order-desk .desk-column-menu .desk-icon-button { inline-size: 30px; min-block-size: 30px; }
-.order-desk .columns-editor { inset: calc(100% + 4px) 0 auto auto; color: var(--text); }
+.order-desk .columns-editor {
+  inset: calc(100% + 4px) 0 auto auto;
+  max-inline-size: calc(100vw - 24px); max-block-size: min(450px, 60dvh); overflow: auto; color: var(--text);
+}
 .order-desk .columns-editor > strong { display: block; margin: 0 0 4px; font-weight: 500; }
 .order-desk .orders-footer {
   padding: 4px 12px; min-block-size: 28px; border-color: var(--rule);
@@ -327,13 +334,29 @@ body:has(.order-desk) :is(.table-scroll,.desk-sidebar,.orders-tabs,.order-histor
   body:has(.order-desk) :is(.desk-stage-popover:not([hidden]),.choice-menu,.columns-menu[open] .columns-editor,.desk-compact-finance[open] .desk-finance-menu,.toast) {
     animation: orders-popover var(--orders-normal) var(--orders-easing);
   }
-  body:has(.order-desk) #drawer {
-    transition: translate var(--orders-panel) var(--orders-easing), opacity var(--orders-normal) var(--orders-easing),
-      display var(--orders-panel) allow-discrete, overlay var(--orders-panel) allow-discrete;
-    translate: 16px 0; opacity: 0;
+}
+
+@container (width < 1220px) {
+  .order-desk .orders-table :is(th,td) { padding-inline: 7px; }
+  .order-desk .orders-table .stage-trigger { gap: 4px; padding-inline: 6px; }
+}
+
+@container (width < 860px) {
+  .order-desk .orders-table,
+  .order-desk .orders-table tbody { display: block; }
+  .order-desk .orders-table colgroup { display: none; }
+  .order-desk .orders-table thead {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%);
   }
-  body:has(.order-desk) #drawer[open] { translate: none; opacity: 1; }
-  @starting-style { body:has(.order-desk) #drawer[open] { translate: 16px 0; opacity: 0; } }
+  .order-desk .orders-table tbody tr {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2px 8px;
+    padding: 6px 8px; border-block-end: 1px solid var(--rule);
+  }
+  .order-desk .orders-table td {
+    display: block; min-inline-size: 0; block-size: auto; padding: 4px 6px; border: 0;
+  }
+  .desk-cell-label { display: block; font-size: 11px; line-height: 16px; color: var(--text-muted); }
+  .order-desk .orders-table [data-column="status"] { text-align: right; }
 }
 
 @keyframes orders-popover {

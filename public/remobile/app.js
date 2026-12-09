@@ -7,7 +7,7 @@ import {procurementPane} from './procurement-ui.js';
 import {purchaseDetail} from './purchases-ui.js';
 import {matchingParts,modelCatalog} from './repair-flow.js';
 import {publicOffers} from './supplier-ui.js';
-import {STATUS,ACTIVE,total,paid,available,purchaseTotal,purchasePaid,rub} from './shared.js';
+import {STATUS,ACTIVE,total,paid,available,purchaseTotal,purchasePaid,rub,isClosed} from './shared.js';
 import {e,icon,download,csvDownload,today,options} from './ui-utils.js';
 import {renderPage,filteredOrders} from './views.js';
 import {layout} from './workspace-layout.js';
@@ -156,10 +156,11 @@ function close(){if(busy)return;stopSupplierRequest();dialog.close();open=null;}
 function stopSupplierRequest(){clearTimeout(supplierTimer);stopIntakeRecommendations();supplierRequest++;supplierController?.abort();publicLoading=false;ui.publicLoading=false;}
 function refreshIntake(form){
   if(!form?.isConnected)return;
-  const order=open?.type==='edit'?state.orders.find(item=>item.id===open.id):null;
+  const order=open?.type==='edit'?state.orders.find(item=>item.id===open.id)||open.record:null;
+  if(order&&isClosed(order))return;
   refreshIntakeStock(form,state,order,mode==='real');
 }
-function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.id===open.id),p=state.stock.find(p=>p.id===open.id),b=state.purchases.find(b=>b.id===open.id);let html='';
+function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.id===open.id)||open.record,p=state.stock.find(p=>p.id===open.id),b=state.purchases.find(b=>b.id===open.id);let html='';
   if(open.type==='sale')html=saleForm(state,open.draft);
   if(open.type==='sale-detail')html=saleDetail(state,(state.sales||[]).find(x=>x.id===open.id));
   if(open.type==='sale-refund')html=saleRefundForm(state,(state.sales||[]).find(x=>x.id===open.id));
@@ -181,11 +182,6 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
       {form:'order-part-receive-form',submit:'Отметить получение',back:o.id});
   }
   if(open.type==='print-preview'&&o)html=frame(printTitles[open.kind], 'Предпросмотр печати', '<div class="print-preview">'+printMarkup(state,o,open.kind,mode,open.documents)+'</div>',{back:o.id,footer:'<button type="button" class="btn primary" data-action="print-execute">'+icon('print')+'Печать / PDF</button>'});
-  if(open.type==='issue-documents'&&o){
-    const documents=[['package','Комплект'],['act',printTitles.act],['warranty',printTitles.warranty],['settlement',printTitles.settlement]];
-    const controls=documents.map(([kind,title])=>`<button type="button" class="btn ${kind==='package'?'primary':''}" data-action="print" data-id="${e(o.id)}" data-kind="${kind}">${e(title)}</button>`).join('');
-    html=frame('Документы к выдаче','Заказ № '+e(o.number),`<div class="row-actions">${controls}</div>`,{back:o.id});
-  }
   if(open.type==='finance-reverse'){
     const tx=state.transactions.find(t=>t.id===open.id);
     if(reversible(tx))html=frame('Сторнировать операцию',e(tx.category)+' · '+rub(tx.amount),'<p class="receipt-note">В журнале появится обратная операция. Исходная запись сохранится.</p><label class="field"><span>Причина</span><input name="reason" required maxlength="240" autocomplete="off"></label>',{form:'finance-reverse-form',submit:'Провести сторно'});
@@ -195,9 +191,9 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   if(open.type==='payroll-pay')html=payrollPaymentForm(state,open.employee||'');
   if(open.type==='edit')html=editOrder(state,o);
   if(open.type==='order-work'&&o)html=orderWorkForm(o,open.lineId);
-  if(['payment','issue','refund','return'].includes(open.type)){
-    const record=o||open.record;
-    html=paymentForm(o||!record?state:{...state,orders:[{...record,legacy:true},...state.orders]},record,open.type);
+  if(['payment','refund','return'].includes(open.type)){
+    const paymentState=o&&!state.orders.some(order=>order.id===o.id)?{...state,orders:[{...o,legacy:true},...state.orders]}:state;
+    html=paymentForm(paymentState,o,open.type);
   }
   if(open.type==='picker')html=partsPicker(state,o,open.q||'',{...open,publicResult,publicLoading,publicError});
   if(open.type==='purchase-detail')html=purchaseDetail(state,b);
@@ -211,7 +207,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   closeChoices();drawer.innerHTML=html;
   drawer.dataset.view=open.type;
   if(open.type==='intake'||open.type==='edit')refreshIntake(drawer.querySelector('#intake-form,#edit-order-form'));
-  if(open.type==='issue'||open.type==='payment')updateIssueTotals(drawer.querySelector('#order-payment-form'));
+  if(open.type==='payment')updatePaymentTotals(drawer.querySelector('#order-payment-form'));
   enhanceChoices(drawer);
   if(preserveScroll&&drawer.querySelector('.drawer-content'))drawer.querySelector('.drawer-content').scrollTop=preserveScroll;
   if(open.type==='sale')refreshSaleTotals(drawer.querySelector('#sale-form'));
@@ -252,34 +248,36 @@ async function mutate(type,payload,success){
   finally{busy=false;for(const button of submitters){button.disabled=false;button.removeAttribute('aria-busy');}}
 }
 const amount=v=>Math.round(Number(String(v||0).replace(',','.'))*100);
-function paymentDue(form){
-  const data=form.querySelector('[data-payment-due]').dataset,price=form.elements.namedItem('finalTotal');
-  return price?Math.max(0,amount(price.value)-Number(data.paymentPaid)-Number(data.paymentAdjustment)):Number(data.paymentDue);
-}
 function paymentAmounts(form){
-  const due=paymentDue(form),issue=!!form.elements.namedItem('finalTotal');
-  const method=form.elements.namedItem('paymentMethod').value;
   const fields=form.elements;
-  const bank=(!issue||due>0)&&['bank','split'].includes(method)?amount(fields.namedItem('bank').value):0;
-  const tendered=(!issue||due>0)&&['cash','split'].includes(method)?amount(fields.namedItem('cash').value):0;
-  const cash=issue?Math.min(tendered,Math.max(0,due-bank)):tendered;
-  return {due,method,cash,bank,change:tendered-cash,debt:Math.max(0,due-bank-cash),bankExcess:bank>due};
+  const method=fields.namedItem('paymentMethod').value;
+  return [
+    {account:'cash',amount:['cash','split'].includes(method)?amount(fields.namedItem('cash').value):0},
+    {account:'bank',amount:['bank','split'].includes(method)?amount(fields.namedItem('bank').value):0},
+  ].filter(line=>line.amount>0);
 }
-function updateIssueTotals(form){
+function updatePaymentTotals(form){
   const controls=form?.querySelector('[data-payment-due]');
   if(!controls)return;
-  const issue=!!form.elements.namedItem('finalTotal'),due=paymentDue(form),method=form.elements.namedItem('paymentMethod').value;
+  const due=Number(controls.dataset.paymentDue),method=form.elements.namedItem('paymentMethod').value;
   const cash=form.elements.namedItem('cash'),bank=form.elements.namedItem('bank');
   if(!cash.dataset.manual)cash.value=(Math.max(0,due-(method==='split'?amount(bank.value):0))/100)||'';
   if(!bank.dataset.manual)bank.value=(method==='bank'?due/100:0)||'';
-  controls.hidden=issue&&!due;
   form.querySelector('[data-payment-cash]').hidden=!['cash','split'].includes(method);
   form.querySelector('[data-payment-bank]').hidden=!['bank','split'].includes(method);
   form.querySelector('[data-payment-remainder]').textContent=rub(due);
-  const row=form.querySelector('#issue-cash-summary');
-  const pricing=paymentAmounts(form);
-  if(row)row.textContent=pricing.bankExcess?'Сумма по карте превышает остаток к оплате.'
-    :pricing.change?`Сдача ${rub(pricing.change)}`:pricing.debt?`Останется оплатить ${rub(pricing.debt)}`:'';
+}
+
+async function issueOrder(id,button){
+  if(button){button.disabled=true;button.setAttribute('aria-busy','true');}
+  try{
+    const result=await mutate('order.issue',{orderId:id,collectInCash:true},'Устройство выдано');
+    if(!result)return;
+    show({type:'order',id});
+    printDocument(state,state.orders.find(order=>order.id===id),'warranty',mode);
+  }finally{
+    if(button?.isConnected){button.disabled=false;button.removeAttribute('aria-busy');}
+  }
 }
 
 function showMutationError(error){
@@ -314,7 +312,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='choose-status'){
     const status=el.dataset.status,order=state.orders.find(item=>item.id===id);
     hideStageMenu();
-    if(status==='issued')show({type:'issue',id});
+    if(status==='issued')await issueOrder(id);
     else if(status==='cancelled')show({type:'return',id});
     else if(status==='repair'&&order?.status==='ready'&&order.parts.some(line=>line.status==='consumed'))show({type:'order-reopen',id});
     else await mutate('order.status',{orderId:id,status},'Статус обновлён: '+STATUS[status].label);
@@ -343,7 +341,13 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
     root.querySelector('.mobile-nav-backdrop')?.classList.toggle('show',ui.mobile);
     root.querySelector('.desk-mobile-menu')?.setAttribute('aria-expanded',String(ui.mobile));
   }
-  else if(a==='close')close();else if(a==='intake')show({type:'intake'});else if(a==='order')show({type:'order',id});else if(a==='order-edit')show({type:'edit',id});else if(a==='order-pay')show({type:'payment',id});else if(a==='order-refund')show({type:'refund',id,record:open?.record});else if(a==='order-return')show({type:'return',id});else if(a==='issue')show({type:'issue',id});
+  else if(a==='close')close();
+  else if(a==='intake')show({type:'intake'});
+  else if(a==='order'||a==='order-edit')show({type:a==='order'?'order':'edit',id,record:open?.record?.id===id?open.record:undefined});
+  else if(a==='order-pay')show({type:'payment',id,record:open?.record});
+  else if(a==='order-refund')show({type:'refund',id,record:open?.record});
+  else if(a==='order-return')show({type:'return',id,record:open?.record});
+  else if(a==='issue')await issueOrder(id,el);
   else if(a==='status-filter')selectOrderTab(el);else if(a==='view'){ui.view=el.dataset.view;render();}else if(a==='stock-tab'){ui.stockTab=el.dataset.tab;render();}else if(a==='purchase-filter'){ui.purchaseStatus=el.dataset.status;render();}
   else if(a==='order-tab'&&open?.type==='order'){open.tab=el.dataset.tab;renderDrawer();}
   else if(a==='order-delete')show({type:'order-delete',id});
@@ -416,7 +420,7 @@ document.addEventListener('pointerdown',event=>{if(!event.target.closest('#statu
 document.addEventListener('scroll',event=>{if(event.target!==stagePopover)hideStageMenu();},true);window.addEventListener('resize',()=>{hideStageMenu();const finance=root.querySelector('.desk-compact-finance[open]');if(finance)finance.open=false;});
 dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();else{stopSupplierRequest();open=null;}});dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left)close();}});
 let searchTimer,intakeTimer;
-document.addEventListener('input',event=>{const target=event.target;if(target.form?.id==='order-payment-form'&&['cash','bank','finalTotal'].includes(target.name)){if(['cash','bank'].includes(target.name))target.dataset.manual='1';updateIssueTotals(target.form);}if(['intake-form','edit-order-form'].includes(target.form?.id)){
+document.addEventListener('input',event=>{const target=event.target;if(target.form?.id==='order-payment-form'&&['cash','bank'].includes(target.name)){target.dataset.manual='1';updatePaymentTotals(target.form);}if(['intake-form','edit-order-form'].includes(target.form?.id)){
   if(['device','brand'].includes(target.name)){
     clearTimeout(intakeTimer);intakeTimer=setTimeout(()=>refreshIntake(target.form),100);
   }
@@ -442,7 +446,7 @@ if(target.dataset.orderColumn||target.dataset.orderWidth){
   return;
 }
 if(target.id==='order-card-master'){
-  const id=target.dataset.id,order=state.orders.find(item=>item.id===id);
+  const id=target.dataset.id,order=state.orders.find(item=>item.id===id)||open?.record;
   if(!order||target.value===(order.master||'Не назначен'))return;
   const result=await mutate('order.edit',{orderId:id,master:target.value},'Мастер изменён');
   if(result)show({type:'order',id});
@@ -452,7 +456,7 @@ if(target.id==='order-card-master'){
 if(['intake-form','edit-order-form'].includes(target.form?.id)&&['serviceId','deviceType'].includes(target.name))refreshIntake(target.form);
 if(target.form?.id==='order-payment-form'&&target.name==='paymentMethod'){
   for(const name of ['cash','bank'])delete target.form.elements.namedItem(name).dataset.manual;
-  updateIssueTotals(target.form);
+  updatePaymentTotals(target.form);
 }if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.id==='payroll-payment-employee'){open.employee=target.value;renderDrawer();}if(target.id==='migration-bundle'&&target.files?.[0]){try{await importBundle(target.files[0],mode,toast);await load();await refreshArchive();}catch(e){toast(e.message,true);}}if(target.id==='archive-kind'){ui.archiveKind=target.value;ui.archiveOffset=0;await refreshArchive();}if(target.name==='orderId'&&open?.type==='attach'){const order=state.orders.find(o=>o.id===target.value),box=document.getElementById('repair-split');box.dataset.otherParts=String(order.parts.reduce((n,p)=>n+(p.status==='released'?0:p.saleKopeks*p.quantity),0));dialog.querySelector('[name=repairTotalKopeks]').value=total(order)/100;updateSplit();}if(target.id==='location-filter'){ui.location=target.value;ui.orderOffset=0;render();}if(target.id==='master-filter'){ui.master=target.value;ui.orderOffset=0;render();}if(target.id==='low-filter'){ui.low=target.checked;render();}if(target.id==='supplier-filter'){ui.supplier=target.value;render();}if(/^finance-(range|from|to|direction|account|category)$/.test(target.id)){const key=target.id.slice(8);ui['finance'+key[0].toUpperCase()+key.slice(1)]=target.value;ui.financePage=0;if(['direction','account','category'].includes(key))renderRegion('#transaction-list');else render(true);}if(/^report-(range|from|to)$/.test(target.id)){const key=target.id.slice(7);ui['report'+key[0].toUpperCase()+key.slice(1)]=target.value;if(key==='range')render(true);await refreshReport();}if(target.id==='status-select'&&target.value){const id=target.dataset.id;if(target.value==='cancelled'){show({type:'return',id});return;}const d=await mutate('order.status',{orderId:id,status:target.value},'Статус заказа обновлён');if(d)show({type:'order',id});else target.value='';}if(target.id==='catalog-file'&&target.files?.[0]){const f=target.files[0];if(f.size>500000){toast('Максимальный размер файла — 500 КБ.',true);return;}document.getElementById('catalog-csv').value=await f.text();}});
 document.addEventListener('submit',event=>{event.preventDefault();void submit(event.target).catch(err=>toast(err.message,true));});
 async function submit(form){
@@ -472,9 +476,12 @@ async function submit(form){
     if(result)show({type:'order',id:result.resultId});
   }
   else if(form.id==='edit-order-form'){
-    const {device,brand,model}=deviceInputValues(d.brand,d.device),repairTotalKopeks=amount(d.repairTotalKopeks);
+    const previous=state.orders.find(item=>item.id===id)||open.record;
+    const {device,brand,model}=deviceInputValues(d.brand,d.device);
+    const price=d.repairTotalKopeks!==undefined&&d.repairTotalKopeks!==''?amount(d.repairTotalKopeks):undefined;
+    const repairTotalKopeks=price===total(previous)&&previous.priceConfirmed!==false?undefined:price;
     const order={...d,device,brand,deviceModel:model,condition:d.appearance,orderId:id,repairTotalKopeks,urgent:d.urgent==='on'};
-    const choice=selectedIntakePart(form),selection=choice?{...choice,serviceId:d.serviceId,repairTotalKopeks}:null;
+    const choice=selectedIntakePart(form),selection=choice?{...choice,serviceId:d.serviceId,repairTotalKopeks:price}:null;
     result=await mutate(selection?'order.editWithPart':'order.edit',selection?{order,selection}:order,selection?'Запчасть добавлена. Заказ в работе.':'Данные ремонта сохранены');
     if(result)show({type:'order',id});
   }
@@ -490,11 +497,9 @@ async function submit(form){
   else if(form.id==='payroll-form'){result=await mutate('order.payroll',{orderId:id,...payrollPayload(form)},'Работы и начисления сохранены');if(result)show({type:'order',id});}
   else if(form.id==='payroll-payment-form'){result=await mutate('payroll.pay',payrollPaymentPayload(form),'Выплата зарплаты учтена');if(result)close();}
   else if(form.id==='order-payment-form'){
-    const kind=open.type,issue=kind==='issue',cancel=kind==='return',refund=kind==='refund'||cancel;
-    const split=refund?null:paymentAmounts(form);
-    const payment=split?{orderId:id,payments:[{account:'cash',amount:split.cash},{account:'bank',amount:split.bank}].filter(p=>p.amount>0),paymentDeferred:issue&&split.method==='defer',finalTotalKopeks:issue?amount(d.finalTotal):undefined}:null;
-    result=await mutate(issue?'order.issue':cancel?'order.returnUnrepaired':refund?'order.refund':'order.payment',refund?{orderId:id,amount:amount(d.amount),account:d.account}:payment,issue?'Устройство выдано':cancel?'Устройство возвращено без ремонта':refund?'Возврат проведён':'Оплата сохранена в кассе');
-    if(result&&issue){show({type:'issue-documents',id});return;}
+    const cancel=open.type==='return',refund=open.type==='refund'||cancel;
+    const payload=refund?{orderId:id,amount:amount(d.amount),account:d.account}:{orderId:id,payments:paymentAmounts(form)};
+    result=await mutate(cancel?'order.returnUnrepaired':refund?'order.refund':'order.payment',payload,cancel?'Устройство возвращено без ремонта':refund?'Возврат проведён':'Оплата сохранена в кассе');
     if(result&&cancel){show({type:'print-preview',id,kind:'refusal'});return;}
     if(result)show({type:'order',id});
   }

@@ -76,7 +76,7 @@ export async function editableLegacyOrder(db,id,action){
   if(!row)return null;
   const {sourceFields,paidKopeks,...order}=JSON.parse(row.data);
   const closed=['issued','cancelled','lost'].includes(order.status);
-  if(closed&&action!=='order.refund')return null;
+  if(closed&&!['order.edit','order.note','order.refund'].includes(action))return null;
   return {...order,...orderIntakeDetails(order,sourceFields),parts:order.parts||[],notes:order.notes||[],legacy:false,importSource:'LiveSklad',importedPaidKopeks:paidKopeks||0};
 }
 export async function readLegacy(db,{kind='transactions',offset=0,q='',id=''}={}){

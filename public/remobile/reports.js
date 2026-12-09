@@ -39,7 +39,8 @@ export function reportsView(s,u){
       ${stat('Розничные продажи',rub(figures.saleValue),figures.sales+' продаж · за вычетом возвратов')}
       ${stat('Движение по кассам',rub(figures.cashIn-figures.cashOut),'Без внутренних переводов и начальных остатков')}</dl>
     <section class="panel"><div class="panel-heading"><h2>По месяцам</h2></div>
-    ${result.months.length?`<div class="table-scroll"><table class="report-table"><thead><tr>${reportColumns.map(([key,label])=>`<th scope="col"${key==='month'?'':' class="numeric"'}>${e(label)}</th>`).join('')}</tr></thead><tbody>${result.months.map(r=>`<tr>${reportColumns.map(([key])=>`<td${key==='month'?'':' class="money"'}>${rowValue(r,key)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('Нет данных за период','Выберите другой период.')}</section>
+    ${result.months.length?`<div class="table-scroll"><table class="report-table" role="table"><thead role="rowgroup"><tr role="row">${reportColumns.map(([key,label])=>`<th role="columnheader" scope="col"${key==='month'?'':' class="numeric"'}>${e(label)}</th>`).join('')}</tr></thead>
+      <tbody role="rowgroup">${result.months.map(r=>`<tr role="row">${reportColumns.map(([key,label])=>`<td role="cell"${key==='month'?'':' class="money"'}>${key==='month'?'':`<span class="report-cell-label" aria-hidden="true">${e(label)}</span>`}${rowValue(r,key)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('Нет данных за период','Выберите другой период.')}</section>
     <p class="analytics-note">Стоимость выданных заказов считается по дате выдачи. Касса учитывает фактические операции. История LiveSklad показана отдельно и не меняет остатки рабочих касс.</p>`:'<div class="report-placeholder panel"></div>'}</div>`;
 }
 

@@ -48,6 +48,8 @@ export const norm = s => String(s??'').toLowerCase().replace(/ё/g,'е').replace
 export const purchaseTotal = p => p.lines.reduce((n,l)=>n+l.unitCost*l.quantity,0);
 export const purchasePaid = (s,id) => s.transactions.filter(t=>t.purchaseId===id&&t.kind==='purchase').reduce((n,t)=>n+t.amount,0);
 export const isClosed = o => ['issued','cancelled','lost'].includes(o.status);
+export const canEditOrder=o=>!isClosed(o)||Boolean(o.legacy||o.importSource==='LiveSklad');
+export const canEditOrderPrice=o=>!isClosed(o)||(o.status==='issued'&&canEditOrder(o));
 export function parseCSV(text) {
   const rows=[]; let row=[],cell='',quoted=false;
   const first=text.replace(/^\uFEFF/,''); const delimiter=(first.split(/\r?\n/)[0].match(/;/g)||[]).length>(first.split(/\r?\n/)[0].match(/,/g)||[]).length?';':',';
