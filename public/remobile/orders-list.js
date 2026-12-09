@@ -98,7 +98,7 @@ function orderRow(s,o,shownColumns,selectedId){
     device:`<td><span class="order-device" title="${e(device)}">${e(device)}</span></td>`,
     fault:`<td class="fault-cell"><span class="order-fault" title="${e(o.fault)}">${e(o.fault)}</span></td>`,
     customer:`<td class="client-cell">${clientLabel}${phone}</td>`,
-    master:`<td class="desk-order-master" title="${e(o.master)}">${o.master==='Не назначен'?'':e(o.master)}</td>`,
+    master:`<td class="desk-order-master"><span title="${e(o.master)}">${o.master==='Не назначен'?'':e(o.master)}</span></td>`,
     amount:`<td class="money ${amountPaid?'has-payment':''}" ${o.priceConfirmed===false&&!amountPaid?'aria-label="Стоимость не указана"':''}>
       ${o.priceConfirmed===false?'':formatAmount(total(o))}${amountPaid?`<small class="order-cell-meta" title="Оплачено">${formatAmount(amountPaid)}</small>`:''}</td>`,
   };

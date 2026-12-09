@@ -148,7 +148,7 @@ html:has(.order-desk) { scrollbar-gutter: auto; }
 .order-desk .orders-table tbody tr.selected, .order-desk .orders-table tbody tr.selected:hover { background: var(--desk-selected-row); }
 .order-desk .orders-table :is(.desk-order-date,.desk-order-master,.order-cell-meta) { color: var(--desk-quiet); }
 .order-desk .desk-order-date { font-size: 11px; }
-.order-desk .orders-table :is(.order-device,.order-fault) {
+.order-desk .orders-table :is(.order-device,.order-fault,.desk-order-master > span) {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   white-space: normal; overflow-wrap: anywhere;
 }
