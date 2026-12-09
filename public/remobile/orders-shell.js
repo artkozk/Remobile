@@ -42,7 +42,7 @@ export function ordersLayout(u,mode,body,navigation,financeSections){
   }).join('');
   return `<div class="order-desk">
     <div class="mobile-nav-backdrop ${u.mobile?'show':''}" data-action="mobile-close"></div>
-    <aside class="sidebar desk-sidebar ${u.mobile?'open':''}">
+    <aside id="orders-navigation" class="sidebar desk-sidebar ${u.mobile?'open':''}">
       <a class="desk-brand" href="#" data-action="nav" data-page="orders" title="Remobile">${deskIcon('brand')}<span>Remobile</span></a>
       <nav class="desk-navigation" aria-label="Разделы">${nav}</nav>
       <div class="desk-side-foot">
@@ -53,7 +53,6 @@ export function ordersLayout(u,mode,body,navigation,financeSections){
       </div>
     </aside>
     <main class="desk-main">
-      <button type="button" class="desk-icon-button desk-mobile-menu" data-action="mobile" aria-label="Открыть меню">${deskIcon('menu')}</button>
       ${mode==='demo'?'<p class="desk-demo">Учебная база</p>':''}${body}
     </main></div>`;
 }

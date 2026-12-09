@@ -119,7 +119,9 @@ export function ordersView(s,u){
   ];
   if(s.deletedOrders?.length)tabs.push(['deleted','Удалённые',s.deletedOrders.length]);
   const archiveStatus=u.archiveReady?'':u.archiveError||'Загружаем историю заказов…';
-  const header=`<div class="orders-titlebar"><h1>Заказы</h1><p class="order-archive-status" role="status">${e(archiveStatus)}</p>${btn('export-orders',deskIcon('export')+'Экспорт','','desk-text-button')}</div>`;
+  const header=`<div class="orders-titlebar">
+    <button type="button" class="desk-icon-button desk-mobile-menu" data-action="mobile" aria-label="Открыть меню" aria-controls="orders-navigation" aria-expanded="${Boolean(u.mobile)}">${deskIcon('menu')}</button>
+    <h1>Заказы</h1><p class="order-archive-status" role="status">${e(archiveStatus)}</p>${btn('export-orders',deskIcon('export')+'Экспорт','','desk-text-button')}</div>`;
   const toolbar=`<div class="orders-tools">${btn('intake',deskIcon('plus')+'Создать','','desk-control desk-primary')}
     <div class="desk-search">${deskIcon('magnifier')}<input id="main-search" type="search" aria-label="Поиск" value="${e(u.q)}" placeholder="Номер, клиент, модель" autocomplete="off">
       <button type="button" class="desk-icon-button desk-search-clear" data-action="clear-order-search" aria-label="Очистить поле поиска">${deskIcon('close')}</button></div>

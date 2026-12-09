@@ -337,7 +337,12 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='finance-section'){close();reportFetch?.abort();archiveFetch?.abort();const tab=el.dataset.tab;ui={...ui,page:tab==='payroll'?'payroll':'finance',financeTab:tab,q:'',mobile:false};render();window.scrollTo(0,0);}
   else if(a==='mode'){if(el.dataset.mode===mode)return;close();mode=el.dataset.mode;archiveFetch?.abort();reportFetch?.abort();historyFetch?.abort();ui.archive=null;ui.reportData=null;ui.overviewData=null;try{localStorage.setItem('remobile.mode',mode);}catch{}state=null;ui.q='';root.innerHTML='<div class="boot"><span class="brand-symbol">r</span>Открываем '+(mode==='demo'?'учебную':'рабочую')+' базу…</div>';await load();}
   else if(a==='refresh'){await load();if(open)renderDrawer();if(!loadError)toast('Общая база обновлена');}
-  else if(a==='mobile'||a==='mobile-close'){ui.mobile=a==='mobile'&&!ui.mobile;root.querySelector('.sidebar')?.classList.toggle('open',ui.mobile);root.querySelector('.mobile-nav-backdrop')?.classList.toggle('show',ui.mobile);}
+  else if(a==='mobile'||a==='mobile-close'){
+    ui.mobile=a==='mobile'&&!ui.mobile;
+    root.querySelector('.sidebar')?.classList.toggle('open',ui.mobile);
+    root.querySelector('.mobile-nav-backdrop')?.classList.toggle('show',ui.mobile);
+    root.querySelector('.desk-mobile-menu')?.setAttribute('aria-expanded',String(ui.mobile));
+  }
   else if(a==='close')close();else if(a==='intake')show({type:'intake'});else if(a==='order')show({type:'order',id});else if(a==='order-edit')show({type:'edit',id});else if(a==='order-pay')show({type:'payment',id});else if(a==='order-refund')show({type:'refund',id,record:open?.record});else if(a==='order-return')show({type:'return',id});else if(a==='issue')show({type:'issue',id});
   else if(a==='status-filter')selectOrderTab(el);else if(a==='view'){ui.view=el.dataset.view;render();}else if(a==='stock-tab'){ui.stockTab=el.dataset.tab;render();}else if(a==='purchase-filter'){ui.purchaseStatus=el.dataset.status;render();}
   else if(a==='order-tab'&&open?.type==='order'){open.tab=el.dataset.tab;renderDrawer();}

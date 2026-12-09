@@ -280,7 +280,7 @@ body:has(.order-desk) :is(.table-scroll,.desk-sidebar,.orders-tabs,.order-histor
   .order-desk .orders-footer { flex: none; margin-block-start: auto; }
 }
 
-@media (min-width: 801px) and (max-width: 1100px) {
+@media (min-width: 801px) and (max-width: 1100px) and (min-height: 621px) {
   .order-desk { grid-template-columns: 56px minmax(0,1fr); }
   .order-desk .desk-sidebar { padding-inline: 6px; overflow: visible; z-index: 5; }
   .desk-brand { justify-content: center; padding-inline: 0; }
@@ -307,25 +307,16 @@ body:has(.order-desk) :is(.table-scroll,.desk-sidebar,.orders-tabs,.order-histor
   .desk-session .desk-text-button .desk-icon { display: block; }
 }
 
-@media (min-width: 801px) and (max-width: 1100px) and (max-height: 620px) {
-  .order-desk .desk-sidebar { overflow-y: auto; }
-  .desk-finance-menu { position: static; inline-size: 40px; margin-top: 4px; padding: 0; }
-  .desk-finance-menu .desk-nav-item { inline-size: 100%; justify-content: center; padding-inline: 0; font-size: 9px; overflow-wrap: anywhere; }
-  .desk-compact-finance[open] { position: static; }
-  .desk-compact-finance[open] summary { inline-size: 100%; block-size: 24px; }
-}
-
-@media (max-width: 800px) {
+@media (max-width: 800px), (max-width: 1100px) and (max-height: 620px) {
   .order-desk { grid-template-columns: minmax(0,1fr); }
   .order-desk .desk-sidebar { display: none; position: fixed; inset: 0 auto 0 0; inline-size: var(--orders-sidebar); z-index: 12; }
   .order-desk .desk-sidebar.open { display: flex; }
-  .order-desk .desk-mobile-menu { display: inline-flex; float: left; margin-inline-end: 6px; }
+  .order-desk .mobile-nav-backdrop.show { display: block; position: fixed; inset: 0; z-index: 11; background: var(--scrim); }
+  .order-desk .desk-mobile-menu { display: inline-flex; flex: none; }
   .order-desk .desk-main { padding-inline: 12px; }
   .order-desk .orders-tools > .orders-tabs { order: 2; flex: 1 1 100%; }
   .order-desk .desk-search { flex: 1 1 160px; min-inline-size: 140px; }
-  .order-desk .order-archive-status { font-size: 11px; }
   body:has(.order-desk) #drawer { border-radius: 0; }
-  body:has(.order-desk) #drawer .order-heading h2 { font-size: 22px; line-height: 28px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
