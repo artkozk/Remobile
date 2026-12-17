@@ -88,7 +88,7 @@
   --dark: var(--text);
   --muted: var(--text-muted);
   --orders-selected: #eaf1fc;
-  --orders-row: 52px;
+  --orders-row: 58px;
   --table-heading-height: 36px;
   --heading: #202630;
   --icon-color: #7a8492;
@@ -164,7 +164,8 @@ textarea { min-block-size: 68px; resize: vertical; }
 :where(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }
 :where(input, select, textarea):focus-visible { border-color: var(--focus); outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 input:is([type=checkbox],[type=radio]) { accent-color: var(--accent); margin: 0; }
-.field { display: grid; gap: var(--s1); min-width: 0; }
+.field { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--s1); min-width: 0; }
+.field :is(input:not([type=checkbox],[type=radio]),select,textarea,.choice-trigger) { min-inline-size: 0; max-inline-size: 100%; }
 :is(input,textarea,[role=combobox])[aria-invalid=true] { border-color: var(--danger); }
 .field > span:first-child, .field > label { color: var(--text-secondary); font-size: var(--type-control); }
 .field.wide { grid-column: 1 / -1; }
@@ -206,6 +207,7 @@ input:is([type=checkbox],[type=radio]) { accent-color: var(--accent); margin: 0;
 :is(.device-options,.choice-menu) [role=option]:is(:hover,.active,[aria-selected=true]) { color: var(--link); background: var(--active-bg); }
 
 .choice-menu [role=option] { position: relative; padding-inline-end: 28px; }
+.choice-menu [role=option], .device-options [role=option] { overflow-wrap: anywhere; }
 .choice-menu [role=option][aria-selected=true]::after {
   content: ""; position: absolute; inset: 50% 12px auto auto; inline-size: 8px; block-size: 5px;
   border: solid currentColor; border-width: 0 0 1.5px 1.5px; transform: translateY(-65%) rotate(-45deg);
@@ -236,10 +238,13 @@ table :is(th.money,td.money,.numeric) { text-align: right; }
 .badge, .stage-label, .stage-trigger {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s1);
   min-block-size: 24px; padding: 3px 8px; border: 0; border-radius: var(--radius-status);
-  background: var(--tone-bg,var(--status-closed)); color: var(--tone-text,var(--text-secondary));
-  font-size: var(--type-small); line-height: 16px; font-weight: 500; white-space: nowrap;
+  background: var(--tone-bg,var(--status-closed)); color: var(--tone-text,var(--on-accent));
+  font-size: var(--type-small); line-height: 16px; font-weight: 500;
+  max-inline-size: 100%; white-space: normal; text-align: center; overflow-wrap: anywhere;
 }
-.stage-trigger .icon { inline-size: 10px; block-size: 10px; }
+/* Center the label in the full button. The disclosure arrow occupies the end gutter. */
+.stage-trigger { position: relative; padding-inline: 16px; }
+.stage-trigger .icon { position: absolute; inset-inline-end: 4px; inline-size: 10px; block-size: 10px; }
 .stage-trigger:hover { filter: brightness(.94); }
 .stage-blue, .badge.order-status.blue { --tone-bg: var(--status-new); --tone-text: var(--on-accent); }
 .stage-violet, .badge.order-status.violet { --tone-bg: var(--status-repair); --tone-text: var(--on-accent); }
@@ -251,8 +256,13 @@ table :is(th.money,td.money,.numeric) { text-align: right; }
 .badge.orange, .badge.amber { --tone-bg: var(--warning-bg); --tone-text: var(--warning); }
 .badge.green { --tone-bg: var(--positive-bg); --tone-text: var(--positive); }
 .badge.red { --tone-bg: var(--danger-bg); --tone-text: var(--danger); }
+.badge.gray:not(.order-status) { --tone-bg: var(--table-head); --tone-text: var(--text); }
+.due { font-weight: 500; }
+.due.overdue { color: var(--danger); }
+.due.today { color: var(--warning); }
 
 .tabs, .orders-tabs { display: flex; align-items: stretch; gap: var(--s3); min-inline-size: 0; }
+.tabs { max-inline-size: 100%; flex-wrap: wrap; row-gap: 2px; }
 .tab, .orders-tab {
   display: inline-flex; align-items: center; gap: var(--s1); min-block-size: var(--control);
   padding: 4px 0 3px; border: 0; border-bottom: 2px solid transparent;
