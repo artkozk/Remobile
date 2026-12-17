@@ -1,10 +1,10 @@
 import {smart48Scope} from './smart48-session.mjs';
+import {recordSmart48,snapshotTtl} from './smart48-status.mjs';
 import {ACTIVE,SERVICE_TYPES} from '../../public/remobile/shared.js';
 import {canonicalDevice,composeSupplierQuery} from './query.mjs';
 import {searchPublicCatalog,SupplierError,SUPPLIERS} from './catalog.mjs';
 import {loadWorkspace} from '../workspace.mjs';
 
-const snapshotTtl=26*60*60*1000;
 const rememberFor=30*24*60*60*1000;
 const providers=Object.keys(SUPPLIERS);
 const trackedModel=value=>/\d|\bdual(?:sense|shock)\b/iu.test(value);
@@ -43,7 +43,11 @@ export async function searchRememberedSuppliers(db,options,{search=searchPublicC
   const {normalizedQuery:model,component}=composeSupplierQuery(options);
   const ids=options.supplier==='all'||!options.supplier?providers:[options.supplier];
   if(ids.some(supplier=>!Object.hasOwn(SUPPLIERS,supplier)))throw new SupplierError('unknown_supplier','Выберите Smart-48 или Либерти.');
-  if(!trackedModel(model))return search(options);
+  if(!trackedModel(model)){
+    const result=await search(options);
+    recordSmart48(db,result,{now});
+    return result;
+  }
   const at=now();
   const results=await Promise.all(ids.map(async supplier=>{
     await noteSearch(db,model,component,supplier,at);
@@ -52,6 +56,7 @@ export async function searchRememberedSuppliers(db,options,{search=searchPublicC
       if(saved)return saved;
     }
     const result=await search({...options,supplier});
+    if(supplier==='smart48')recordSmart48(db,result,{now});
     if(!options.detail)await saveSnapshot(db,model,component,supplier,result);
     return result;
   }));
@@ -82,6 +87,7 @@ export async function refreshSupplierSnapshots(db,{limit=24,search=searchPublicC
     await Promise.all(providers.map(async supplier=>{
       try{
         const data=await search({query:model,component,supplier,preview:true,fresh:true},{maxPages:3,timeoutMs:12000});
+        if(supplier==='smart48')recordSmart48(db,data,{now});
         if(await saveSnapshot(db,model,component,supplier,data))summary.updated++;
         else summary.failed++;
       }catch{summary.failed++;}

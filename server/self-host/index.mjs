@@ -16,6 +16,7 @@ import {readLegacy,readLegacyTransactions,importBatch} from '../legacy.mjs';
 import {createBackupResponse} from '../launch.mjs';
 import {resolveFreshPublicOffer} from '../suppliers/catalog.mjs';
 import {searchRememberedSuppliers} from '../suppliers/snapshots.mjs';
+import {checkSmart48,smart48Status} from '../suppliers/smart48-status.mjs';
 import {loadPricingHistory} from '../pricing-history.mjs';
 import {canonicalDevice} from '../../public/remobile/device-model.js';
 import {periodFor,summarizePeriods} from '../../public/remobile/report-data.js';
@@ -61,6 +62,19 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
       };
       if(path.startsWith('/api/'))checkRoute(user,path);
       if(path==='/api/session'&&request.method==='GET')return json({session:userSession(user,staff)});
+      if(path==='/api/suppliers/smart48/status'){
+        if(request.method==='GET')return json(smart48Status(db));
+        if(request.method==='POST'){
+          const body=await readBody(64);
+          if(url.search||!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length){
+            return json({error:'Проверка доступна только без параметров в рабочей базе.'},400);
+          }
+          const result=await checkSmart48(db);
+          beforeCommit();
+          return json(result);
+        }
+        return json({error:'Действие не поддерживается.'},405);
+      }
       if(path==='/api/staff'){
         if(request.method==='GET')return json(staff.list(user));
         if(request.method==='POST'){

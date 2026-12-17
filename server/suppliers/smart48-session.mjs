@@ -72,7 +72,7 @@ export function createSmart48Session({email,password,fetcher=fetch,now=Date.now}
     if(cookies){cookies=null;retryAfter=now()+waitMs;}
     throw sessionError();
   }
-  return {scope,request,verify};
+  return {scope,request,verify,configured:Boolean(email&&password)};
 }
 
 export const smart48Session=createSmart48Session({email:process.env.REMOBILE_SMART48_EMAIL,password:process.env.REMOBILE_SMART48_PASSWORD});

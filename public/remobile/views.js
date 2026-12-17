@@ -86,14 +86,19 @@ export function clientsView(s,u){
       :empty('Клиенты не найдены','Клиенты добавляются при приёмке устройства.')}`;
 }
 
-function integrations(session){
+function integrations(session,mode){
+  const owner=session?.role==='owner'&&mode==='real';
   const rows=[
-    ['Smart48',session?.smart48==='account'?'Поиск с проверкой входа, цена кабинета и наличие':'Публичный каталог, наличие и импорт прайса',session?.smart48==='account'?'Автоматическая отправка заказов':'Личный кабинет'],
+    ['Smart48','Поиск запчастей, наличие и импорт прайса','Отправка заказов'],
     ['Liberty Parts','Публичный поиск и корзина закупок','Личный кабинет'],
     ['LiveSklad','История из выгрузок XLSX','Синхронизация'],
   ];
   return `<div class="table-scroll"><table><thead><tr><th>Источник</th><th>Доступно</th><th>Требует подключения</th></tr></thead>
-    <tbody>${rows.map(row=>`<tr>${row.map(cell=>`<td>${e(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    <tbody>${rows.map(([name,available,requires])=>`<tr><td>${e(name)}</td>
+      <td>${owner&&name==='Smart48'?`<div id="smart48-status">
+        <div role="status" aria-live="polite">Загружаем статус…</div>
+        <button type="button" class="btn sm" disabled>Проверить Smart48</button>
+      </div>`:e(available)}</td><td>${e(requires)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 export function settingsView(s,u={}){
@@ -111,7 +116,7 @@ export function settingsView(s,u={}){
     <section class="settings-section"><h2>Рабочий процесс</h2><div class="form-grid">${field('Мастера через запятую',input('employees',(cfg.manualEmployees||cfg.employees).join(', '),'text','required'),true)}
       ${field('Работы по умолчанию, ₽',input('defaultLabor',cfg.defaultLabor/100,'number','required min="0" step="0.01"'))}</div></section>
     <div class="settings-footer"><div class="form-error" role="alert"></div><button class="btn primary" type="submit">Сохранить настройки</button></div></form>
-    <section class="panel settings-layout spaced"><div class="panel-heading"><h2>Подключения</h2></div>${integrations(u.session)}</section>${launchSection(s,u.mode||'real')}`;
+    <section class="panel settings-layout spaced"><div class="panel-heading"><h2>Подключения</h2></div>${integrations(u.session,u.mode||'real')}</section>${launchSection(s,u.mode||'real')}`;
 }
 
 function readyOrders(orders){

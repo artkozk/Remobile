@@ -27,6 +27,12 @@ try{
   page.on('response',response=>{if(response.status()>=400)errors.push(new URL(response.url()).pathname+' '+response.status());});
   await page.route('**/*',route=>{
     const url=new URL(route.request().url());
+    if(url.origin===origin&&url.pathname==='/api/suppliers/smart48/status'){
+      if(route.request().method()==='GET')return route.continue();
+      assert.equal(route.request().postData(),'{}');
+      const at='2026-12-18T00:01:02.000Z';
+      return route.fulfill({json:{status:'verified',channel:'account',checkedAt:at,lastSuccessAt:at}});
+    }
     if(url.origin!==origin||url.pathname==='/api/suppliers')return route.abort();
     return route.continue();
   });
@@ -36,13 +42,14 @@ try{
       await page.setViewportSize({width,height:840});
       const overflow=await page.evaluate(async()=>{
         await document.fonts.ready;
-        return [...document.querySelectorAll('#staff-panel,.staff-row,.staff-actions,.staff-editor,.staff-panel .btn,html')]
+        return [...document.querySelectorAll('#smart48-status,#smart48-status .btn,#staff-panel,.staff-row,.staff-actions,.staff-editor,.staff-panel .btn,html')]
           .filter(node=>node.clientWidth&&node.scrollWidth>node.clientWidth+1).map(node=>node.className||node.tagName);
       });
       assert.deepEqual(overflow,[],name+' '+width+'px');
       if(process.env.VISUAL_DIR){
         await mkdir(process.env.VISUAL_DIR,{recursive:true});
         await page.locator('#staff-panel').screenshot({path:join(process.env.VISUAL_DIR,'staff-'+name+'-'+width+'.png')});
+        if(name==='editor')await page.locator('section:has(#smart48-status)').screenshot({path:join(process.env.VISUAL_DIR,'smart48-status-'+width+'.png')});
       }
     }
     await page.setViewportSize({width:1366,height:840});
@@ -56,6 +63,10 @@ try{
   await page.goto(origin+'/');
   await login(username,password);
   await click('nav [data-page=settings]');
+  await page.locator('#smart48-status').getByText(/Проверок пока не было|Настройка кабинета не завершена/).waitFor();
+  await click('#smart48-status button');
+  await page.locator('#smart48-status').getByText(/Цены подтверждены/).waitFor();
+  assert.match(await page.locator('#smart48-status').innerText(),/Цены кабинета[\s\S]+03:01 МСК/);
   await click('[data-staff=create]');
   await page.fill('#staff-form [name=name]','Тестовый мастер');
   await page.fill('#staff-form [name=username]','technician');

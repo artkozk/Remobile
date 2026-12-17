@@ -15,10 +15,10 @@ const managerCommands=new Set([...technicianCommands,
 export function userSession(user,staff){
   const permissions=privileged(user)?adminPages:user.role==='manager'?managerPages:technicianPages;
   const masters=user.scope==='own'?[user.name]:staff.masters();
-  const smart48=process.env.REMOBILE_SMART48_EMAIL||process.env.REMOBILE_SMART48_PASSWORD?'account':'public';
-  return {...user,permissions,masters,smart48};
+  return {...user,permissions,masters};
 }
 export function checkRoute(user,path){
+  if(path==='/api/suppliers/smart48/status'&&user.role!=='owner')forbidden();
   if(privileged(user)||!path.startsWith('/api/'))return;
   if(['/api/session','/api/workspace','/api/pricing','/api/suppliers'].includes(path))return;
   if(user.role==='manager'&&path==='/api/procurement')return;
