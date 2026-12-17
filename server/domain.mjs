@@ -7,6 +7,11 @@ export class DomainError extends Error { constructor(message,code='validation'){
 const fail=m=>{throw new DomainError(m);};
 const id=p=>`${p}_${crypto.randomUUID()}`;
 const text=(v,label,max=200,required=true)=>{if(typeof v!=='string'||v.length>max||required&&!v.trim())fail(`Проверьте поле «${label}».`);return v.trim();};
+function dueDate(value){
+  const due=text(value??'','срок',10,false);
+  if(due&&(!/^\d{4}-\d{2}-\d{2}$/.test(due)||!Number.isFinite(Date.parse(due))||new Date(due).toISOString().slice(0,10)!==due))fail('Проверьте дату готовности.');
+  return due;
+}
 const amount=(v,label,zero=false)=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<(zero?0:1)||n>10000000000)fail(`Проверьте сумму «${label}».`);return n;};
 const quantity=v=>{const n=Number(v);if(!Number.isInteger(n)||n<1||n>10000)fail('Количество должно быть целым числом от 1 до 10 000.');return n;};
 const account=a=>{if(!['cash','bank'].includes(a))fail('Выберите кассу.');return a;};
@@ -96,7 +101,7 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
   const s=structuredClone(original); let resultId=null;
   const order=()=>{const o=find(s.orders,p.orderId,'Заказ');if(isClosed(o))fail('Заказ закрыт. Изменение недоступно.');return o;};
   if(type==='order.create'){
-    const due=text(p.dueAt||'','срок',30,false);if(due&&(!Number.isFinite(Date.parse(due))||due.length!==10))fail('Проверьте дату готовности.');
+    const due=dueDate(p.dueAt);
     const deposit=amount(p.deposit??0,'предоплата',true);
     const included=p.pricingMode==='included',repairPrice=included?amount(p.repairTotalKopeks??deposit,'стоимость ремонта',true):null;
     if(p.serviceId&&!SERVICE_TYPES[p.serviceId])fail('Неизвестный вид замены.');
@@ -117,7 +122,7 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     for(const key of ['phone','serial','condition'])if(p[key]!==undefined)o[key]=text(p[key],key,1000,false);
     updateIntakeFields(o,p);
     if(p.urgent!==undefined)o.urgent=Boolean(p.urgent);
-    if(p.dueAt!==undefined){if(p.dueAt&&!/^\d{4}-\d{2}-\d{2}$/.test(p.dueAt))fail('Проверьте дату.');o.dueAt=p.dueAt;}
+    if(p.dueAt!==undefined)o.dueAt=dueDate(p.dueAt);
     if(p.laborKopeks!==undefined)o.laborKopeks=amount(p.laborKopeks,'работы',true);
     if(p.agreedKopeks!==undefined)o.agreedKopeks=p.agreedKopeks===null?null:amount(p.agreedKopeks,'согласованная цена',true);
     if(p.repairTotalKopeks!==undefined)setOrderTotal(o,amount(p.repairTotalKopeks,'стоимость ремонта',true));

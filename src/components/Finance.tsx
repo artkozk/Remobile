@@ -7,7 +7,8 @@ import { fuzzyFilter, money, shortDate } from '../lib/search'
 import type { CashAccount, CashState, CashTransaction, PaymentMethod, RepairOrder } from '../types'
 import { Modal } from './Modal'
 import { Select } from './Select'
-import { PeriodReport, reportDay } from './PeriodReport'
+import { PeriodReport } from './PeriodReport'
+import { reportDay } from '../lib/reportDay'
 
 const methods: PaymentMethod[] = ['Наличными', 'Безналом']
 const withdrawalTypes = ['Выдача денежных средств из кассы работнику', 'Выдача денежных средств из кассы учредителю', 'Инкассация', 'Оплата за товар поставщику', 'Прочее']

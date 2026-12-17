@@ -82,7 +82,8 @@ export function intakeFields(s,o){
       field('Стоимость ремонта, ₽',input('repairTotalKopeks',o&&o.priceConfirmed!==false?total(o)/100:'','number',`min="0" step="0.01" placeholder="0"${selectablePrice?'':' disabled'}`))
       +(o?'':field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"'))+
         `<div data-deposit-account hidden>${field('Касса предоплаты',accountSelect())}</div>`)
-      +field('Мастер',`<select name="master">${options([...new Set([...(o?[o.master]:[]),...s.settings.employees].filter(Boolean))],o?.master||s.settings.employees[0])}</select>`))}
+      +field('Срок готовности',input('dueAt',o?.dueAt?.slice(0,10)||'','date'))
+      +field('Мастер',`<select name="master">${options([...new Set(['Не назначен',o?.master,...s.settings.employees].filter(Boolean))],o?.master||'Не назначен')}</select>`))}
     <details class="intake-more"><summary>Дополнительно</summary><div class="form-grid">
       ${field('ИНН',input('inn',o?.inn,'text','inputmode="numeric" maxlength="20"'))}
       ${field('Пароль устройства',input('unlockCode',o?.unlockCode,'text','maxlength="80" autocomplete="off"'))}

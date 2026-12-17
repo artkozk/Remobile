@@ -64,3 +64,6 @@ export const pageHeading=(title,subtitle,actions='')=>`<div class="page-heading"
 export const stat=(label,value,detail='')=>`<div class="stat-card"><dt class="stat-label">${label}</dt><dd class="stat-value money">${value}</dd>${detail?`<dd class="stat-sub">${detail}</dd>`:''}</div>`;
 export function csvDownload(name,rows){const safe=v=>{const str=String(v??'');return '"'+(/^[=+@\-\t\r]/.test(str)?"'"+str:str).replace(/"/g,'""')+'"';};download(name,'\uFEFF'+rows.map(r=>r.map(safe).join(';')).join('\r\n'),'text/csv;charset=utf-8');}
 export function download(name,content,type='application/json'){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+
+const plural=new Intl.PluralRules('ru');
+export function countLabel(value,one,few,many){return value+' '+({one,few,many}[plural.select(value)]||many);}

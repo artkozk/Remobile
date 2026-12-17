@@ -1,3 +1,4 @@
+import {countLabel} from './ui-utils.js';
 import {rub,balance,norm} from './shared.js';
 import {btn,date,e,empty,icon,options,pageHeading,search,stat} from './ui-utils.js';
 import {includesDay,periodFor,periodOptions,reportDay} from './report-data.js';
@@ -24,7 +25,7 @@ export function currentMonthOverview(u){
   return `<section id="month-overview" aria-busy="${Boolean(u.overviewLoading)}"><div class="panel-heading">
     <h2>Статистика за текущий месяц</h2>${btn('nav','Выбрать период','data-page="reports"','sm')}</div>
     ${figures?`<dl class="stats-grid">${stat('Принято',figures.received,'По дате приёма')}${stat('Выдано',figures.issued,rub(figures.repairValue)+' по заказам')}
-      ${stat('Продажи за вычетом возвратов',rub(figures.saleValue),figures.sales+' продаж')}${stat('Движение по кассам',rub(figures.cashIn-figures.cashOut),'По операциям этого месяца')}</dl>`
+      ${stat('Продажи за вычетом возвратов',rub(figures.saleValue),countLabel(figures.sales,'продажа','продажи','продаж'))}${stat('Движение по кассам',rub(figures.cashIn-figures.cashOut),'По операциям этого месяца')}</dl>`
     :`<div class="stats-grid metric-placeholder" role="status"><p class="stat-card">${e(u.overviewError||'Обновляем месячную статистику…')}</p>${u.overviewError?'':'<span class="stat-card" aria-hidden="true"></span>'.repeat(3)}</div>`}</section>`;
 }
 
@@ -36,7 +37,7 @@ export function reportsView(s,u){
     ${btn('export-report',icon('export')+'Экспорт по месяцам',result&&!p?'':'disabled','sm')}</div>`)+`<div id="report-results" aria-busy="${Boolean(p)}">
     <p class="report-status small muted" role="status">${e(u.reportError||(p?'Обновляем статистику…':''))}</p>
     ${figures?`<dl class="stats-grid">${stat('Принято',figures.received,'По дате приёма')}${stat('Выдано',figures.issued,rub(figures.repairValue)+' по дате выдачи')}
-      ${stat('Розничные продажи',rub(figures.saleValue),figures.sales+' продаж · за вычетом возвратов')}
+      ${stat('Розничные продажи',rub(figures.saleValue),countLabel(figures.sales,'продажа','продажи','продаж')+' · за вычетом возвратов')}
       ${stat('Движение по кассам',rub(figures.cashIn-figures.cashOut),'Без внутренних переводов и начальных остатков')}</dl>
     <section class="panel"><div class="panel-heading"><h2>По месяцам</h2></div>
     ${result.months.length?`<div class="table-scroll"><table class="report-table" role="table"><thead role="rowgroup"><tr role="row">${reportColumns.map(([key,label])=>`<th role="columnheader" scope="col"${key==='month'?'':' class="numeric"'}>${e(label)}</th>`).join('')}</tr></thead>

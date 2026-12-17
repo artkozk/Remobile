@@ -1,5 +1,5 @@
 import {STATUS,TRANSITIONS,STAGE_OPTIONS,canEditOrder,dueFor,isClosed,paid,rub,total,orderWorkItems} from './shared.js';
-import {badge,btn,e,empty,field,icon,input,options,statusBadge} from './ui-utils.js';
+import {badge,btn,e,empty,field,icon,input,options,statusBadge,dueView,date,today} from './ui-utils.js';
 import {frame} from './forms.js';
 import {orderDeviceFields} from './device-fields.js';
 
@@ -36,7 +36,7 @@ const itemsAttrs=(o,line)=>`${dataId(o.id)} data-line="${e(line.id)}"`;
 function partRow(o,part,editable){
   const attrs=itemsAttrs(o,part);
   const [name,tone]=partStates[part.status]||['','gray'];
-  return `<tr><td>${e(part.name)}<small>${e([part.sku,part.supplier||'Свой склад'].filter(Boolean).join(' · '))} ${badge(name,tone)}</small></td>
+  return `<tr><td>${e(part.name)}<small>${e([part.sku,part.supplier===name?'':part.supplier||'Свой склад'].filter(Boolean).join(' · '))} ${badge(name,tone)}</small></td>
     <td>${part.quantity}</td><td>${e(part.warranty||'—')}</td><td class="money">${rub(part.saleKopeks)}</td><td class="money">${rub(part.saleKopeks*part.quantity)}</td>
     <td><div class="order-row-actions">${editable&&part.status==='pending'&&part.purchaseId?btn('order-part-receive','Деталь получена',attrs,'sm'):''}
     ${editable&&part.status==='needs-stock'?btn('order-part-reserve','Восстановить резерв',attrs,'sm'):''}
@@ -46,7 +46,7 @@ function partRow(o,part,editable){
 function orderItems(s,o,open){
   const editable=open&&o.status!=='ready',parts=o.parts.filter(part=>part.status!=='released');
   const work=orderWorkItems(o),attrs=dataId(o.id),master=o.master||'Не назначен';
-  const masters=[...new Set([master,...s.settings.employees])];
+  const masters=[...new Set([master,'Не назначен',...s.settings.employees])];
   const masterField=canEditOrder(o)?`<select id="order-card-master" aria-label="Мастер" ${attrs}>${options(masters,master)}</select>`:`<span>${e(master)}</span>`;
   const add=editable?(parts.length?`<details class="order-add-menu"><summary class="btn">Добавить ещё</summary>
       <div class="order-doc-items">${btn('order-parts','Добавить запчасть',dataId(o.id))}${btn('order-stock-receipt','Принять новую запчасть на склад',dataId(o.id))}</div>
@@ -123,7 +123,7 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
     ${options(stageOptions,'')}</select>`:statusBadge(o);
   const paymentAllowed=(open||o.status==='issued'&&o.paymentDeferred)&&(dueFor(s,o)>0||o.priceConfirmed===false);
   const actions=[canEditOrder(o)?btn('order-edit','Изменить',attrs,'ghost'):'',paymentAllowed?btn('order-pay','Оплата',attrs,'ghost'):'',
-    orderDocuments(o),open?btn('issue','Выдать',attrs+' title="Учесть остаток наличными и распечатать гарантию"','primary'):''].join('');
+    orderDocuments(o),open?btn('issue',dueFor(s,o)>0?'Выдать · наличными '+rub(dueFor(s,o)):'Выдать',attrs+' title="Остаток поступит в кассу наличных. Для оплаты картой сначала нажмите «Оплата»."','primary'):''].join('');
   const footer=`<div class="order-footer-actions">
     ${open?btn('order-delete','Удалить заказ',attrs,'danger-text'):''}
     ${open?btn('order-return','Вернуть без ремонта',attrs,'ghost'):''}
@@ -135,6 +135,7 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
     <div class="drawer-content"><div class="order-card-tabs" role="tablist" aria-label="Разделы заказа">
     ${tabs.map(([key,label])=>`<button type="button" role="tab" id="order-tab-${key}" aria-controls="order-${key}" aria-selected="${tab===key}" data-action="order-tab" data-tab="${key}">${label}</button>`).join('')}
     </div><div class="order-stage-row"><div class="order-stage stage-${STATUS[o.status].tone}">${status}</div>
+    ${o.dueAt?'<span class="small" title="Срок готовности">К '+date(o.dueAt)+(open&&o.dueAt<=today()?' · '+dueView(o):'')+'</span>':''}
     ${oldInstallation?btn('order-reopen','Вернуть в работу',attrs,'sm ghost'):''}</div>
     ${tab==='info'?orderInformation(o,editingDevice):orderItems(s,o,open)}</div>
     <footer class="drawer-footer order-card-footer"><div class="form-error" role="alert"></div>${footer}</footer>

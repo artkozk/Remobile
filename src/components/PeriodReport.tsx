@@ -4,12 +4,8 @@ import type { CashTransaction, RepairOrder } from '../types'
 import { orderTotals } from '../lib/domain'
 import { orderMoney } from '../lib/orderClosure'
 
-const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' })
-export function reportDay(value?: string) {
-  if (!value) return ''
-  const at = Date.parse(value)
-  return Number.isFinite(at) ? calendar.format(at) : ''
-}
+import { reportDay } from '../lib/reportDay'
+
 const dateName = (value: string) => value.split('-').reverse().join('.')
 const monthLabel = (value: string) => new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}-01T12:00:00Z`))
 const monthEnd = (value: string) => {

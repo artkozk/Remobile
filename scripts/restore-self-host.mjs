@@ -6,7 +6,7 @@ const backup=JSON.parse(readFileSync(resolve(source),'utf8'));if(backup.format!=
 if(backup.records.length!==backup.counts.legacyRecords||backup.imports.length!==backup.counts.importRuns)throw new Error('Backup counts do not match.');
 const db=openDatabase(resolve(target));if(db.sqlite.prepare('SELECT COUNT(*) n FROM remobile_workspaces').get().n||db.sqlite.prepare('SELECT COUNT(*) n FROM remobile_legacy').get().n)throw new Error('Destination must be empty. Existing data was not changed.');
 db.sqlite.exec('BEGIN');try{
-  const state=backup.workspace.state;state.settings.employees=['Артемий','Данил'];
+  const state=backup.workspace.state;
   db.sqlite.prepare('INSERT INTO remobile_workspaces(id,revision,data,updated_at) VALUES(?,?,?,?)').run('real',backup.workspace.revision,JSON.stringify(state),backup.workspace.updatedAt);
   const imported=db.sqlite.prepare('INSERT INTO remobile_imports(id,kind,expected,completed,created_at) VALUES(?,?,?,?,?)');for(const r of backup.imports)imported.run(r.id,r.kind,r.expected,r.completed,r.created_at);
   const record=db.sqlite.prepare('INSERT INTO remobile_legacy(id,run_id,kind,location,external_id,sort_at,search_text,data) VALUES(?,?,?,?,?,?,?,?)');for(const r of backup.records)record.run(r.id,r.run_id,r.kind,r.location,r.external_id,r.sort_at,r.search_text,JSON.stringify(r.data));

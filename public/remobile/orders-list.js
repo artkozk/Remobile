@@ -1,6 +1,6 @@
 import {adaptiveMatch} from './adaptive-search.js';
 import {STATUS,ACTIVE,WORKING,STAGE_OPTIONS,TRANSITIONS,total,paid,isClosed} from './shared.js';
-import {e,btn,empty,icon} from './ui-utils.js';
+import {e,btn,empty,icon,dueView,today} from './ui-utils.js';
 const deskIcon=name=>icon(name,'desk-icon');
 
 const withoutRepair=o=>['cancelled','lost'].includes(o.status);
@@ -85,7 +85,7 @@ function orderRow(s,o,shownColumns,selectedId){
   const cell={
     number:`<div class="desk-order-number"><button class="order-link" data-action="order" data-id="${e(o.id)}" aria-label="Открыть заказ ${e(o.number)}">${e(o.number)}</button>${o.urgent?'<span class="urgent" aria-label="Срочный" title="Срочный заказ">!</span>':''}${contact}</div>`,
     status:o.deletedAt?'<span class="stage-label stage-gray">Удалён</span>':isClosed(o)?`<span class="stage-label stage-${STATUS[o.status].tone}">${e(STATUS[o.status].label)}</span>`:stageButton(o),
-    date:formatDate(o.createdAt),
+    date:formatDate(o.createdAt)+(o.dueAt&&!isClosed(o)&&o.dueAt<=today()?'<small class="order-cell-meta">'+dueView(o)+'</small>':''),
     kind:e(o.orderType)||dash,
     deviceType:e(o.deviceType)||dash,
     device:e(device)||dash,
@@ -133,7 +133,7 @@ export function ordersView(s,u){
     <div class="orders-tabs" data-order-tabs role="tablist" aria-label="Списки заказов">${tabs.map(([key,label,count])=>`<button type="button" role="tab" aria-selected="${filter===key}" data-action="status-filter" data-status="${key}" class="orders-tab ${filter===key?'selected':''}">${label}${count?` <span class="desk-tab-count">${count}</span>`:''}<span class="desk-tab-indicator" aria-hidden="true"></span></button>`).join('')}</div>
     <button type="button" id="orders-filter-toggle" class="btn ghost desk-filter" data-action="order-filters" aria-expanded="${!!u.showFilters}">${deskIcon('filter')}Фильтры</button>
     ${columnMenu(preferences)}</div>`;
-  const filters=u.showFilters?`<div class="orders-extra-filters"><label>Мастер <select id="master-filter" aria-label="Фильтр по мастеру"><option value="">Все мастера</option>${s.settings.employees.map(master=>`<option ${u.master===master?'selected':''} value="${e(master)}">${e(master)}</option>`).join('')}</select></label><label>Локация <select id="location-filter" aria-label="Локация заказов"><option value="">Все локации</option>${[...new Set(s.orders.map(o=>o.location).filter(Boolean))].map(location=>`<option value="${e(location)}" ${u.location===location?'selected':''}>${e(location)}</option>`).join('')}</select></label></div>`:'';
+  const filters=u.showFilters?`<div class="orders-extra-filters"><label>Мастер <select id="master-filter" aria-label="Фильтр по мастеру"><option value="">Все мастера</option>${[...new Set(['Не назначен',...s.settings.employees])].map(master=>`<option ${u.master===master?'selected':''} value="${e(master)}">${e(master)}</option>`).join('')}</select></label><label>Локация <select id="location-filter" aria-label="Локация заказов"><option value="">Все локации</option>${[...new Set(s.orders.map(o=>o.location).filter(Boolean))].map(location=>`<option value="${e(location)}" ${u.location===location?'selected':''}>${e(location)}</option>`).join('')}</select></label></div>`:'';
   const body=shown.length?`<div class="table-scroll orders-scroll"><table class="orders-table" role="table">
     <colgroup>${shownColumns.map(([key,,initial,compact,weight=0])=>{
       const {width}=preferences[key];

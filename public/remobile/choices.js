@@ -9,7 +9,7 @@ function positionMenu(){
   }
   const below=innerHeight-rect.bottom-12,above=rect.top-12;
   const flip=below<Math.min(210,menu.scrollHeight)&&above>below;
-  const width=Math.min(rect.width,innerWidth-16);
+  const width=Math.min(Math.max(180,rect.width),innerWidth-16);
   menu.style.left=Math.max(8,Math.min(rect.left,innerWidth-width-8))+'px';
   menu.style.width=width+'px';
   menu.style.maxHeight=Math.max(0,Math.min(270,flip?above:below))+'px';

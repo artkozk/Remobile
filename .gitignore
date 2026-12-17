@@ -32,3 +32,8 @@ test-results
 *.njsproj
 *.sln
 *.sw?
+
+# Private local self-hosted instance
+/.remobile-local/
+*.sqlite.gz
+*.sqlite.gz.partial

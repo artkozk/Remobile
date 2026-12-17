@@ -1,3 +1,5 @@
+import {transferSection} from './transfer.js';
+import {groupedClients,phoneKey} from './transfer-data.js';
 import {salesView} from './sales-ui.js';
 import {currentMonthOverview,financeView,reportsView} from './reports.js';
 import {modelCatalog} from './repair-flow.js';
@@ -8,7 +10,7 @@ import {adaptiveMatch} from './adaptive-search.js';
 import {archiveView} from './legacy-ui.js';
 import {ordersView,filteredOrders} from './orders-list.js';
 import {ACTIVE,total,paid,available,reserved,norm,purchaseTotal,purchasePaid,rub} from './shared.js';
-import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input} from './ui-utils.js';
+import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input,countLabel} from './ui-utils.js';
 
 export {ordersView,filteredOrders};
 export const orderAttrs=id=>`data-id="${e(id)}"`;
@@ -70,30 +72,23 @@ export function partsView(s,u){
       <div id="parts-model">${modelCatalog(s,u.q,u.detailSearch||'',u)}</div></section>`;
 }
 
-export function clientGroups(s){
-  const map=new Map();
-  for(const order of s.orders){
-    const digits=String(order.phone||'').replace(/\D/g,'');
-    const key=digits.length>=7?digits:'order:'+order.id;
-    if(!map.has(key))map.set(key,{key,name:order.customer,phone:order.phone,orders:[]});
-    map.get(key).orders.push(order);
-  }
-  return [...map.values()];
-}
+export function clientGroups(s){return groupedClients(s);}
 
 export function clientsView(s,u){
-  const rows=clientGroups(s).filter(c=>norm(c.name+c.phone).includes(norm(u.q)));
+  const digits=String(u.q||'').replace(/\D/g,'');
+  const rows=clientGroups(s).filter(c=>norm(c.name+' '+c.phone).includes(norm(u.q))||
+    (digits&&!/[\p{L}]/u.test(u.q)&&phoneKey(c.phone).includes(phoneKey(digits)||digits)));
   return pageHeading('Клиенты','')+`<div class="table-toolbar">${search(u.q,'Имя или телефон')}<span class="small muted">Найдено: ${rows.length}</span></div>
     ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Клиент</th><th>Телефон</th><th class="numeric">Ремонтов</th>
       <th class="money">Оплачено</th><th>Последнее обращение</th></tr></thead><tbody>${rows.map(c=>`<tr data-action="client" data-key="${e(c.key)}">
       <td>${btn('client',e(c.name),`data-key="${e(c.key)}"`,'sm ghost')}</td><td>${e(c.phone||'—')}</td><td class="numeric">${c.orders.length}</td>
-      <td class="money">${rub(c.orders.reduce((n,o)=>n+paid(s,o.id),0))}</td><td>${date(c.orders[0].createdAt)}</td></tr>`).join('')}</tbody></table></div>`
+      <td class="money">${rub(c.orders.reduce((n,o)=>n+paid(s,o.id),0))}</td><td>${c.orders.length?date(c.orders[0].createdAt):'—'}</td></tr>`).join('')}</tbody></table></div>`
       :empty('Клиенты не найдены','Клиенты добавляются при приёмке устройства.')}`;
 }
 
-function integrations(){
+function integrations(session){
   const rows=[
-    ['Smart48','Публичный поиск и импорт прайса','Личный кабинет'],
+    ['Smart48',session?.smart48==='account'?'Поиск с проверкой входа, цена кабинета и наличие':'Публичный каталог, наличие и импорт прайса',session?.smart48==='account'?'Автоматическая отправка заказов':'Личный кабинет'],
     ['Liberty Parts','Публичный поиск и корзина закупок','Личный кабинет'],
     ['LiveSklad','История из выгрузок XLSX','Синхронизация'],
   ];
@@ -103,17 +98,20 @@ function integrations(){
 
 export function settingsView(s,u={}){
   const cfg=s.settings;
-  return pageHeading('Настройки','')+`<form id="settings-form" class="settings-layout">
+  const management=!u.session||['owner','admin'].includes(u.session.role);
+  return pageHeading('Настройки','')+`
+    ${management?transferSection()+'<div id="staff-panel"></div>':''}
+    <form id="settings-form" class="settings-layout">
     <section class="settings-section"><h2>Документы</h2><div class="form-grid">${field('Срок гарантии',input('warrantyText',cfg.warrantyText||'','text','maxlength="200"'))}
       ${field('Условия гарантии',`<textarea name="warrantyTerms" maxlength="4000">${e(cfg.warrantyTerms||'')}</textarea>`)}
       ${field('Условия приёма',`<textarea name="intakeTerms" maxlength="4000">${e(cfg.intakeTerms||'')}</textarea>`,true)}</div></section>
     <section class="settings-section"><h2>Сервисный центр</h2><div class="form-grid">${field('Название',input('name',cfg.name,'text','required maxlength="100"'))}
       ${field('Город',input('city',cfg.city,'text','required maxlength="100"'))}
       ${field('Адрес для печатной квитанции',input('address',cfg.address),true)}${field('Телефон сервиса',input('phone',cfg.phone),true)}</div></section>
-    <section class="settings-section"><h2>Рабочий процесс</h2><div class="form-grid">${field('Мастера через запятую',input('employees',cfg.employees.join(', '),'text','required'),true)}
+    <section class="settings-section"><h2>Рабочий процесс</h2><div class="form-grid">${field('Мастера через запятую',input('employees',(cfg.manualEmployees||cfg.employees).join(', '),'text','required'),true)}
       ${field('Работы по умолчанию, ₽',input('defaultLabor',cfg.defaultLabor/100,'number','required min="0" step="0.01"'))}</div></section>
     <div class="settings-footer"><div class="form-error" role="alert"></div><button class="btn primary" type="submit">Сохранить настройки</button></div></form>
-    <section class="panel settings-layout spaced"><div class="panel-heading"><h2>Подключения</h2></div>${integrations()}</section>${launchSection(s,u.mode||'real')}`;
+    <section class="panel settings-layout spaced"><div class="panel-heading"><h2>Подключения</h2></div>${integrations(u.session)}</section>${launchSection(s,u.mode||'real')}`;
 }
 
 function readyOrders(orders){
@@ -133,7 +131,7 @@ export function overviewView(s,u){
       ${stat('К получению',rub(due),'Остаток оплаты активных заказов')}</dl></section>
     <div class="overview-work"><section class="panel"><div class="panel-heading"><h2>Готовы к выдаче</h2></div>${readyOrders(ready)}</section>
     <div class="overview-side"><section class="panel"><div class="panel-heading"><h2>Загрузка мастеров</h2></div><div class="panel-body surface-card">
-      ${s.settings.employees.map(master=>`<div class="summary-row"><span>${e(master)}</span><strong>${active.filter(o=>o.master===master).length} заказов</strong></div>`).join('')}
+      ${s.settings.employees.map(master=>`<div class="summary-row"><span>${e(master)}</span><strong>${countLabel(active.filter(o=>o.master===master).length,'заказ','заказа','заказов')}</strong></div>`).join('')}
       </div></section><section class="panel"><div class="panel-heading"><h2>К оплате поставщикам</h2></div>
       <div class="panel-body surface-card overview-supplier"><strong class="money">${rub(supplyDue)}</strong>
       ${btn('nav','Открыть закупки','data-page="purchases"','sm ghost')}</div></section></div></div>
