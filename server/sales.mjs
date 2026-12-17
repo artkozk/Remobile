@@ -1,3 +1,4 @@
+import {refundQuote,cumulativeShare} from '../public/remobile/sale-refund.js';
 import {available,balance} from '../public/remobile/shared.js';
 export class SalesError extends Error{constructor(message,code='sale_validation'){super(message);this.code=code;}}
 const fail=m=>{throw new SalesError(m);};
@@ -24,18 +25,45 @@ export function applySale(s,type,p,{actor,now}={}){
     for(const [stockId,count] of needs){const stock=s.stock.find(x=>x.id===stockId);if(available(s,stock)<count)fail('Недостаточно свободного остатка: '+stock.name+'. Зарезервированное под ремонт не продаётся.');}
     const subtotal=lines.reduce((n,l)=>n+l.amountKopeks,0),discount=integer(p.discountKopeks??0,'скидку');if(discount>=subtotal)fail('Скидка должна быть меньше суммы продажи.');
     const total=subtotal-discount,cash=integer(p.cashKopeks??0,'наличные'),bank=integer(p.bankKopeks??0,'безналичную оплату');if(cash+bank!==total)fail('Оплата должна совпадать с итогом продажи.');
-    let distributed=0,cumulative=0;for(const line of lines){cumulative+=line.amountKopeks;const share=Math.floor(discount*cumulative/subtotal)-distributed;line.discountKopeks=share;line.netKopeks=line.amountKopeks-share;distributed+=share;}
+    let distributed=0,cumulative=0;for(const line of lines){cumulative+=line.amountKopeks;const share=cumulativeShare(discount,cumulative,subtotal)-distributed;line.discountKopeks=share;line.netKopeks=line.amountKopeks-share;distributed+=share;}
     const sale={id:uid('sale'),number:s.nextSale++,customer:label(p.customer),at:now,actor,lines,subtotalKopeks:subtotal,discountKopeks:discount,totalKopeks:total,refundedKopeks:0,costKopeks:lines.reduce((n,l)=>n+l.materials.reduce((m,p)=>m+p.unitCost*p.quantityPerUnit*l.quantity,0),0),costRestoredKopeks:0,refunds:[]};
     for(const [stockId,count] of needs){const stock=s.stock.find(x=>x.id===stockId);stock.quantity-=count;move(s,stock,-count,'sale','Продажа №'+sale.number,now);}
     payment(s,sale.id,'sale',cash,'cash',now);payment(s,sale.id,'sale',bank,'bank',now);s.sales.unshift(sale);return sale.id;
   }
   const sale=s.sales.find(x=>x.id===p.saleId);if(!sale)fail('Продажа не найдена.');
   if(type!=='sale.refund')fail('Неизвестное действие с продажей.');
-  if(!Array.isArray(p.lines)||!p.lines.length)fail('Выберите позиции для возврата.');
-  const ids=new Set(),returns=[];let value=0,costRestored=0;
-  for(const item of p.lines){if(ids.has(item.lineId))fail('Позиция возврата повторяется.');ids.add(item.lineId);const line=sale.lines.find(x=>x.id===item.lineId);if(!line)fail('Позиция продажи не найдена.');const count=integer(item.quantity,'количество возврата',1);if(count>line.quantity-line.returned)fail('Возврат превышает проданное количество.');const amount=Math.floor(line.netKopeks*(line.returned+count)/line.quantity)-Math.floor(line.netKopeks*line.returned/line.quantity);value+=amount;returns.push({line,count,amount,restock:item.restock===true});}
-  payment(s,sale.id,'sale_refund',value,p.account,now);
-  for(const r of returns){r.line.returned+=r.count;if(r.restock)for(const material of r.line.materials){const stock=s.stock.find(x=>x.id===material.stockId);if(!stock)fail('Исходная складская позиция удалена.');const count=r.count*material.quantityPerUnit;stock.quantity+=count;costRestored+=count*material.unitCost;move(s,stock,count,'sale_return','Возврат продажи №'+sale.number,now);}}
-  const refund={id:uid('refund'),at:now,actor,reason:label(p.reason),account:p.account,amountKopeks:value,lines:returns.map(r=>({lineId:r.line.id,quantity:r.count,amountKopeks:r.amount,restock:r.restock})),costRestoredKopeks:costRestored};
-  sale.refunds.push(refund);sale.refundedKopeks+=value;sale.costRestoredKopeks+=costRestored;return sale.id;
+  const quote=refundQuote(sale,p,{availableKopeks:balance(s,p.account)});
+  if(quote.error)fail(quote.error);
+  if(quote.amountKopeks!==p.expectedAmountKopeks){
+    throw new SalesError('Сумма возврата изменилась. Откройте продажу заново и проверьте итог.','refund_amount_changed');
+  }
+  // Resolve every stock reference before changing either the cashbox or stock.
+  const movements=[];
+  let costRestored=0;
+  for(const item of quote.lines){
+    const line=sale.lines.find(row=>row.id===item.lineId);
+    if(!item.restock)continue;
+    for(const material of line.materials){
+      const stock=s.stock.find(row=>row.id===material.stockId);
+      if(!stock)fail('Исходная складская позиция удалена.');
+      const count=item.quantity*material.quantityPerUnit;
+      movements.push({stock,count});
+      costRestored+=count*material.unitCost;
+    }
+  }
+  payment(s,sale.id,'sale_refund',quote.amountKopeks,p.account,now);
+  for(const item of quote.lines){
+    const line=sale.lines.find(row=>row.id===item.lineId);
+    line.returned=(line.returned??0)+item.quantity;
+  }
+  for(const {stock,count} of movements){
+    stock.quantity+=count;
+    move(s,stock,count,'sale_return','Возврат продажи №'+sale.number,now);
+  }
+  const refund={id:uid('refund'),at:now,actor,reason:p.reason.trim(),account:p.account,amountKopeks:quote.amountKopeks,
+    lines:quote.lines,costRestoredKopeks:costRestored};
+  (sale.refunds??=[]).push(refund);
+  sale.refundedKopeks=(sale.refundedKopeks??0)+quote.amountKopeks;
+  sale.costRestoredKopeks=(sale.costRestoredKopeks??0)+costRestored;
+  return sale.id;
 }

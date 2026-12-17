@@ -1,6 +1,7 @@
+import {refundQuote,remainingUnits} from './sale-refund.js';
 import {available,rub,balance} from './shared.js';
 import {frame} from './forms.js';
-import {e,btn,pageHeading,field,input,options,date,notice,empty,accountSelect,search} from './ui-utils.js';
+import {e,btn,pageHeading,field,input,options,date,notice,empty,search} from './ui-utils.js';
 const stockOptions=(s,id)=>options([['','Выберите со склада'],...s.stock.filter(p=>available(s,p)>0||p.id===id).map(p=>[p.id,`${p.name} · свободно ${available(s,p)} шт.`])],id||'');
 export function salesView(s,u){
   const sales=(s.sales||[]).filter(x=>(x.customer+' '+x.number+' '+x.lines.map(l=>l.name).join(' ')).toLowerCase().includes((u.q||'').toLowerCase()));
@@ -21,5 +22,62 @@ const amount=v=>Math.round(Number(String(v||0).replace(',','.'))*100);
 export function salePayload(form){const d=readSaleDraft(form);return {customer:d.customer,discountKopeks:amount(d.discount),cashKopeks:amount(d.cash),bankKopeks:amount(d.bank),lines:d.lines.map(l=>({...l,unitPriceKopeks:amount(l.price),quantity:Number(l.quantity)}))};}
 export function refreshSaleTotals(form){if(!form)return;const d=salePayload(form),total=d.lines.reduce((n,l)=>n+l.quantity*l.unitPriceKopeks,0)-d.discountKopeks;form.querySelector('#sale-total').textContent=rub(total);form.querySelector('#sale-remainder').textContent=rub(total-d.cashKopeks-d.bankKopeks);}
 export function saleDetail(s,sale){if(!sale)return frame('Продажа не найдена','','');return frame('Продажа П-'+sale.number,date(sale.at,true),`<p>${e(sale.customer||'Розничный покупатель')}</p>${sale.lines.map(l=>`<div class="summary-row"><span>${e(l.name)} × ${l.quantity}${l.returned?' · возвращено '+l.returned:''}</span><strong>${rub(l.netKopeks)}</strong></div>`).join('')}<div class="cost-box spaced"><div class="summary-row"><span>Скидка</span><strong>${rub(sale.discountKopeks)}</strong></div><div class="summary-row total"><span>Итого</span><strong>${rub(sale.totalKopeks)}</strong></div><div class="summary-row"><span>Возвращено покупателю</span><strong>${rub(sale.refundedKopeks)}</strong></div></div><div class="row-actions spaced">${btn('sale-print','Печатный документ',`data-id="${e(sale.id)}"`)}${sale.refundedKopeks<sale.totalKopeks?btn('sale-refund','Оформить возврат',`data-id="${e(sale.id)}"`):''}</div>${sale.refunds.map(r=>`<p class="small muted spaced">Возврат ${date(r.at,true)} · ${rub(r.amountKopeks)} · ${e(r.reason)}</p>`).join('')}`);}
-export function saleRefundForm(s,sale){if(!sale)return frame('Продажа не найдена','','');return frame('Возврат П-'+sale.number,'Выберите количество и судьбу материала',sale.lines.filter(l=>l.returned<l.quantity).map(l=>`<section class="sale-editor-line"><h4>${e(l.name)}</h4><p class="small muted">Можно вернуть ${l.quantity-l.returned} шт.</p>${field('Количество возврата',input('qty-'+l.id,0,'number',`min="0" max="${l.quantity-l.returned}" step="1"`))}${l.materials.length?`<label class="check-line"><input type="checkbox" name="restock-${e(l.id)}" ${l.kind==='stock'?'checked':''}>Материал пригоден и возвращается на склад</label>`:''}</section>`).join('')+field('Возврат из кассы',accountSelect())+field('Причина',input('reason','','text','required maxlength="300"'))+notice('Непригодный или уже наклеенный материал оставьте списанным. Возврат учитывает исходную скидку.'),{form:'sale-refund-form',submit:'Вернуть деньги'});}
+export function saleRefundForm(s,sale){
+  if(!sale)return frame('Продажа не найдена','','');
+  const remaining=sale.totalKopeks-(sale.refundedKopeks||0);
+  const items=sale.lines.filter(line=>remainingUnits(line)>0);
+  if(remaining<=0||!items.length)return frame('Возврат П-'+sale.number,'','<p>Продажа полностью возвращена.</p>');
+  const rows=items.map(line=>{
+    const limit=remainingUnits(line);
+    const restock=line.materials?.length?'<label class="check-line"><input type="checkbox" name="restock-'+e(line.id)+'" '+
+      (line.kind==='stock'?'checked':'')+'>Материал пригоден и возвращается на склад</label>':'';
+    return '<section class="sale-editor-line"><h4>'+e(line.name)+'</h4>'+
+      '<p class="small muted">Продано '+line.quantity+' шт. · Возвращено '+(line.returned||0)+' шт. · Доступно '+limit+' шт.</p>'+
+      field('Количество возврата',input('qty-'+e(line.id),0,'number','min="0" max="'+limit+'" step="1"'))+
+      restock+'</section>';
+  }).join('');
+  const summary='<section class="cost-box spaced" aria-live="polite">'+
+    '<div class="summary-row"><span>Выбранные позиции</span><strong id="sale-refund-gross">'+rub(0)+'</strong></div>'+
+    '<div class="summary-row"><span>Их доля скидки</span><strong id="sale-refund-discount">'+rub(0)+'</strong></div>'+
+    '<div class="summary-row total"><span>К возврату</span><strong id="sale-refund-amount">'+rub(0)+'</strong></div></section>';
+  const lastAccount=s.transactions.find(row=>row.saleId===sale.id&&row.kind==='sale')?.account;
+  const accounts=options([['cash','Наличные'],['bank','Карта / счёт']],lastAccount||'cash');
+  return frame('Возврат П-'+sale.number,'Уже возвращено '+rub(sale.refundedKopeks)+' · Осталось '+rub(remaining),
+    rows+'<div class="form-grid spaced">'+field('Касса возврата','<select name="account">'+accounts+'</select>')+
+    field('Причина возврата',input('reason','','text','required maxlength="300"'))+'</div>'+summary+
+    (items.some(line=>line.materials?.length)?notice('Снимите отметку о возврате на склад, если материал испорчен или уже использован.'):''),
+    {form:'sale-refund-form',submit:'Вернуть деньги',submitDisabled:true,
+      footer:'<p id="sale-refund-hint" class="small muted" role="status">Укажите количество хотя бы у одной позиции.</p>'});
+}
+
+const refundPreviews=new WeakMap();
+export function refreshSaleRefund(form,state,saleId,checkBalance=false){
+  if(!form)return null;
+  const sale=state.sales?.find(item=>item.id===saleId);
+  const values=new FormData(form),account=values.get('account'),lines=[];
+  for(const line of sale?.lines||[]){
+    const input=form.elements.namedItem('qty-'+line.id);
+    if(!input)continue;
+    const quantity=input.validity.badInput?NaN:Number(input.value);
+    if(quantity!==0)lines.push({lineId:line.id,quantity,restock:values.has('restock-'+line.id)});
+  }
+  const payload={saleId,lines,account,reason:values.get('reason')};
+  // A manager sees only part of the cash journal. The server always checks
+  // the complete balance at commit, regardless of the role or UI estimate.
+  const availableKopeks=checkBalance?balance(state,account):undefined;
+  const quote=refundQuote(sale,payload,{availableKopeks});
+  const previous=refundPreviews.get(form);
+  if(previous&&previous.sale!==sale){
+    quote.error='Продажа обновлена. Было '+rub(previous.amountKopeks)+', теперь '+rub(quote.amountKopeks)+'. Откройте продажу заново.';
+  }else refundPreviews.set(form,{sale,amountKopeks:quote.amountKopeks});
+  form.querySelector('#sale-refund-gross').textContent=rub(quote.grossKopeks);
+  form.querySelector('#sale-refund-discount').textContent=rub(quote.discountKopeks);
+  form.querySelector('#sale-refund-amount').textContent=rub(quote.amountKopeks);
+  const doc=form.ownerDocument,submit=doc.querySelector('button[form="sale-refund-form"][type="submit"]');
+  doc.getElementById('sale-refund-hint').textContent=quote.error;
+  const busy=submit.getAttribute('aria-busy')==='true';
+  submit.disabled=Boolean(quote.error)||busy;
+  submit.setAttribute('aria-describedby','sale-refund-hint sale-refund-amount');
+  return submit.disabled?null:{...payload,expectedAmountKopeks:quote.amountKopeks};
+}
 export function saleReceipt(s,sale,mode){return `<article class="receipt"><header class="receipt-head"><div>${e(s.settings.name)}<br>${e(s.settings.address||'')}<br>${e(s.settings.phone||'')}</div><div class="receipt-logo"><b>RE</b>MOBILE</div></header><h2>Товарный документ П-${sale.number} от ${date(sale.at)}</h2><p>${e(sale.customer||'Розничный покупатель')}</p><table class="receipt-table"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Сумма</th></tr></thead><tbody>${sale.lines.map(l=>`<tr><td>${e(l.name)}</td><td>${l.quantity}</td><td>${rub(l.netKopeks)}</td></tr>`).join('')}</tbody></table><p>Скидка ${rub(sale.discountKopeks)}. Итого ${rub(sale.totalKopeks)}.</p><p class="print-muted">${mode==='demo'?'УЧЕБНЫЙ ДОКУМЕНТ. ':''}Не является фискальным чеком.</p></article>`;}
