@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { emptyState } from '../server/domain.mjs';
+import { applySale } from '../server/sales.mjs';
 import { periodFor, summarizePeriods } from '../public/remobile/report-data.js';
 import { today } from '../public/remobile/ui-utils.js';
 
@@ -32,8 +33,10 @@ function visualState() {
   state.activity.push({ entityId: 'o0', at, actor: state.settings.employees[0], message: 'Устройство принято в ремонт' });
   state.transactions.push({ id: 't1', at, kind: 'payment', orderId: 'o0', amount: 150000, account: 'cash', direction: 'in',
     description: 'Предоплата за ремонт', category: 'Оплата' });
-  state.sales = [{ id: 's1', at, number: 156, customer: names[1], lines: [{ name: part.name, quantity: 1, netKopeks: 440000 }],
-    totalKopeks: 440000, discountKopeks: 0, refundedKopeks: 0, refunds: [] }];
+  applySale(state, 'sale.create', {
+    customer: names[1], cashKopeks: part.saleKopeks,
+    lines: [{ kind: 'stock', stockId: part.id, quantity: 1, unitPriceKopeks: part.saleKopeks }],
+  }, { actor: state.settings.employees[0], now: at });
   state.purchases = ['ordered', 'draft'].map((status, i) => ({ id: 'p' + i, number: 120 + i, supplier: 'Smart48', status,
     createdAt: at, reference: '', lines: [{ ...part, received: 0, orderId: 'o0' }] }));
   state.legacyCounts = { transactions: 1 };
@@ -224,7 +227,12 @@ async function check(browser, base, width, height) {
     await nav('overview');
     await nav('sales');
     await modal('sale-new');
-    await modal('sale-detail', async () => { await action('sale-refund'); await snap('sale-refund'); });
+    await modal('sale-detail', async () => {
+      await action('sale-refund');
+      await page.waitForSelector('#sale-refund-form [name^="qty-"]');
+      assert.ok(await page.locator('#sale-refund-form [name^="restock-"]').isChecked());
+      await snap('sale-refund');
+    });
     await nav('stock');
     await modal('stock-intake');
     await modal('stock-detail', async () => { await action('stock-writeoff'); await snap('stock-writeoff'); });
