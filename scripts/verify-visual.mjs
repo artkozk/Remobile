@@ -136,7 +136,9 @@ async function check(browser, base, width, height) {
       return [...new Set(issues)];
     });
     if (defects.length) failures.push(id + ' ' + defects.join(', '));
-    await page.screenshot({ path: join(dir, id + '.png'), animations: 'disabled', fullPage: !await page.locator('dialog[open]').count() });
+    // A full-page capture can resize a mobile viewport and dismiss the floating menu.
+    const fullPage = name !== 'status-menu' && !await page.locator('dialog[open]').count();
+    await page.screenshot({ path: join(dir, id + '.png'), animations: 'disabled', fullPage });
     screenshots++;
   };
   const nav = async name => {
@@ -168,7 +170,9 @@ async function check(browser, base, width, height) {
     await page.waitForSelector('.order-archive-status:empty', { state: 'attached' });
     await snap('orders');
     await action('status-menu');
+    await page.waitForSelector('#status-popover [role=menuitem]');
     await snap('status-menu');
+    assert.ok(await page.locator('#status-popover').isVisible(), 'Status menu closed during capture');
     await page.keyboard.press('Escape');
     await action('order-filters');
     await snap('filters');
