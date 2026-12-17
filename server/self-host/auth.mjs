@@ -1,23 +1,93 @@
-import {randomBytes,scryptSync,timingSafeEqual,createHmac} from 'node:crypto';
+import {randomBytes,scryptSync,timingSafeEqual,createHmac,createHash} from 'node:crypto';
+
 const sessionAgeSeconds=30*24*60*60;
-export function passwordHash(password,salt=randomBytes(16).toString('hex')){return salt+':'+scryptSync(password,salt,64).toString('hex');}
-export function passwordMatches(password,stored){try{const [salt,expected]=stored.split(':');const actual=scryptSync(password,salt,64),value=Buffer.from(expected,'hex');return actual.length===value.length&&timingSafeEqual(actual,value);}catch{return false;}}
-export function createAuth({username,hash,secret,secure=true,now=Date.now}){
-  if(!username||!hash||!secret||secret.length<32)throw new Error('Configure shared account and session secret before starting.');
-  const attempts=new Map();
-  const sessionCookie=(value,maxAge)=>`remobile_session=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure?'; Secure':''}`;
-  function sign(value){return createHmac('sha256',secret).update(value).digest('base64url');}
-  function authenticated(request){const token=String(request.headers.get('cookie')||'').match(/(?:^|;\s*)remobile_session=([^;]+)/)?.[1];if(!token)return false;const [value,mac]=token.split('.');if(!value||!mac)return false;const expected=Buffer.from(sign(value)),actual=Buffer.from(mac);if(actual.length!==expected.length||!timingSafeEqual(actual,expected))return false;try{const data=JSON.parse(Buffer.from(value,'base64url').toString());return data.user===username&&data.expires>now();}catch{return false;}}
+const digest=value=>createHash('sha256').update(value).digest('hex');
+const cookieValue=request=>request.headers.get('cookie')?.match(/(?:^|;\s*)remobile_session=([^;]+)/)?.[1];
+
+export function passwordHash(password,salt=randomBytes(16).toString('hex')){
+  return salt+':'+scryptSync(password,salt,64).toString('hex');
+}
+export function passwordMatches(password,stored){
+  try{
+    const [salt,expected]=stored.split(':');
+    const actual=scryptSync(password,salt,64),value=Buffer.from(expected,'hex');
+    return actual.length===value.length&&timingSafeEqual(actual,value);
+  }catch{return false;}
+}
+
+// Each login is individually revocable. Only the digest of the cookie is persisted.
+// The memory registry is used by standalone createAuth tests without SQLite.
+function sessionRegistry(sqlite){
+  if(!sqlite){
+    const records=new Map();
+    return {
+      get:key=>records.get(key)?.id,
+      save(key,id,expires,at){
+        for(const [k,v] of records)if(v.expires<=at)records.delete(k);
+        records.set(key,{id,expires});
+      },
+      remove:key=>records.delete(key),
+    };
+  }
+  const lookup=sqlite.prepare('SELECT account_id FROM remobile_sessions WHERE digest=?');
+  const insert=sqlite.prepare('INSERT INTO remobile_sessions (digest,account_id,expires) VALUES (?,?,?)');
+  const prune=sqlite.prepare('DELETE FROM remobile_sessions WHERE expires<=?');
+  const remove=sqlite.prepare('DELETE FROM remobile_sessions WHERE digest=?');
+  return {
+    get:key=>lookup.get(key)?.account_id,
+    save(key,id,expires,at){prune.run(at);insert.run(key,id,expires);},
+    remove:key=>remove.run(key),
+  };
+}
+
+export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,sqlite}){
+  if(!username||!hash||!secret||secret.length<32)throw new Error('Configure owner and session secret before starting.');
+  const owner={id:'owner',username,name:username,role:'owner',scope:'all',enabled:true,hash};
+  const attempts=new Map(),sessions=sessionRegistry(sqlite);
+  const sessionCookie=(value,maxAge)=>'remobile_session='+value+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+maxAge+(secure?'; Secure':'');
+  function sign(value,nonce,account){
+    return createHmac('sha256',secret).update(JSON.stringify([value,nonce,account.id,account.hash])).digest('base64url');
+  }
+  function identify(request){
+    const token=cookieValue(request);
+    if(!token)return null;
+    const [value,nonce,mac,extra]=token.split('.');
+    if(!value||!nonce||!mac||extra!==undefined)return null;
+    const id=sessions.get(digest(token));
+    if(!id)return null;
+    const account=id==='owner'?owner:staff?.byId(id);
+    if(!account?.enabled)return null;
+    const expected=Buffer.from(sign(value,nonce,account)),actual=Buffer.from(mac);
+    if(actual.length!==expected.length||!timingSafeEqual(actual,expected))return null;
+    const data=JSON.parse(Buffer.from(value,'base64url').toString());
+    if(data.user!==account.username||data.expires<=now())return null;
+    const {username,name,role,scope}=account;
+    return {id,username,name,role,scope};
+  }
   function login(user,password,ip){
     const at=now(),old=attempts.get(ip);
     if(old&&at-old.at<60000&&old.count>=5)return {status:429,error:'Слишком много попыток. Повторите через минуту.'};
-    if(!old||at-old.at>=60000){if(attempts.size>1000)attempts.clear();attempts.set(ip,{at,count:0});}
+    if(!old||at-old.at>=60000){
+      if(attempts.size>1000)attempts.delete(attempts.keys().next().value);
+      attempts.set(ip,{at,count:0});
+    }
     attempts.get(ip).count++;
-    if(typeof password!=='string'||password.length>200||user!==username||!passwordMatches(password,hash))return {status:401,error:'Проверьте имя пользователя и пароль.'};
+    const account=user===username?owner:typeof user==='string'&&user.length<=100?staff?.byUsername(user):null;
+    // Use the same scrypt work factor for unknown and disabled accounts.
+    if(typeof password!=='string'||password.length>200||!passwordMatches(password,account?.hash||hash)||!account?.enabled){
+      return {status:401,error:'Проверьте имя пользователя и пароль.'};
+    }
     attempts.delete(ip);
     const expires=at+sessionAgeSeconds*1000;
-    const value=Buffer.from(JSON.stringify({user:username,expires})).toString('base64url');
-    return {status:200,cookie:sessionCookie(`${value}.${sign(value)}`,sessionAgeSeconds)};
+    const value=Buffer.from(JSON.stringify({user:account.username,expires})).toString('base64url');
+    const nonce=randomBytes(32).toString('base64url');
+    const token=[value,nonce,sign(value,nonce,account)].join('.');
+    sessions.save(digest(token),account.id,expires,at);
+    return {status:200,cookie:sessionCookie(token,sessionAgeSeconds)};
   }
-  return {authenticated,login,logoutCookie:sessionCookie('',0)};
+  function logout(request){
+    const token=cookieValue(request);
+    if(token)sessions.remove(digest(token));
+  }
+  return {identify,authenticated:request=>Boolean(identify(request)),login,logout,logoutCookie:sessionCookie('',0)};
 }

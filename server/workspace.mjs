@@ -29,7 +29,7 @@ export async function loadWorkspace(db,mode,includeLegacy=true){
   const result={revision:row.revision,state:JSON.parse(row.data)};
   return mode==='real'&&includeLegacy?hydrateLegacy(db,result,{activeOnly:includeLegacy==='active'}):result;
 }
-export async function mutateWorkspace(db,mode,body,actor,{compact=false}={}){
+export async function mutateWorkspace(db,mode,body,actor,{compact=false,authorize,beforeCommit}={}){
   const current=await loadWorkspace(db,mode,false);
   if(typeof body.requestId!=='string'||!/^[-\w]{16,100}$/.test(body.requestId))throw new DomainError('Не удалось распознать действие. Обновите страницу.');
   if(current.state.requestIds.includes(body.requestId))return {...await loadWorkspace(db,mode),replayed:true};
@@ -42,6 +42,7 @@ export async function mutateWorkspace(db,mode,body,actor,{compact=false}={}){
     const restored=await editableLegacyOrder(db,orderId,command.type);
     if(restored)current.state.orders.unshift(restored);
   }
+  authorize?.(command,current.state);
   const combined=['order.intakeWithPart','order.editWithPart'].includes(command?.type);
   const selection=combined?command.payload?.selection:command?.type==='order.addPart'?command.payload:null;
   const selectedOffer=selection?.source==='catalog'?current.state.catalog.find(x=>x.id===selection.partId):null;
@@ -53,6 +54,7 @@ export async function mutateWorkspace(db,mode,body,actor,{compact=false}={}){
     command={...command,payload:combined?{...command.payload,selection:resolvedPart}:resolvedPart};
   }
   const result=executeCommand(current.state,command,actor);result.state.requestIds=[body.requestId,...current.state.requestIds].slice(0,300);
+  beforeCommit?.();
   const updated=await db.prepare('UPDATE remobile_workspaces SET data=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').bind(JSON.stringify(result.state),new Date().toISOString(),mode,current.revision).run();
   if(updated.meta.changes!==1)return {...await loadWorkspace(db,mode),conflict:true};
   if(compact)return {revision:current.revision+1,resultId:result.resultId,changes:workspaceChanges(before,result.state)};
