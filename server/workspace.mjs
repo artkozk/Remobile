@@ -1,4 +1,5 @@
 import { emptyState, demoState, executeCommand, DomainError } from './domain.mjs';
+import {dueFor,isClosed} from '../public/remobile/shared.js';
 import {editableLegacyOrder,hydrateLegacy} from './legacy.mjs';
 import {resolvePublicOffer,SupplierError} from './suppliers/catalog.mjs';
 
@@ -29,6 +30,34 @@ export async function loadWorkspace(db,mode,includeLegacy=true){
   const result={revision:row.revision,state:JSON.parse(row.data)};
   return mode==='real'&&includeLegacy?hydrateLegacy(db,result,{activeOnly:includeLegacy==='active'}):result;
 }
+// Require a reviewed amount at the workspace boundary, including from old tabs.
+// The domain is also used directly by trusted offline migrations and fixtures.
+function confirmedIssue(state,p){
+  const order=state.orders.find(row=>row.id===p?.orderId);
+  if(!order||isClosed(order))throw new DomainError('Заказ не найден или уже закрыт.');
+  const due=dueFor(state,order);
+  if(order.priceConfirmed===false||due<0)throw new DomainError('Проверьте итоговую стоимость ремонта и внесённые платежи.');
+  if(p.expectedStatus!==order.status||p.expectedDueKopeks!==due||order.status!=='ready'&&p.confirmStage!==true){
+    throw new DomainError('Откройте выдачу заново и подтвердите этап и сумму.');
+  }
+  if(p.collectInCash!==undefined||p.amount!==undefined||p.finalTotalKopeks!==undefined){
+    throw new DomainError('Перед выдачей отдельно сохраните стоимость и выберите способ расчёта.');
+  }
+  const lines=p.payments,method=p.paymentMethod;
+  if(!Array.isArray(lines)||lines.length>2||lines.some(line=>!Number.isSafeInteger(line?.amount)||line.amount<=0||!['cash','bank'].includes(line.account))){
+    throw new DomainError('Проверьте суммы оплаты по кассам.');
+  }
+  const accounts=new Set(lines.map(line=>line.account));
+  const settled=lines.reduce((sum,line)=>sum+line.amount,0);
+  const deferred=p.paymentDeferred===true;
+  const matches=lines.length===0?method===(deferred?'deferred':'paid')
+    :lines.length===1?method===lines[0].account:accounts.size===2&&method==='split';
+  if(!matches||(deferred?due<=settled||p.expectedDebtKopeks!==due-settled:settled!==due)){
+    throw new DomainError('Способ расчёта или сумма не совпадают с подтверждённым остатком.');
+  }
+  return {type:'order.issue',payload:{orderId:order.id,payments:lines,paymentDeferred:deferred}};
+}
+
 export async function mutateWorkspace(db,mode,body,actor,{compact=false,authorize,beforeCommit}={}){
   const current=await loadWorkspace(db,mode,false);
   if(typeof body.requestId!=='string'||!/^[-\w]{16,100}$/.test(body.requestId))throw new DomainError('Не удалось распознать действие. Обновите страницу.');
@@ -43,6 +72,7 @@ export async function mutateWorkspace(db,mode,body,actor,{compact=false,authoriz
     if(restored)current.state.orders.unshift(restored);
   }
   authorize?.(command,current.state);
+  if(command?.type==='order.issue')command=confirmedIssue(current.state,command.payload);
   const combined=['order.intakeWithPart','order.editWithPart'].includes(command?.type);
   const selection=combined?command.payload?.selection:command?.type==='order.addPart'?command.payload:null;
   const selectedOffer=selection?.source==='catalog'?current.state.catalog.find(x=>x.id===selection.partId):null;

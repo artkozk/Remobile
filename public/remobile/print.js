@@ -60,7 +60,7 @@ function documentHtml(s,o,kind,mode){
   const advance=s.transactions.filter(t=>t.kind==='payment'&&t.orderId===o.id&&t.at===o.createdAt).reduce((n,t)=>n+t.amount,0);
   const intakeDetails=`<p><b>Марка/модель:</b> ${e(o.device)}${o.serial?' ('+e(o.serial)+')':''}</p><p><b>Комплектация:</b> ${e(o.kit||'')}</p><p><b>Внешний вид:</b> ${e(o.appearance||o.condition||'')}</p><p><b>Причина ремонта со слов заказчика:</b> ${e(o.fault||'')}</p>
     ${amountRow('Предоплата',o.legacy||o.importSource?o.importedPaidKopeks??paid(s,o.id):advance)}
-    <p><b>Ориентировочная стоимость ремонта:</b> ${rub(total(o))}</p><p><b>Ориентировочная дата готовности:</b> ${o.dueAt?russianDate(o.dueAt):''}</p><p><b>Примечание:</b> ${e(o.comment||'')}</p>${printTerms(st.intakeTerms,defaultIntakeTerms)}`;
+    <p><b>Ориентировочная стоимость ремонта:</b> ${o.priceConfirmed===false?'Согласуем после диагностики':rub(total(o))}</p><p><b>Ориентировочная дата готовности:</b> ${o.dueAt?russianDate(o.dueAt):''}</p><p><b>Примечание:</b> ${e(o.comment||'')}</p>${printTerms(st.intakeTerms,defaultIntakeTerms)}`;
   const lines=orderLines(o);
   const table=intake?'':itemsTable(o,lines);
   const acts=`${table}<div class="receipt-statement"><p>Всего наименований ${lines.length}, на сумму ${moneyCell(total(o))} руб.</p><p><b>${amountInWords(total(o)/100)}</b></p><p>Вышеперечисленные услуги выполнены полностью и в срок. Заказчик претензий по объёму, качеству и срокам оказания услуг не имеет.</p></div>`;

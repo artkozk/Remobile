@@ -2,14 +2,15 @@ import {total,paid,balance,available,reserved,purchaseTotal,purchasePaid,rub} fr
 import {e,icon,btn,statusBadge,date,field,input,filePicker,accountSelect,options,notice} from './ui-utils.js';
 import {clientGroups} from './views.js';
 const attr=id=>`data-id="${e(id)}"`;
-export function frame(title,subtitle,body,{form='',submit='',footer='',back='',wide=false}={}){
-  return `<header class="drawer-header"><div><h2>${back?`<button class="link-button" data-action="order" data-id="${e(back)}" aria-label="Назад к ремонту">${icon('back')}</button> `:''}${title}</h2>${subtitle?`<p>${subtitle}</p>`:''}</div><button class="icon-button" data-action="close" aria-label="Закрыть карточку">${icon('close','sm')}</button></header><div class="drawer-content">${form?`<form id="${form}">${body}</form>`:body}</div><footer class="drawer-footer"><div class="form-error" role="alert"></div>${footer}${form?btn('close','Отмена')+`<button class="btn primary" type="submit" form="${form}">${icon('check')}${submit||'Сохранить'}</button>`:btn('close','Закрыть')}</footer>`;
+export function frame(title,subtitle,body,{form='',submit='',submitDisabled=false,footer='',back='',wide=false}={}){
+  return `<header class="drawer-header"><div><h2>${back?`<button class="link-button" data-action="order" data-id="${e(back)}" aria-label="Назад к ремонту">${icon('back')}</button> `:''}${title}</h2>${subtitle?`<p>${subtitle}</p>`:''}</div><button class="icon-button" data-action="close" aria-label="Закрыть карточку">${icon('close','sm')}</button></header><div class="drawer-content">${form?`<form id="${form}">${body}</form>`:body}</div><footer class="drawer-footer"><div class="form-error" role="alert"></div>${footer}${form?btn('close','Отмена')+`<button class="btn primary" type="submit" form="${form}"${submitDisabled?' disabled':''}>${icon('check')}${submit||'Сохранить'}</button>`:btn('close','Закрыть')}</footer>`;
 }
 export function paymentForm(s,o,kind){
   if(!o)return frame('Заказ не найден','','');
   const cancel=kind==='return',refund=kind==='refund'||cancel;
   const already=paid(s,o.id),price=total(o);
-  const due=Math.max(0,price-already-(o.refundedAfterIssue||0));
+  const unpriced=o.priceConfirmed===false;
+  const due=unpriced?0:Math.max(0,price-already-(o.refundedAfterIssue||0));
   const methodOptions=[['cash','Наличными'],['bank','Картой / на счёт'],['split','Наличными и картой']];
   const originalPayments=refund?s.transactions.filter(t=>t.orderId===o.id&&t.kind==='payment'):[];
   const paymentAccounts=[['cash','Наличными'],['bank','Картой / на счёт']];
@@ -18,17 +19,17 @@ export function paymentForm(s,o,kind){
     `<div>${date(t.at,true)} · ${t.account==='bank'?'Картой / на счёт':'Наличными'} · ${rub(t.amount)}</div>`).join('')}</div>`:'';
   const fields=refund
     ?paymentHistory+`<div class="form-grid">${field('Сумма возврата, ₽',input('amount',already/100,'number',`required min="${cancel?'0':'0.01'}" max="${already/100}" step="0.01"`))}${already>0?field('Касса возврата',`<select name="account">${options(paymentAccounts,lastAccount)}</select>`):''}</div>`
-    :`<div class="payment-controls" data-payment-due="${due}">
+    :`<div class="payment-controls" data-payment-due="${due}" data-unpriced="${unpriced}">
       ${field('Способ оплаты',`<select name="paymentMethod">${options(methodOptions,'cash')}</select>`)}
       <div class="form-grid">
         <div data-payment-cash>${field('Наличными, ₽',input('cash',due||o.priceConfirmed===false?due/100:'','number','min="0" step="0.01"'))}</div>
         <div data-payment-bank hidden>${field('Картой / на счёт, ₽',input('bank','','number','min="0" step="0.01"'))}</div>
       </div>
     </div>`;
-  const summary=`<section class="order-hero"><h2>${e(o.device)}</h2><div class="summary-row"><span>Стоимость ремонта</span><strong>${rub(price)}</strong></div>
+  const summary=`<section class="order-hero"><h2>${e(o.device)}</h2><div class="summary-row"><span>Стоимость ремонта</span><strong>${unpriced?'Не указана':rub(price)}</strong></div>
     <div class="summary-row"><span>Уже оплачено</span><strong>${rub(already)}</strong></div>
-    <div class="summary-row total"><span>${refund?'Доступно к возврату':'Осталось оплатить'}</span><strong data-payment-remainder>${rub(refund?already:due)}</strong></div></section>`;
-  return frame(cancel?'Возврат без ремонта':refund?'Вернуть оплату':'Принять оплату','Заказ #'+e(o.number)+' · '+e(o.customer),
+    <div class="summary-row total"><span>${refund?'Доступно к возврату':'Осталось оплатить'}</span><strong data-payment-remainder>${!refund&&unpriced?'После согласования':rub(refund?already:due)}</strong></div></section>`;
+  return frame(cancel?'Возврат без ремонта':refund?'Вернуть оплату':unpriced?'Принять предоплату':'Принять оплату','Заказ #'+e(o.number)+' · '+e(o.customer),
     summary+fields,
     {form:'order-payment-form',submit:cancel?'Вернуть устройство':refund?'Учесть возврат':'Сохранить оплату',back:o.id});
 }

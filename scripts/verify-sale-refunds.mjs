@@ -64,6 +64,9 @@ try{
   assert.match(await hint.innerText(),/причину/);
   assert(await button.isDisabled());
   await reason.fill('Проверка');
+  await reason.press('Enter');
+  assert.ok(await button.evaluate(button=>document.activeElement===button));
+  assert.equal((await loadWorkspace(db,'real',false)).state.sales[0].refunds.length,0);
   assert(await button.isEnabled());
   await qty.fill('4');
   assert(await button.isDisabled());

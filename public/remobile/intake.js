@@ -79,7 +79,7 @@ export function intakeFields(s,o){
     ${section('Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`))}
     ${!o||!isClosed(o)?intakeStockSection():''}
     ${section('Оплата и мастер',
-      field('Стоимость ремонта, ₽',input('repairTotalKopeks',o&&o.priceConfirmed!==false?total(o)/100:'','number',`min="0" step="0.01" placeholder="0"${selectablePrice?'':' disabled'}`))
+      field('Стоимость ремонта, ₽',input('repairTotalKopeks',o&&o.priceConfirmed!==false?total(o)/100:'','number',`min="0" step="0.01" placeholder="Согласуем позже"${selectablePrice?'':' disabled'}`))
       +(o?'':field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"'))+
         `<div data-deposit-account hidden>${field('Касса предоплаты',accountSelect())}</div>`)
       +field('Срок готовности',input('dueAt',o?.dueAt?.slice(0,10)||'','date'))

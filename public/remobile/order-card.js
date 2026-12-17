@@ -36,7 +36,7 @@ const itemsAttrs=(o,line)=>`${dataId(o.id)} data-line="${e(line.id)}"`;
 function partRow(o,part,editable){
   const attrs=itemsAttrs(o,part);
   const [name,tone]=partStates[part.status]||['','gray'];
-  return `<tr><td>${e(part.name)}<small>${e([part.sku,part.supplier===name?'':part.supplier||'Свой склад'].filter(Boolean).join(' · '))} ${badge(name,tone)}</small></td>
+  return `<tr${['pending','needs-stock'].includes(part.status)?' data-unreceived tabindex="-1"':''}><td>${e(part.name)}<small>${e([part.sku,part.supplier===name?'':part.supplier||'Свой склад'].filter(Boolean).join(' · '))} ${badge(name,tone)}</small></td>
     <td>${part.quantity}</td><td>${e(part.warranty||'—')}</td><td class="money">${rub(part.saleKopeks)}</td><td class="money">${rub(part.saleKopeks*part.quantity)}</td>
     <td><div class="order-row-actions">${editable&&part.status==='pending'&&part.purchaseId?btn('order-part-receive','Деталь получена',attrs,'sm'):''}
     ${editable&&part.status==='needs-stock'?btn('order-part-reserve','Восстановить резерв',attrs,'sm'):''}
@@ -59,9 +59,9 @@ function orderItems(s,o,open){
       <td>${open&&line.id?`<div class="order-row-actions">${btn('order-work','Изменить',itemsAttrs(o,line),'sm ghost')}${btn('order-work-remove','Удалить',itemsAttrs(o,line),'sm ghost')}</div>`:''}</td></tr>`).join('')}
       ${parts.map(part=>partRow(o,part,open)).join('')}
       ${work.length||parts.length?'':'<tr><td colspan="6" class="muted">Работы и запчасти пока не добавлены</td></tr>'}</tbody></table></div>
-    <div class="order-amounts"><div><span>Всего</span><strong>${o.priceConfirmed===false?'—':rub(total(o))}</strong></div>
+    <div class="order-amounts"><div><span>Всего</span><strong>${o.priceConfirmed===false?'Не указано':rub(total(o))}</strong></div>
       ${paid(s,o.id)?`<div><span>Оплачено</span><strong>${rub(paid(s,o.id))}</strong></div>`:''}
-      ${dueFor(s,o)>0?`<div class="order-amount-due"><span>К оплате</span><strong>${rub(dueFor(s,o))}</strong></div>`:''}</div>
+      ${o.priceConfirmed!==false&&dueFor(s,o)>0?`<div class="order-amount-due"><span>К оплате</span><strong>${rub(dueFor(s,o))}</strong></div>`:''}</div>
     <form id="note-form" class="order-note-form" ${attrs}>
       <label class="field"><span>Комментарий к заказу</span><textarea name="text" rows="2" maxlength="2000" required></textarea></label>
       <button class="btn sm" type="submit">Сохранить комментарий</button>
@@ -122,8 +122,12 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
   const status=open&&!oldInstallation?`<select id="status-select" ${attrs} aria-label="Изменить статус"><option value="">${STATUS[o.status].label}</option>
     ${options(stageOptions,'')}</select>`:statusBadge(o);
   const paymentAllowed=(open||o.status==='issued'&&o.paymentDeferred)&&(dueFor(s,o)>0||o.priceConfirmed===false);
+  const missing=o.parts.some(line=>['pending','needs-stock'].includes(line.status));
+  const next=o.status==='repair'?'ready':'repair';
+  const step=!open||o.status==='ready'?'':missing?btn('check-parts','Проверить детали',attrs,'primary')
+    :TRANSITIONS[o.status]?.includes(next)?btn('order-next',next==='ready'?'Отметить готовым':'В работу',attrs+' data-status="'+next+'"','primary'):'';
   const actions=[canEditOrder(o)?btn('order-edit','Изменить',attrs,'ghost'):'',paymentAllowed?btn('order-pay','Оплата',attrs,'ghost'):'',
-    orderDocuments(o),open?btn('issue',dueFor(s,o)>0?'Выдать · наличными '+rub(dueFor(s,o)):'Выдать',attrs+' title="Остаток поступит в кассу наличных. Для оплаты картой сначала нажмите «Оплата»."','primary'):''].join('');
+    orderDocuments(o),open?btn('issue',o.status==='ready'?'Выдать':'Выдать…',attrs,o.status==='ready'?'primary':'ghost'):'',step].join('');
   const footer=`<div class="order-footer-actions">
     ${open?btn('order-delete','Удалить заказ',attrs,'danger-text'):''}
     ${open?btn('order-return','Вернуть без ремонта',attrs,'ghost'):''}

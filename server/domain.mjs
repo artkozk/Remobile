@@ -46,7 +46,7 @@ function addDraftPurchase(s,order,line,now){
 function rememberDocument(s,o,kind){
   const fields=['id','number','customer','phone','device','serial','kit','appearance','condition','fault','comment','master','status',
     'createdAt','issuedAt','returnedAt','returnReason','dueAt','legacy','importSource','importedPaidKopeks','refundedAfterIssue',
-    'laborKopeks','agreedKopeks','pricingMode','serviceId','workName','workCode','warranty','parts','workLines'];
+    'laborKopeks','agreedKopeks','pricingMode','priceConfirmed','serviceId','workName','workCode','warranty','parts','workLines'];
   const order=Object.fromEntries(fields.filter(key=>o[key]!==undefined).map(key=>[key,o[key]]));
   const settings=Object.fromEntries(['name','city','address','phone','intakeTerms','warrantyText','warrantyTerms'].map(key=>[key,s.settings[key]]));
   const transactions=s.transactions.filter(t=>t.orderId===o.id&&['payment','refund'].includes(t.kind));
@@ -103,12 +103,12 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
   if(type==='order.create'){
     const due=dueDate(p.dueAt);
     const deposit=amount(p.deposit??0,'предоплата',true);
-    const included=p.pricingMode==='included',repairPrice=included?amount(p.repairTotalKopeks??deposit,'стоимость ремонта',true):null;
+    const included=p.pricingMode==='included',repairPrice=included&&p.repairTotalKopeks!=null?amount(p.repairTotalKopeks,'стоимость ремонта',true):null;
     if(p.serviceId&&!SERVICE_TYPES[p.serviceId])fail('Неизвестный вид замены.');
-    const o={id:id('order'),number:s.nextOrder++,customer:text(p.customer,'клиент',120),phone:text(p.phone||'','телефон',80,false),device:text(p.device||'','устройство',150,false),serial:text(p.serial||'','IMEI / серийный номер',100,false),fault:text(p.fault||'','неисправность',1000,false),condition:text(p.condition||'','внешний вид и комплект',1000,false),master:text(p.master||'Не назначен','мастер',100),dueAt:due,urgent:!!p.urgent,status:'new',laborKopeks:included?repairPrice:amount(p.laborKopeks??s.settings.defaultLabor,'работы',true),agreedKopeks:repairPrice,pricingMode:included?'included':'legacy',priceConfirmed:true,serviceId:p.serviceId||'',workName:SERVICE_TYPES[p.serviceId]||'',parts:[],notes:[],createdAt:now,updatedAt:now};
+    const o={id:id('order'),number:s.nextOrder++,customer:text(p.customer,'клиент',120),phone:text(p.phone||'','телефон',80,false),device:text(p.device||'','устройство',150,false),serial:text(p.serial||'','IMEI / серийный номер',100,false),fault:text(p.fault||'','неисправность',1000,false),condition:text(p.condition||'','внешний вид и комплект',1000,false),master:text(p.master||'Не назначен','мастер',100),dueAt:due,urgent:!!p.urgent,status:'new',laborKopeks:included?(repairPrice??0):amount(p.laborKopeks??s.settings.defaultLabor,'работы',true),agreedKopeks:repairPrice,pricingMode:included?'included':'legacy',priceConfirmed:!included||repairPrice!==null,serviceId:p.serviceId||'',workName:SERVICE_TYPES[p.serviceId]||'',parts:[],notes:[],createdAt:now,updatedAt:now};
     updateIntakeFields(o,p);
     s.orders.unshift(o);resultId=o.id;event(s,o.id,'Устройство принято в ремонт',actor,now);
-    if(deposit>0){if(deposit>total(o))fail('Предоплата превышает стоимость заказа.');transaction(s,{direction:'in',kind:'payment',amount:deposit,account:p.account||'cash',orderId:o.id,category:'Оплата ремонта',description:`Предоплата по заказу #${o.number}`},now);event(s,o.id,'Принята предоплата',actor,now);}
+    if(deposit>0){if(o.priceConfirmed&&deposit>total(o))fail('Предоплата превышает стоимость заказа.');transaction(s,{direction:'in',kind:'payment',amount:deposit,account:p.account||'cash',orderId:o.id,category:'Оплата ремонта',description:`Предоплата по заказу #${o.number}`},now);event(s,o.id,'Принята предоплата',actor,now);}
     rememberDocument(s,o,'intake');
   }else if(type==='order.edit'){
     const o=find(s.orders,p.orderId,'Заказ');
@@ -189,8 +189,8 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     if(type==='order.payment'&&isClosed(o)&&!(o.status==='issued'&&o.paymentDeferred&&dueFor(s,o)>0))fail('Заказ закрыт.');
     const isRefund=type==='order.refund',collectInCash=type==='order.issue'&&p.collectInCash===true;
     if(type==='order.issue'){
-      if(collectInCash&&o.priceConfirmed===false)fail('Укажите итоговую стоимость в карточке заказа перед выдачей.');
-      const price=p.finalTotalKopeks===undefined?Math.max(total(o),o.priceConfirmed===false?paid(s,o.id):0):amount(p.finalTotalKopeks,'стоимость ремонта',true);
+      if(o.priceConfirmed===false&&p.finalTotalKopeks===undefined)fail('Укажите итоговую стоимость в карточке заказа перед выдачей.');
+      const price=p.finalTotalKopeks===undefined?total(o):amount(p.finalTotalKopeks,'стоимость ремонта',true);
       if(price<paid(s,o.id))fail('Стоимость ремонта ниже уже внесённой оплаты.');
       if(price!==total(o)||o.priceConfirmed===false)setOrderTotal(o,price);
       finishRepair(s,o,now);
@@ -290,7 +290,7 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
   }else if(type==='order.removePart'){
     const o=order(),line=find(o.parts,p.lineId,'Строка');if(line.status==='consumed')fail('Установленную деталь удалить нельзя.');
     if(line.purchaseId&&line.status==='pending'){const b=find(s.purchases,line.purchaseId,'Закупка');if(b.status!=='draft')fail('Закупка уже подтверждена. Удаление недоступно.');b.lines=b.lines.filter(l=>l.lineId!==line.id);if(!b.lines.length)b.status='cancelled';}
-    o.parts=o.parts.filter(l=>l.id!==line.id);if(o.pricingMode==='included')o.laborKopeks=total(o)-partsAmount(o);if(total(o)<paid(s,o.id))fail('Сначала верните лишнюю оплату.');event(s,o.id,'Деталь удалена, резерв освобождён',actor,now);
+    o.parts=o.parts.filter(l=>l.id!==line.id);if(o.pricingMode==='included')o.laborKopeks=total(o)-partsAmount(o);if(o.priceConfirmed!==false&&total(o)<paid(s,o.id))fail('Сначала верните лишнюю оплату.');event(s,o.id,'Деталь удалена, резерв освобождён',actor,now);
   }else if(type==='sale.create'||type==='sale.refund'){
     try{resultId=applySale(s,type,p,{actor,now});}catch(error){if(error instanceof SalesError)throw new DomainError(error.message,error.code);throw error;}event(s,resultId,type==='sale.create'?'Проведена продажа товаров и услуг':'Проведён возврат продажи',actor,now);
   }else if(type==='purchase.confirm'){
