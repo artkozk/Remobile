@@ -8,6 +8,7 @@ import { emptyState } from '../server/domain.mjs';
 import { applySale } from '../server/sales.mjs';
 import { periodFor, summarizePeriods } from '../public/remobile/report-data.js';
 import { today } from '../public/remobile/ui-utils.js';
+import { rub } from '../public/remobile/shared.js';
 
 // Only generated data. Never load a warehouse export, an application .env or a live database.
 function visualState() {
@@ -30,6 +31,17 @@ function visualState() {
       workName: 'Диагностика и замена модуля', warranty: '30 дней',
       parts: i === 0 ? [{ ...part, quantity: 1, status: 'reserved', stockId: part.id }] : [] });
   }
+  // Distinguish receivables from completed payments, an overpayment and an unconfirmed estimate.
+  state.orders[3].importedPaidKopeks = 210000;
+  state.orders[5].dueAt = '2024-01-15';
+  state.orders[9].priceConfirmed = false;
+  state.orders[10].importedPaidKopeks = 240000;
+  state.orders.push({
+    ...state.orders[1], id: 'o16', number: 'СЦ-2026-1234567', status: 'diagnostics', phone: '+7 000 000-00-16',
+    customer: 'Александра Константиновна Смирнова', device: 'Samsung Galaxy S25 Ultra 5G 512 ГБ',
+    laborKopeks: 9876543219, importedPaidKopeks: 9876542000, dueAt: '2024-01-15',
+    fault: 'После падения не включается экран. Проверить шлейфы и согласовать стоимость ремонта до начала работ.',
+  });
   state.activity.push({ entityId: 'o0', at, actor: state.settings.employees[0], message: 'Устройство принято в ремонт' });
   state.transactions.push({ id: 't1', at, kind: 'payment', orderId: 'o0', amount: 150000, account: 'cash', direction: 'in',
     description: 'Предоплата за ремонт', category: 'Оплата' });
@@ -66,6 +78,7 @@ const server = createServer(async (req, res) => {
   if (pathname === '/api/workspace') return json({ state, session: owner, revision: 1, orders: [], legacyCounts: state.legacyCounts });
   if (pathname === '/api/reports') return json(summarizePeriods(state, [], periodFor('month')));
   if (pathname === '/api/migration') return json(searchParams.has('id') ? { record } : { records: [record], total: 1 });
+  if (pathname === '/api/suppliers/smart48/status') return json({ status: 'pending', channel: 'account' });
   if (pathname === '/api/suppliers') return json({ offers: [], suppliers: [] });
   const asset = pathname === '/' ? '/remobile/index.html' : pathname;
   if (/^\/(remobile|fonts)\/[\w.-]+\.(js|html|css|svg|woff2|json)$/.test(asset)) {
@@ -105,12 +118,23 @@ async function check(browser, base, width, height) {
         const row = root.querySelector('.orders-table tbody tr');
         if (row.offsetHeight < 58) issues.push('order row below 58px');
       }
-      const targets = [document.documentElement, ...root.querySelectorAll('.drawer-content, .order-card, .drawer-header, .drawer-footer, .stage-trigger, .stage-label, .order-stage, .orders-scroll, .table-scroll:has(.adaptive-table), .columns-editor, .choice-menu, .btn')];
+      const targets = [document.documentElement, ...root.querySelectorAll('.drawer-content, .order-card, .drawer-header, .drawer-footer, .stage-trigger, .stage-label, .order-stage, .orders-scroll, .table-scroll:has(.adaptive-table), .columns-editor, .choice-menu, .btn, .order-metric, .order-deadline, .order-paid, .desk-cell-value')];
       for (const el of targets) {
         if (el.clientWidth && el.scrollWidth > el.clientWidth + 1)
           issues.push((el.className || el.tagName) + ' overflows by ' + (el.scrollWidth - el.clientWidth));
       }
       const h1 = root.querySelector('h1');
+      const filter = root.querySelector('#orders-filter-toggle')?.getBoundingClientRect();
+      const columns = root.querySelector('.desk-column-menu summary')?.getBoundingClientRect();
+      if (filter && columns && Math.abs(filter.top + filter.bottom - columns.top - columns.bottom) > 2)
+        issues.push('column settings detached from filters');
+      const issue = root.querySelector('.order-card-actions > [data-action=issue]');
+      if (issue?.nextElementSibling && innerWidth <= 530) {
+        const a = issue.getBoundingClientRect();
+        const b = issue.nextElementSibling.getBoundingClientRect();
+        if (a.right > b.left || Math.abs(a.top + a.bottom - b.top - b.bottom) > 2)
+          issues.push('order actions overlap or have different rows');
+      }
       const menu = root.querySelector('.desk-mobile-menu')?.getBoundingClientRect();
       if (h1 && menu?.width) {
         const range = document.createRange();
@@ -139,12 +163,12 @@ async function check(browser, base, width, height) {
       return [...new Set(issues)];
     });
     if (defects.length) failures.push(id + ' ' + defects.join(', '));
-    // A full-page capture can resize a mobile viewport and dismiss the floating menu.
-    const fullPage = name !== 'status-menu' && !await page.locator('dialog[open]').count();
+    // Keep the floating menu open and show the actual viewport after scrolling to the last row.
+    const fullPage = !['status-menu', 'long-values'].includes(name) && !await page.locator('dialog[open]').count();
     await page.screenshot({ path: join(dir, id + '.png'), animations: 'disabled', fullPage });
     screenshots++;
   };
-  const nav = async name => {
+  const nav = async (name, capture = true) => {
     if (await page.locator('.desk-mobile-menu').isVisible()) await action('mobile');
     if (['payroll', 'transactions'].includes(name)) {
       if (await page.locator('.desk-compact-finance').isVisible()) await click('.desk-compact-finance summary');
@@ -153,8 +177,40 @@ async function check(browser, base, width, height) {
     if (name === 'overview') await page.waitForSelector('#month-overview .stat-value');
     if (name === 'reports') await page.waitForSelector('.report-table');
     if (name === 'archive') await page.waitForSelector('[data-action="archive-record"]');
-    if (name === 'settings') await page.waitForSelector('.staff-row');
-    await snap(name);
+    if (name === 'settings') {
+      await page.waitForSelector('.staff-row');
+      await page.waitForSelector('#smart48-status [role=status] strong');
+    }
+    if (capture) await snap(name);
+  };
+  const verifyOverview = async () => {
+    // A previous search and master must not narrow a dashboard link.
+    await action('order-filters');
+    await page.selectOption('#master-filter', state.settings.employees[0], { force: true });
+    await page.selectOption('#location-filter', 'Мастерская', { force: true });
+    await page.fill('#main-search', 'Анна');
+    await page.waitForFunction(() => document.querySelectorAll('.orders-table tbody tr').length === 4);
+    const expected = {
+      repair: [0, 1, 2, 3, 8, 9, 10, 11, 16], waiting: [2, 10], ready: [4, 12], due: [0, 1, 2, 4, 8, 11, 12, 16],
+    };
+    for (const [status, ids] of Object.entries(expected)) {
+      await nav('overview', status === 'repair');
+      const metric = page.locator('[data-order-status="' + status + '"]');
+      assert.equal(await metric.locator('.stat-value').textContent(), status === 'due' ? rub(1761219) : String(ids.length));
+      await metric.click();
+      assert.equal(await page.locator('.orders-tab[aria-selected="true"]').getAttribute('data-status'), status);
+      assert.equal(await page.inputValue('#main-search'), '');
+      assert.equal(await page.locator('#orders-filter-toggle').getAttribute('aria-expanded'), 'false');
+      const incoming = await page.locator('.orders-table tbody tr').evaluateAll(rows => rows.map(row => row.dataset.id));
+      assert.deepEqual(incoming, ids.map(id => 'o' + id));
+      await snap('from-' + status);
+      await action('order-filters');
+      assert.equal(await page.inputValue('#master-filter'), '');
+      assert.equal(await page.inputValue('#location-filter'), '');
+      await action('order-filters');
+      await click('.orders-tab[data-status="all"]');
+      assert.equal(await page.locator('.orders-table tbody tr').count(), state.orders.length);
+    }
   };
   const close = async () => {
     await click('dialog[open] [data-action="close"]');
@@ -185,6 +241,26 @@ async function check(browser, base, width, height) {
     await page.keyboard.press('Escape');
     await click('[data-status="all"]');
     await snap('all');
+    const order = id => page.locator('.orders-table tr[data-id="' + id + '"]');
+    assert.equal(await order('o0').locator('.order-deadline time').textContent(), '15.01.2024');
+    assert.equal(await order('o0').locator('.order-deadline .overdue').textContent(), 'Просрочен');
+    assert.equal(await order('o1').locator('.order-deadline .today').textContent(), 'Сегодня');
+    assert.equal(await order('o5').locator('.order-deadline').count(), 0);
+    assert.equal(await order('o0').locator('.order-paid').textContent(), 'Оплачено 1 500');
+    assert.equal(await order('o1').locator('.order-paid').count(), 0);
+    assert.equal(await order('o16').locator('.order-paid').textContent(), 'Оплачено 98 765 420');
+    await order('o16').scrollIntoViewIfNeeded();
+    await snap('long-values');
+    await click('.order-link[data-id=o16]');
+    await snap('long-order');
+    await close();
+    await click('.order-link[data-id=o11]');
+    await snap('repair-order');
+    await close();
+    await click('.order-link[data-id=o3]');
+    await snap('paid-order');
+    await close();
+    await order('o0').scrollIntoViewIfNeeded();
     await modal('intake', async () => {
       await page.locator('#intake-form').evaluate(form => form.parentElement.scrollTop = form.scrollHeight);
       await snap('intake-bottom');
@@ -224,7 +300,23 @@ async function check(browser, base, width, height) {
       await snap(name);
       await close();
     }
-    await nav('overview');
+    await action('order');
+    await action('issue');
+    const issue = page.locator('#order-issue-form');
+    const issueSubmit = page.locator('button[form="order-issue-form"]');
+    await issue.locator('[name=confirmStage]').waitFor();
+    assert.ok(await issueSubmit.isDisabled());
+    await snap('issue');
+    await issue.locator('[name=confirmStage]').check();
+    await issue.locator('[name=paymentMethod]').selectOption('split', { force: true });
+    await issue.locator('[name=cash]').fill('2000');
+    assert.ok(await issueSubmit.isDisabled());
+    await issue.locator('[name=bank]').fill('3000');
+    assert.ok(await issueSubmit.isEnabled());
+    await issue.locator('[data-issue-message]').scrollIntoViewIfNeeded();
+    await snap('issue-split');
+    await close();
+    await verifyOverview();
     await nav('sales');
     await modal('sale-new');
     await modal('sale-detail', async () => {
@@ -232,6 +324,15 @@ async function check(browser, base, width, height) {
       await page.waitForSelector('#sale-refund-form [name^="qty-"]');
       assert.ok(await page.locator('#sale-refund-form [name^="restock-"]').isChecked());
       await snap('sale-refund');
+      const refundSubmit = page.locator('button[form="sale-refund-form"]');
+      assert.ok(await refundSubmit.isDisabled());
+      await page.fill('#sale-refund-form [name^="qty-"]', '1');
+      assert.equal(await page.locator('#sale-refund-amount').textContent(), rub(440000));
+      assert.ok(await refundSubmit.isDisabled());
+      await page.fill('#sale-refund-form [name=reason]', 'Клиент вернул товар без повреждений');
+      assert.ok(await refundSubmit.isEnabled());
+      await page.locator('#sale-refund-amount').scrollIntoViewIfNeeded();
+      await snap('sale-refund-total');
     });
     await nav('stock');
     await modal('stock-intake');
@@ -258,6 +359,7 @@ async function check(browser, base, width, height) {
     await nav('archive');
     await modal('archive-record');
     await nav('settings');
+    assert.equal(await page.locator('#smart48-status [role=status] strong').textContent(), 'Проверок пока не было');
     await click('[data-transfer="import"]');
     await snap('import');
     await click('[data-transfer="preview"]');

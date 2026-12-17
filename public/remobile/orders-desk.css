@@ -132,13 +132,24 @@
   .order-desk .orders-table [data-column="status"] { text-align: right; }
 }
 
-@media (min-width: 801px) and (max-width: 1210px) {
+@media (min-width: 801px) {
+  /* Let long labels and counts wrap inside the tabs, keeping both tools together. */
+  .order-desk .orders-tabs { flex: 1 1 0; min-inline-size: 0; }
+}
+@media (min-width: 801px) and (max-width: 1330px) {
   .order-desk .orders-tabs { gap: 2px 10px; }
   .order-desk .orders-tools { gap: 6px 8px; }
   .order-desk .desk-filter { padding-inline: 6px; }
 }
-@media (min-width: 801px) and (max-width: 1000px), (min-width: 1101px) and (max-width: 1130px) {
+@media (min-width: 801px) and (max-width: 1015px), (min-width: 1101px) and (max-width: 1150px) {
   .order-desk .orders-tabs { order: 2; flex: 1 1 100%; }
+}
+/* Additional dashboard filters and the deleted list need room for their labels. */
+@media (min-width: 801px) and (max-width: 1275px) {
+  .order-desk .orders-tabs:has(> :nth-child(6)) { order: 2; flex: 1 1 100%; }
+}
+@media (min-width: 801px) and (max-width: 1450px) {
+  .order-desk .orders-tabs:has(> :nth-child(7)) { order: 2; flex: 1 1 100%; }
 }
 @media (max-width: 800px) {
   .app-shell.order-desk .desk-search { flex: 1 1 140px; min-inline-size: 124px; }

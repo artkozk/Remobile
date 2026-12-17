@@ -480,6 +480,7 @@ dialog:has(#drawer-body[data-view=picker]) { inline-size: min(960px, 100%); }
   .adaptive-table td .btn { white-space: normal; text-align: start; }
   .adaptive-table td .btn.ghost { padding-inline: 0; min-block-size: 24px; color: var(--link); }
   .adaptive-table td:has(.order-row-actions) .btn { padding-inline: 6px; }
+  .adaptive-table td:has(> #smart48-status) { grid-column: 1 / -1; }
   .order-items-table tbody td:first-child, .purchase-lines td:first-child, .quotes-scroll td:first-child,
   .stock-scroll td:first-child, .adaptive-table tr[data-action="sale-detail"] td:nth-child(2) { grid-column: 1 / -1; }
   .quote-name { min-inline-size: 0; }
@@ -493,6 +494,7 @@ dialog:has(#drawer-body[data-view=picker]) { inline-size: min(960px, 100%); }
 .drawer-footer .btn { max-inline-size: 100%; white-space: normal; }
 .order-card-actions .btn { max-inline-size: 100%; white-space: normal; }
 .settings-section, .settings-layout .panel-body { overflow-wrap: anywhere; }
+#smart48-status { display: grid; gap: var(--s2); justify-items: start; }
 .settings-layout + #settings-form { margin-block-start: var(--s4); }
 #staff-panel:empty + #settings-form { margin-block-start: var(--s4); }
 .settings-footer { flex-wrap: wrap; }
@@ -522,9 +524,21 @@ dialog:has(#drawer-body[data-view=picker]) { inline-size: min(960px, 100%); }
 @media (max-width: 360px) {
   .stat-card { padding: var(--s2); }
   .stat-value { font-size: 17px; }
+}
+@media (max-width: 530px) {
   .order-card-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .order-card-actions > [data-action=issue] { margin-inline-start: 0; text-wrap: balance; }
   .order-card-actions summary { inline-size: 100%; padding-inline: 4px; }
+  /* When all five controls are available keep the two stage actions together. */
+  .order-card-actions:has(> :nth-child(5)) {
+    grid-template-columns: 1.1fr 1fr 1.8fr;
+  }
+  .order-card-actions:has(> :nth-child(5)) :is(.btn,summary) {
+    padding-inline: 4px; inline-size: 100%;
+  }
+  .order-card-actions:has(> :nth-child(5)) > [data-action=issue] {
+    grid-column: span 2; margin-inline-start: 0;
+  }
 }
 @media (max-width: 600px) {
   .print-preview .receipt.order-print { padding: 10px; }
