@@ -1,5 +1,5 @@
 import {adaptiveMatch} from './adaptive-search.js';
-import {STATUS,ACTIVE,WORKING,STAGE_OPTIONS,TRANSITIONS,total,paid,isClosed} from './shared.js';
+import {STATUS,ACTIVE,WORKING,STAGE_OPTIONS,TRANSITIONS,total,paid,isClosed,dueFor} from './shared.js';
 import {e,btn,empty,icon,dueView,today} from './ui-utils.js';
 const deskIcon=name=>icon(name,'desk-icon');
 
@@ -16,6 +16,7 @@ const columns=[
 ];
 const cellClasses={date:'desk-order-date',fault:'fault-cell',customer:'client-cell',master:'desk-order-master',amount:'money'};
 const deskDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'});
+const deadlineDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeZone:'Europe/Moscow'});
 const deskMoney=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
 const dash='<span class="desk-empty-value">—</span>';
 
@@ -25,6 +26,15 @@ function formatDate(value){
   return `<time datetime="${e(value)}"><span>${e(date)}</span> <span class="desk-order-time">${e(time)}</span></time>`;
 }
 const formatAmount=kopecks=>deskMoney.format(kopecks/100).replace(/[\u00a0\u202f]/g,' ');
+
+function deadline(o){
+  if(!o.dueAt||o.deletedAt||isClosed(o)||o.dueAt>today())return '';
+  const date=new Date(o.dueAt);
+  if(!Number.isFinite(date.getTime()))return '';
+  return `<small class="order-cell-meta order-deadline">Срок <time datetime="${e(o.dueAt)}">${deadlineDate.format(date)}</time> ${dueView(o)}</small>`;
+}
+
+export const activeOrderDue=(s,o)=>ACTIVE.includes(o.status)&&o.priceConfirmed!==false?Math.max(0,dueFor(s,o)):0;
 
 function normalizeColumns(input={}){
   return Object.fromEntries(columns.map(([key,,width,compact])=>{
@@ -59,6 +69,7 @@ export function filteredOrders(s,u){
   const filter=u.status||'all',orders=filter==='deleted'?(s.deletedOrders||[]):s.orders;
   return orders.filter(o=>{
     const matchesStatus=['all','deleted'].includes(filter)||filter==='repair'&&WORKING.includes(o.status)
+      ||filter==='waiting'&&o.status==='waiting'||filter==='due'&&activeOrderDue(s,o)>0
       ||filter==='ready'&&o.status==='ready'||filter==='issued'&&o.status==='issued'
       ||filter==='cancelled'&&withoutRepair(o)||filter==='active'&&ACTIVE.includes(o.status)||filter==='closed'&&isClosed(o);
     return matchesStatus&&(!u.master||o.master===u.master)&&(!u.location||o.location===u.location)
@@ -85,7 +96,7 @@ function orderRow(s,o,shownColumns,selectedId){
   const cell={
     number:`<div class="desk-order-number"><button class="order-link" data-action="order" data-id="${e(o.id)}" aria-label="Открыть заказ ${e(o.number)}">${e(o.number)}</button>${o.urgent?'<span class="urgent" aria-label="Срочный" title="Срочный заказ">!</span>':''}${contact}</div>`,
     status:o.deletedAt?'<span class="stage-label stage-gray">Удалён</span>':isClosed(o)?`<span class="stage-label stage-${STATUS[o.status].tone}">${e(STATUS[o.status].label)}</span>`:stageButton(o),
-    date:formatDate(o.createdAt)+(o.dueAt&&!isClosed(o)&&o.dueAt<=today()?'<small class="order-cell-meta">'+dueView(o)+'</small>':''),
+    date:formatDate(o.createdAt)+deadline(o),
     kind:e(o.orderType)||dash,
     deviceType:e(o.deviceType)||dash,
     device:e(device)||dash,
@@ -93,7 +104,7 @@ function orderRow(s,o,shownColumns,selectedId){
     customer:clientLabel+phone,
     master:o.master==='Не назначен'?dash:(e(o.master)||dash),
     amount:(o.priceConfirmed===false?dash:formatAmount(total(o)))+
-      (amountPaid?`<small class="order-cell-meta" title="Оплачено">${formatAmount(amountPaid)}</small>`:''),
+      (amountPaid?`<small class="order-cell-meta order-paid">Оплачено <span>${formatAmount(amountPaid)}</span></small>`:''),
   };
   return `<tr role="row" data-action="order" data-id="${e(o.id)}" class="${o.id===selectedId?'selected':''}" tabindex="0" aria-label="Заказ ${e(o.number)}">
     ${shownColumns.map(([key,label])=>`<td role="cell" data-column="${key}" class="${cellClasses[key]||''}"${key==='amount'&&o.priceConfirmed===false&&!amountPaid?' aria-label="Стоимость не указана"':''}><span class="desk-cell-label" aria-hidden="true">${label}</span><div class="desk-cell-value">${cell[key]}</div></td>`).join('')}</tr>`;
@@ -123,6 +134,8 @@ export function ordersView(s,u){
     ['repair','В работе',s.orders.filter(o=>WORKING.includes(o.status)).length],
     ['cancelled','Без ремонта',0],
   ];
+  if(filter==='waiting')tabs.push(['waiting','Ожидают запчасти',0]);
+  if(filter==='due')tabs.push(['due','К получению',0]);
   if(s.deletedOrders?.length)tabs.push(['deleted','Удалённые',s.deletedOrders.length]);
   const archiveStatus=u.archiveReady?'':u.archiveError||'Загружаем историю заказов…';
   const header=`<div class="orders-titlebar">

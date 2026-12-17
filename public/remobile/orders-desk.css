@@ -60,6 +60,9 @@
   .order-desk .orders-table .stage-trigger .icon { display: none; }
 }
 .order-desk .order-cell-meta { font-size: 12px; line-height: 16px; }
+.order-desk .order-deadline time { white-space: nowrap; }
+.order-desk .order-deadline .due { display: block; }
+.order-desk .order-paid span { display: inline-block; max-inline-size: 100%; }
 .desk-order-number { display: flex; align-items: center; flex-wrap: wrap; column-gap: 4px; font-variant-numeric: tabular-nums; }
 .order-desk :is(.order-link,.desk-client-link,.desk-contact-icon) {
   background: transparent; border: 0; padding: 0; text-align: left; font: inherit;

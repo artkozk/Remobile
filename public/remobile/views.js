@@ -8,8 +8,8 @@ import {purchasesView} from './purchases-ui.js';
 import {launchSection} from './launch.js';
 import {adaptiveMatch} from './adaptive-search.js';
 import {archiveView} from './legacy-ui.js';
-import {ordersView,filteredOrders} from './orders-list.js';
-import {ACTIVE,total,paid,available,reserved,norm,purchaseTotal,purchasePaid,rub} from './shared.js';
+import {ordersView,filteredOrders,activeOrderDue} from './orders-list.js';
+import {ACTIVE,paid,available,reserved,norm,purchaseTotal,purchasePaid,rub} from './shared.js';
 import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input,countLabel} from './ui-utils.js';
 
 export {ordersView,filteredOrders};
@@ -120,15 +120,22 @@ function readyOrders(orders){
     <tbody>${orders.slice(0,6).map(o=>`<tr><td>${e(o.number)}</td><td>${e(o.device)}</td><td>${e(o.customer)}</td><td>${btn('order','Открыть',orderAttrs(o.id),'sm ghost')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
+function orderMetric(status,label,value,detail=''){
+  return `<button type="button" class="stat-card order-metric" data-action="nav" data-page="orders" data-order-status="${status}">
+    <span class="stat-label">${e(label)}${icon('arrow')}</span><span class="stat-value money">${e(value)}</span>
+    ${detail?`<span class="stat-sub">${e(detail)}</span>`:''}</button>`;
+}
+
 export function overviewView(s,u){
-  const active=s.orders.filter(o=>ACTIVE.includes(o.status)),ready=active.filter(o=>o.status==='ready');
-  const due=active.reduce((n,o)=>n+Math.max(0,total(o)-paid(s,o.id)),0);
+  const active=s.orders.filter(o=>ACTIVE.includes(o.status)),ready=filteredOrders(s,{status:'ready'});
+  const due=active.reduce((n,o)=>n+activeOrderDue(s,o),0);
   const supplyDue=s.purchases.filter(b=>['ordered','partial','received'].includes(b.status)).reduce((n,b)=>n+purchaseTotal(b)-purchasePaid(s,b.id),0);
   return `<div class="overview-layout">`+pageHeading('Рабочий стол','',btn('intake',icon('plus')+'Принять устройство','','primary'))+currentMonthOverview(u)+`
-    <section class="panel"><div class="panel-heading"><h2>Актуальные заказы</h2></div><dl class="stats-grid">
-      ${stat('В работе',active.filter(o=>['new','diagnostics','approval','repair'].includes(o.status)).length)}
-      ${stat('Ожидают запчасти',active.filter(o=>o.status==='waiting').length)}${stat('Готовы к выдаче',ready.length)}
-      ${stat('К получению',rub(due),'Остаток оплаты активных заказов')}</dl></section>
+    <section class="panel"><div class="panel-heading"><h2>Актуальные заказы</h2></div><div class="stats-grid">
+      ${orderMetric('repair','В работе',filteredOrders(s,{status:'repair'}).length,'Включая ожидание запчастей')}
+      ${orderMetric('waiting','Ожидают запчасти',filteredOrders(s,{status:'waiting'}).length)}
+      ${orderMetric('ready','Готовы к выдаче',ready.length)}
+      ${orderMetric('due','К получению',rub(due),'Остаток оплаты активных заказов')}</div></section>
     <div class="overview-work"><section class="panel"><div class="panel-heading"><h2>Готовы к выдаче</h2></div>${readyOrders(ready)}</section>
     <div class="overview-side"><section class="panel"><div class="panel-heading"><h2>Загрузка мастеров</h2></div><div class="panel-body surface-card">
       ${s.settings.employees.map(master=>`<div class="summary-row"><span>${e(master)}</span><strong>${countLabel(active.filter(o=>o.master===master).length,'заказ','заказа','заказов')}</strong></div>`).join('')}

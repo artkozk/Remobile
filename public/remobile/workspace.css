@@ -125,6 +125,11 @@
 .stat-label { color: var(--text-secondary); font-size: var(--type-control); }
 .stat-value { font-size: 24px; font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; white-space: normal; }
 .stat-sub { color: var(--text-muted); font-size: var(--type-small); }
+.order-metric { grid-template-columns: minmax(0,1fr); text-align: start; }
+.order-metric .stat-label { display: flex; justify-content: space-between; align-items: start; gap: var(--s1); }
+.order-metric .icon { color: var(--link); margin-block-start: 2px; }
+.order-metric:is(:hover,:focus-visible) { background: var(--hover); border-color: var(--active-border); }
+.order-metric:is(:hover,:focus-visible) .stat-label { color: var(--link); }
 .metric-placeholder { color: var(--text-muted); font-size: var(--type-control); }
 .metric-placeholder .stat-card { background: var(--hover); border-color: var(--rule); }
 .overview-layout { max-inline-size: 1292px; }
