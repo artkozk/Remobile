@@ -9,6 +9,7 @@ User=remobile
 Group=remobile
 WorkingDirectory=/opt/remobile/current
 Environment=REMOBILE_DB=/var/lib/remobile/remobile.sqlite
+EnvironmentFile=-/etc/remobile/smart48.env
 ExecStart=/usr/bin/node scripts/refresh-supplier-snapshots.mjs
 StateDirectory=remobile
 StateDirectoryMode=0700

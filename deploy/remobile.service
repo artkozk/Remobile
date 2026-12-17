@@ -10,6 +10,7 @@ WorkingDirectory=/opt/remobile/current
 ExecStart=/usr/bin/node server/self-host/index.mjs
 Environment=HOST=127.0.0.1 PORT=2160 REMOBILE_DB=/var/lib/remobile/remobile.sqlite REMOBILE_TRUST_PROXY=1
 EnvironmentFile=/etc/remobile/app.env
+EnvironmentFile=-/etc/remobile/smart48.env
 StateDirectory=remobile
 StateDirectoryMode=0700
 UMask=0077

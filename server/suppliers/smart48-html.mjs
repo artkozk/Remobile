@@ -92,13 +92,14 @@ export function parseSmart48Html(input, options = {}) {
     const { start, productId } = starts[i];
     const card = html.slice(start, starts[i + 1]?.start ?? html.length);
     const name = textByClass(card, 'h4', 'product-name');
-    const sku = textByClass(card, 'div', 'product_model')?.replace(/^код\s*:\s*/iu, '').trim();
+    const productCode = textByClass(card, 'div', 'product_model')?.replace(/^код\s*:\s*/iu, '').trim();
+    const sku = textByClass(card,'div','product_sku')?.replace(/^артикул\s*:\s*/iu,'').trim() || productCode;
     const { purchaseRub, listPriceRub } = priceFields(card);
     if (!name || !sku || purchaseRub === null) { errors.push({ productId, reason: !name ? 'missing_name' : !sku ? 'missing_sku' : 'missing_or_invalid_price' }); continue; }
     const availabilityText = textByClass(card, 'p', 'text-available');
-    const availability = /нет в наличии|отсутствует/iu.test(availabilityText || '') ? 'out_of_stock' : /в наличии/iu.test(availabilityText || '') ? 'in_stock' : /в пути/iu.test(availabilityText || '') ? 'in_transit' : /под заказ/iu.test(availabilityText || '') ? 'on_order' : 'unknown';
+    const availability = /нет в наличии|отсутствует/iu.test(availabilityText || '') ? 'out_of_stock' : /в пути/iu.test(availabilityText || '') ? 'in_transit' : /под заказ/iu.test(availabilityText || '') ? 'on_order' : /^в наличии(?:\s|$)/iu.test(availabilityText || '') ? 'in_stock' : 'unknown';
     const item = {
-      supplierId: 'smart48', supplierProductId: productId, sku, name, ...classifyName(name), purchaseRub, listPriceRub,
+      supplierId: 'smart48', supplierProductId: productId, sku, productCode, name, ...classifyName(name), purchaseRub, listPriceRub,
       availability, availabilityText, stockQuantity: null,
       availabilityMarker: textByClass(card, 'div', 'aval-product-quantity'),
       inTransitMarker: textByClass(card, 'div', 'aval-productinpath-quantity'),

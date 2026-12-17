@@ -99,7 +99,7 @@ export function refreshIntakeStock(form,state,order=null,real=false){
 }
 
 async function fetchIntakeOffers(request,device,component){
-  const signal=AbortSignal.any([request.controller.signal,AbortSignal.timeout(6500)]);
+  const signal=AbortSignal.any([request.controller.signal,AbortSignal.timeout(17000)]);
   await Promise.all([['smart48','Smart48'],['liberti','Liberty Parts']].map(async ([supplier,label])=>{
     try{
       const query=new URLSearchParams({q:device,supplier,component,preview:'1'});
@@ -107,7 +107,7 @@ async function fetchIntakeOffers(request,device,component){
       if(!response.ok)throw Error('Не удалось загрузить предложения');
       const data=await response.json();
       request.offers.push(...data.offers);
-      for(const item of data.suppliers)if(item.snapshot&&item.checkedAt)request.checked.push(item.checkedAt);
+      for(const item of data.suppliers)if(item.status!=='error'&&item.checkedAt)request.checked.push(item.checkedAt);
       if(data.suppliers.some(item=>item.status==='error'))request.errors.push(label);
     }catch{
       if(!request.controller.signal.aborted)request.errors.push(label);
@@ -148,7 +148,7 @@ function renderIntakeParts(request){
     &&(matchesSamsungVariant(device,part.model,part.name)??(fitsModel(part,device)||adaptiveScore(device,part.model||part.name,{protectModel:true})))):[];
   const suppliers=eligible&&canReserve?[...request.offers.filter(part=>part.availability==='in_stock'&&part.stock!==0&&!part.stale),...catalog]
     .filter(part=>partService(part)===service&&Number.isSafeInteger(part.price)&&part.price>=0&&!blockedPart(part,device))
-    .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:[part.supplier,part.region,part.priceScope,part.stock>0?part.stock+' шт.':''].filter(Boolean).join(' · '),price:estimateRepair({...quoteOptions,part}).repairKopeks}))
+    .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:[part.supplier,part.region,part.priceScope,part.stock>0?part.stock+' шт.':'В наличии, количество неизвестно',part.checkedAt?date(part.checkedAt,true):''].filter(Boolean).join(' · '),price:estimateRepair({...quoteOptions,part}).repairKopeks}))
     .sort((left,right)=>left.price-right.price):[];
   request.rows=new Map([...stock,...suppliers].map(row=>[row.key,row]));
   const selected=request.rows.get(request.selection);

@@ -1,3 +1,4 @@
+import {smart48Scope} from './smart48-session.mjs';
 import {ACTIVE,SERVICE_TYPES} from '../../public/remobile/shared.js';
 import {canonicalDevice,composeSupplierQuery} from './query.mjs';
 import {searchPublicCatalog,SupplierError,SUPPLIERS} from './catalog.mjs';
@@ -20,7 +21,10 @@ async function readSnapshot(db,model,component,supplier,at){
   const row=await db.prepare('SELECT checked_at,data FROM remobile_supplier_snapshots WHERE model=? AND component=? AND supplier_id=?')
     .bind(model,component,supplier).first();
   if(!row?.data||at-row.checked_at>=snapshotTtl)return null;
-  const data=JSON.parse(row.data),ageMs=Math.max(0,at-row.checked_at),expiresAt=new Date(row.checked_at+snapshotTtl).toISOString();
+  const data=JSON.parse(row.data);
+  if(supplier==='smart48'&&(data.credentialScope||'public')!==smart48Scope())return null;
+  delete data.credentialScope;
+  const ageMs=Math.max(0,at-row.checked_at),expiresAt=new Date(row.checked_at+snapshotTtl).toISOString();
   const metadata={ageMs,expiresAt,fromCache:true,stale:false,snapshot:true};
   return {...data,...metadata,offers:data.offers.map(offer=>({...offer,...metadata})),suppliers:data.suppliers.map(item=>({...item,...metadata}))};
 }
@@ -31,7 +35,7 @@ async function saveSnapshot(db,model,component,supplier,data){
   await db.prepare(`INSERT INTO remobile_supplier_snapshots(model,component,supplier_id,checked_at,data) VALUES(?,?,?,?,?)
     ON CONFLICT(model,component,supplier_id) DO UPDATE SET checked_at=excluded.checked_at,data=excluded.data
     WHERE checked_at IS NULL OR checked_at<=excluded.checked_at`)
-    .bind(model,component,supplier,checked,JSON.stringify(data)).run();
+    .bind(model,component,supplier,checked,JSON.stringify(supplier==='smart48'?{...data,credentialScope:smart48Scope()}:data)).run();
   return true;
 }
 

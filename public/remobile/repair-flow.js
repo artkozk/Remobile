@@ -29,10 +29,10 @@ export function modelCatalog(s,device,q='',config={}){
   const rows=filtered.map(({part:p,source})=>{
     const quote=estimateRepair({device:model,part:p,source,defaultLaborKopeks:s.settings.defaultLabor,manualLaborKopeks:config.quoteLaborKopeks??null,otherPartsKopeks:partsAmount(o),otherWorkKopeks:addedWorkAmount(o)});
     const own=source==='stock',blocked=quote.blocked,unavailable=!own&&(source==='supplier'?p.availability!=='in_stock':p.stock===0),stale=source==='supplier'&&(p.stale||p.expiresAt&&Date.parse(p.expiresAt)<=Date.now());
-    const frame=partFrame(p),label=blocked?'Не устанавливаем на iPhone':unavailable?'Наличие не подтверждено':stale?'Перепроверяем…':config.order?'Выбрать запчасть':'Выбрать вариант';
+    const frame=partFrame(p),label=blocked?'Не устанавливаем на iPhone':unavailable?'Наличие не подтверждено':stale?'Обновите цену':config.order?'Выбрать запчасть':'Выбрать вариант';
     const service=partService(p),quantity=own?available(s,p):p.stock;
-    const availability=quantity>0?`В наличии · ${quantity} шт.`:p.availability==='in_stock'?'В наличии · количество неизвестно':p.availability==='out_of_stock'?'Нет в наличии':'Наличие уточняется';
-    const detail=[p.sku||'Без артикула',GRADE_LABELS[quote.grade],frame==='unknown'?'':frame==='with'?'С рамкой':'Без рамки'].filter(Boolean).join(' · ');
+    const availability=quantity>0?`В наличии · ${quantity} шт.`:p.availability==='in_stock'?'В наличии · количество неизвестно':p.availability==='out_of_stock'?'Нет в наличии':p.availability==='in_transit'?'В пути':p.availability==='on_order'?'Под заказ':'Наличие уточняется';
+    const detail=[p.productCode&&p.productCode===p.sku?'Код '+p.productCode:p.sku||'Без артикула',GRADE_LABELS[quote.grade],frame==='unknown'?'':frame==='with'?'С рамкой':'Без рамки'].filter(Boolean).join(' · ');
     const purchaseInfo=[p.priceScope,p.checkedAt?date(p.checkedAt,true):''].filter(Boolean).join(' · ');
     const breakdown=[['Деталь',quote.partKopeks],['работа',quote.laborKopeks],['доставка',quote.deliveryKopeks],
       ['детали в заказе',quote.otherPartsKopeks],['работы в заказе',quote.otherWorkKopeks],['округление',quote.roundingKopeks]];
@@ -55,12 +55,13 @@ export function modelCatalog(s,device,q='',config={}){
   const more=shops.some(shop=>shop.totalPages>shop.fetchedPages);
   const cached=shops.filter(shop=>shop.snapshot).map(shop=>shop.checkedAt).sort()[0];
   const attrs='data-query="'+e(model)+'" data-order="'+e(o.id)+'"';
+  const authError=shops.some(shop=>shop.errors?.some(item=>item.code==='smart48_auth'));
   const actions=config.publicLoading?'':(more?btn('supplier-more','Все предложения',attrs,'sm'):'')+
-    (cached||errors.length||config.publicError?btn('supplier-search',cached?'Проверить сейчас':'Повторить поиск',attrs,'sm'):'');
+    (shops.length||config.publicError?btn('supplier-search',errors.length?'Повторить поиск':'Обновить цены',attrs,'sm'):'');
   const table=rows?`<div class="table-scroll quotes-scroll"><table><thead><tr><th scope="col">Запчасть</th><th scope="col">Поставщик</th>
     <th scope="col">Наличие</th><th scope="col" class="money">Цена детали</th><th scope="col" class="money">Ремонт</th>
     <th scope="col"><span class="sr-only">Действия</span></th></tr></thead><tbody>${rows}</tbody></table></div>`:'';
-  const feedback=config.publicLoading?'Проверяем предложения поставщиков…':errors.length?'Не удалось обновить '+errors.join(', ')+'.':cached?'Цены и остатки проверены '+date(cached,true):'';
+  const feedback=config.publicLoading?'Проверяем предложения поставщиков…':authError?'Smart48 не подтвердил вход. Цены кабинета недоступны.':errors.length?'Не удалось обновить '+errors.join(', ')+'.':cached?'Цены и остатки проверены '+date(cached,true):'';
   const results=`<div id="repair-results" class="spaced" aria-busy="${!!config.publicLoading}">
     <div class="detail-section-head"><span class="small muted" role="status">${e(feedback||`Запчастей найдено: ${filtered.length}`)}</span><div class="row-actions">${actions}</div></div>
     ${table||(!config.publicLoading?empty('Подходящих деталей нет','Проверьте модель или измените фильтры.'):'' )}</div>`;
