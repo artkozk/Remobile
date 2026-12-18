@@ -200,5 +200,5 @@
   .order-desk .orders-extra-filters :is(.choice-trigger,input[type=text]) { min-block-size:44px; }
   .order-desk .preset-actions { justify-content:space-between; }
   .order-desk .preset-actions .btn.ghost { min-inline-size:0; padding-inline:2px; }
-  .order-desk .order-presets .btn.ghost { min-inline-size:0; white-space:normal; padding-inline:4px; }
+  .order-desk .order-presets .btn { min-inline-size:0; white-space:normal; padding-inline:4px; }
 }

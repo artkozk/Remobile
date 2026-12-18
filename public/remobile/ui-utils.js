@@ -68,7 +68,7 @@ export const search=(q,placeholder='Поиск…',model=false)=>`<div class="se
 export const empty=(title,description,action='')=>`<div class="empty"><h3>${e(title)}</h3>${description?`<p>${e(description)}</p>`:''}${action}</div>`;
 export const field=(label,html,wide=false)=>`<label class="field ${wide?'wide':''}"><span>${e(label)}</span>${html}</label>`;
 export const input=(name,value='',type='text',extra='')=>`<input name="${name}" type="${type}" value="${e(value)}" ${extra}>`;
-export const filePicker=(id,label,accept)=>`<div class="file-picker"><input id="${e(id)}" type="file" class="sr-only" accept="${e(accept)}" aria-label="${e(label)}" data-file-picker>
+export const filePicker=(id,label,accept,primary=false)=>`<div class="file-picker${primary?' action-file':''}"><input id="${e(id)}" type="file" class="sr-only" accept="${e(accept)}" aria-label="${e(label)}" data-file-picker>
   <label for="${e(id)}" class="btn">Выбрать файл</label><span class="file-name" aria-live="polite">Файл не выбран</span></div>`;
 export function deviceField(id,value,placeholder='',{name='device',label='Модель',kind='model'}={}){
   return `<span class="device-combobox"><input id="${id}" name="${name}" aria-label="${e(label)}" value="${e(value)}" placeholder="${e(placeholder)}" maxlength="150" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-options" data-device-suggest="${kind}"><span id="${id}-options" class="device-options" role="listbox" aria-label="${kind==='brand'?'Марки устройств':'Модели устройств'}" hidden></span></span>`;

@@ -114,8 +114,8 @@
 #drawer #sale-form .cost-box { margin-block-start: var(--s2); }
 #drawer [data-view=sale-detail] .drawer-content > p:first-child { margin-block-end: var(--s1); font-weight: 600; }
 #drawer #order-delete-form .cell-sub { margin-block-start: var(--s3); font-size: var(--type-body); }
-#drawer [form=order-delete-form]:not(:disabled) { background: var(--danger); border-color: var(--danger); }
-#drawer [form=order-delete-form]:not(:disabled):hover { filter: brightness(.9); }
+#drawer :is([form=order-delete-form],[form=writeoff-form],[form=finance-reverse-form]):not(:disabled,[aria-busy=true]) { background: var(--danger); border-color: var(--danger); }
+#drawer :is([form=order-delete-form],[form=writeoff-form],[form=finance-reverse-form]):not(:disabled,[aria-busy=true]):hover { filter: brightness(.9); }
 
 /* The order has its own toolbar, with the same close affordance as the other forms. */
 #drawer .order-card-head { gap: var(--s1) var(--s2); padding-block-start: var(--s2); }
@@ -129,7 +129,13 @@
 #drawer .order-card-actions:empty, #drawer .order-items-actions:empty { display: none; }
 #drawer .order-card-actions > .btn, #drawer .order-items-actions > .btn { flex-shrink: 0; }
 #drawer .order-items-toolbar { margin-block-end: var(--s3); }
-#drawer .order-items-actions > .btn:first-child:not(.primary) { color: var(--link); }
+/* A comment is the active task only while its draft has meaningful text. */
+#drawer .order-card:has(.order-note-form.has-note) .order-card-actions .btn.primary:not(:disabled,[aria-busy=true]) {
+  color: var(--text); background: var(--surface); border-color: var(--border);
+}
+#drawer .order-card:has(.order-note-form.has-note) .order-card-actions .btn.primary:hover:not(:disabled,[aria-busy=true]) {
+  background: var(--hover);
+}
 #drawer .order-master-field { color: var(--text); font-size: var(--type-body); }
 #drawer .order-master-field .choice-trigger { min-block-size: 32px; }
 #drawer .order-master-field .choice-trigger:disabled { background: var(--hover); }

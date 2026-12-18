@@ -124,7 +124,7 @@ function renderRecommendations(form,id,rows,selection){
   const row=({part,key,note,price,source})=>{
     const selected=selection===key,own=source==='stock';
     const attrs=`data-id="${e(key)}" aria-pressed="${selected}"`;
-    return `<div class="intake-stock-row"><div><strong>${e(part.name)}</strong><small>${e(note)} · деталь ${rub(own?part.saleKopeks:part.price)}</small></div><div class="intake-quote-price"><strong>Клиенту ${rub(price)}</strong>${btn('intake-part-choose',selected?'Запчасть выбрана':'Выбрать запчасть',attrs,selected?'sm':'sm primary')}</div></div>`;
+    return `<div class="intake-stock-row"><div><strong>${e(part.name)}</strong><small>${e(note)} · деталь ${rub(own?part.saleKopeks:part.price)}</small></div><div class="intake-quote-price"><strong>Клиенту ${rub(price)}</strong>${btn('intake-part-choose',selected?'Запчасть выбрана':'Выбрать запчасть',attrs,selected?'sm':'sm action-link')}</div></div>`;
   };
   const html=rows.slice(0,3).map(row).join('')+(rows.length>3?`<details><summary>Ещё ${rows.length-3}</summary>${rows.slice(3).map(row).join('')}</details>`:'');
   if(list.dataset.content===html)return;

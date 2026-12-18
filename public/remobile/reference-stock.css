@@ -37,12 +37,6 @@
 #repair-results .quote-breakdown { margin-block-start:0; color:var(--text-muted); }
 #repair-results .quote-already { margin-block-start:2px; }
 #repair-results .quote-row td.money strong { font-weight:500; color:var(--text); }
-#repair-results .quote-row .btn:not(:disabled) {
-  background:var(--surface);
-  color:var(--link);
-  border-color:var(--stock-frame);
-}
-#repair-results .quote-row .btn:not(:disabled):hover { border-color:var(--link); background:var(--hover); }
 .quote-workspace .quote-start { padding:15px; border:1px solid var(--stock-frame); border-radius:4px; }
 .quote-workspace .quote-start h2 { font:500 16px/22px var(--font); }
 .quote-workspace .quote-start h3 { font:500 13px/18px var(--font); }

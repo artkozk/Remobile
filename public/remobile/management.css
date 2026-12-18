@@ -38,11 +38,6 @@
 }
 .exchange-help h3 { margin-block-end: var(--s1); color: var(--text); }
 .exchange-help p + h3 { margin-block-start: var(--s4); }
-.exchange-layout #transfer-panel [data-transfer=import] {
-  color: var(--on-accent); background: var(--accent); border-color: var(--accent);
-}
-.exchange-layout #transfer-panel [data-transfer=import]:hover { background: var(--accent-hover); }
-
 /* Current order filters come first. Monthly totals are read-only and visually quieter. */
 .management-overview .stats-grid { margin: 0; }
 .management-overview .current-orders { gap: var(--s2); }

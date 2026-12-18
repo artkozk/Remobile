@@ -76,8 +76,7 @@ html:has(#app) { scrollbar-gutter: stable; }
 .content .adaptive-table td:first-child .btn.ghost { text-align:start; padding-inline:0; }
 .content .adaptive-table .btn.ghost:hover { text-decoration:underline; background:transparent; }
 .content tr[data-action=sale-detail] .cell-title { color:var(--link); }
-.content tr[data-action=purchase-detail] td:last-child .btn { border-color:var(--active-border); color:var(--link); background:var(--active-bg); white-space:normal; }
-.content tr[data-action=purchase-detail] td:last-child .btn:hover { color:white; background:var(--accent); }
+.content tr[data-action=purchase-detail] td:last-child .btn { white-space:normal; }
 .content .empty { border:1px solid var(--rule); border-radius:var(--radius-card); padding:22px 18px; }
 .content .empty h3 { font-weight:600; }
 .content .empty p { font-size:var(--type-control); }

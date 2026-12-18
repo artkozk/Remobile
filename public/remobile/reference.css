@@ -9,7 +9,6 @@
   --canvas:#f7f8fa; --sidebar:#f4f5f6; --table-head:#f2f3f5;
   --rule:#e6e6e6; --hover:#f5f8ff; --text:#0f172a; --heading:#0f172a;
   --text-secondary:#424f63; --text-muted:#586579;
-  --accent:#2166df; --link:#165cc7; --focus:#175bc3;
   --reference-blue:#317bff; --reference-ink:#303848;
   --radius:4px; --radius-card:4px;
 }
@@ -50,8 +49,8 @@
     color:var(--text); background:transparent; border-color:transparent;
   }
   .desk-main :is(.orders-titlebar,.page-heading) .btn.ghost .icon { color:var(--text-muted); inline-size:16px; block-size:16px; }
-  .desk-main :is(.orders-tools,.table-toolbar) > .btn.primary { font-weight:700; padding-inline:12px 15px; }
-  .desk-main :is(.orders-tools,.table-toolbar) > .btn.primary .icon { inline-size:18px; block-size:18px; stroke-width:2; }
+  .desk-main :is(.orders-tools,.table-toolbar) > .btn.primary, .desk-main .orders-tools > [data-action=intake] { font-weight:700; padding-inline:12px 15px; }
+  .desk-main :is(.orders-tools,.table-toolbar) > .btn.primary .icon, .desk-main .orders-tools > [data-action=intake] .icon { inline-size:18px; block-size:18px; stroke-width:2; }
 
   .app-shell .desk-sidebar { padding-inline:12px 11px; }
   .desk-sidebar .desk-brand { font:700 20px/26px var(--font); gap:5px; padding-inline:8px; color:var(--reference-blue); }

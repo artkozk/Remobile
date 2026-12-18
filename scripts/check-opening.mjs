@@ -14,7 +14,7 @@ const cases=[
   ...(options.includes('--xlsx')?['test-prepare-livesklad.py']:[]),
   'test-loopback-release','test-first-launch','test-session','test-local-sessions','test-staff','test-staff-ui',
   'test-registration','test-registration-ui','test-service-flow','test-shift-ui','test-workshop-ui',
-  'test-issue','test-opening-shift','test-sale-refunds','verify-sale-refunds','test-repair-quotes',
+  'test-action-priority','test-issue','test-opening-shift','test-sale-refunds','verify-sale-refunds','test-repair-quotes',
   'test-catalog-coverage','test-catalog-file','test-catalog-file-ui','test-parts-selection',
   'test-smart48-account','test-smart48-status','test-supplier-snapshots',
   'test-transfer','verify-transfer','test-access-archive-ui','test-legacy-import','test-backups',

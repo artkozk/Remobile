@@ -30,7 +30,9 @@ export function inspectFile(csv,catalog){
 export function previewFile(input,catalog,warning=''){
   const box=input.form.querySelector('#file-review');
   const submit=document.querySelector('button[form="catalog-import-form"][type=submit]');
+  const picker=input.form.querySelector('.file-picker');
   submit.disabled=true;
+  picker?.classList.add('action-file');
   box.classList.remove('file-invalid');
   box.replaceChildren();
   if(!input.value.trim()&&!warning)return false;
@@ -42,6 +44,7 @@ export function previewFile(input,catalog,warning=''){
     box.innerHTML=`<strong>Всего ${rows.length} · Новых ${rows.length-updates} · Обновятся ${updates}</strong>
       <p>Без остатка — ${unavailable}. Без модели — ${noModel}. Все строки останутся в прайсе.</p>
       <table><thead><tr><th>${rows.length>3?'Первые три позиции':'Запчасть'}</th><th class="numeric">Цена</th><th class="numeric">Остаток</th></tr></thead><tbody>${first}</tbody></table>`;
+    picker?.classList.remove('action-file');
     submit.disabled=false;
     return true;
   }catch(error){

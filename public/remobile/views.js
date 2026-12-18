@@ -31,7 +31,7 @@ function stockTable(s,rows){
       return `<tr data-action="stock-detail" ${orderAttrs(p.id)}><td><span class="cell-title">${e(p.name)}</span><small class="cell-sub">${e([p.sku,p.model].filter(Boolean).join(' · '))}</small></td>
         <td>${e(p.location)}</td><td class="numeric">${p.quantity}</td><td class="numeric">${reserved(s,p.id)||'—'}</td>
         <td class="numeric">${free<=p.minStock?badge(free,'orange'):free}</td><td class="money">${rub(p.unitCost)}</td>
-        <td class="money">${rub(p.saleKopeks)}</td><td>${btn('stock-detail','Открыть',orderAttrs(p.id),'sm ghost')}</td></tr>`;
+        <td class="money">${rub(p.saleKopeks)}</td><td>${btn('stock-detail','Открыть',orderAttrs(p.id),'sm action-link')}</td></tr>`;
     }).join('')}</tbody></table>${rows.length?'':empty('Запчасти не найдены','Проверьте поиск и фильтр остатка.')}</div>`;
 }
 
@@ -102,7 +102,7 @@ export function partsView(s,u){
     <p>Введите модель устройства. Сравните остатки на складе, цены из файлов и предложения поставщиков.</p>
     ${models.length?`<h3>Модели на складе</h3><div class="row-actions">${models.map(model=>
       btn('quote-model',e(model),`data-model="${e(model)}"`,'sm')).join('')}</div>`:''}</div>`;
-  return pageHeading('Прайсы','',btn('catalog-import',icon('upload')+'Загрузить прайс','','ghost'))+
+  return pageHeading('Прайсы','',btn('catalog-import',icon('upload')+'Загрузить прайс','','primary'))+
     `<section class="quote-workspace"><div class="table-toolbar">${search(u.q,'Модель устройства',true)}</div>
       <div id="parts-model">${u.q.trim()?modelCatalog(s,u.q,u.detailSearch||'',u):start+filePrices(s.catalog,u)}</div></section>`;
 }
@@ -133,7 +133,7 @@ function integrations(session,mode){
     <tbody>${rows.map(([name,available,requires])=>`<tr><td><strong>${e(name)}</strong></td>
       <td>${e(available)}${owner&&name==='Smart48'?`<div id="smart48-status">
         <div role="status" aria-live="polite">Загружаем статус…</div>
-        <button type="button" class="btn sm" disabled>Проверить Smart48</button>
+        <button type="button" class="btn sm primary" disabled>Проверить Smart48</button>
       </div>`:''}</td><td>${e(requires)}</td></tr>`).join('')}</tbody></table></div></section>`;
 }
 

@@ -34,11 +34,11 @@
   --hover: #f4f7fb;
   --active-bg: #e8f0fe;
   --active-border: #b1c9f5;
-  --accent: #2f6edc;
-  --accent-hover: #2863cb;
-  --accent-active: #205cc2;
-  --link: #2868c7;
-  --focus: #78a4ee;
+  --accent: #2166df;
+  --accent-hover: #1756bf;
+  --accent-active: #15499f;
+  --link: #165cc7;
+  --focus: #175bc3;
   --text: #303640;
   --text-secondary: #626c79;
   --text-muted: #68717e;
@@ -144,14 +144,30 @@ button:disabled, input:disabled, select:disabled { cursor: default; }
 .link-button, .btn.ghost, .icon-button.ghost { border-color: transparent; background: transparent; }
 .btn:is(:hover,:focus-visible), .icon-button:hover, .link-button:hover { background: var(--hover); text-decoration: none; }
 .btn:active, .icon-button:active, .link-button:active { background: var(--table-head); }
-.btn.primary, .btn.success { color: var(--on-accent); border-color: var(--accent); background: var(--accent); }
-.btn:is(.primary,.success):hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-.btn:is(.primary,.success):active { background: var(--accent-active); border-color: var(--accent-active); }
+/* The next step can be a regular button, a keyboard-accessible file label
+   or the submit button of the current draft. Keep geometry fixed in all states. */
+.btn:is(.primary,.success),
+:is(.action-file,.order-note-form:where(.has-note)) > .btn {
+  color: var(--on-accent); border-color: var(--accent); background: var(--accent);
+}
+.btn:is(.primary,.success):where(:hover),
+:is(.action-file,.order-note-form:where(.has-note)) > .btn:where(:hover) {
+  background: var(--accent-hover); border-color: var(--accent-hover);
+}
+.btn:is(.primary,.success):where(:active),
+:is(.action-file,.order-note-form:where(.has-note)) > .btn:where(:active) {
+  background: var(--accent-active); border-color: var(--accent-active);
+}
+.btn.action-link {
+  color: var(--link); background: var(--hover); border-color: var(--active-border);
+}
+.btn.action-link:where(:hover) { background: var(--active-bg); border-color: var(--link); }
+.btn.action-link:where(:active) { background: var(--active-bg); color: var(--accent-active); border-color: currentColor; }
 .btn:is(.danger,.danger-text) { color: var(--danger); }
 .btn.danger:hover, .btn.danger-text:hover { background: var(--danger-bg); }
-.btn:disabled, .icon-button:disabled, .link-button:disabled, .choice-trigger:disabled,
-.btn[aria-busy=true] {
-  color: var(--text-muted); background: var(--hover); border-color: var(--border); cursor: default;
+.btn:is(:disabled,[aria-disabled=true],[aria-busy=true]),
+.file-picker input:disabled + .btn, .icon-button:disabled, .link-button:disabled, .choice-trigger:disabled {
+  color: var(--text-secondary); background: var(--table-head); border-color: var(--border); cursor: default;
 }
 .btn[aria-busy=true] { cursor: progress; }
 
