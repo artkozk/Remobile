@@ -82,6 +82,7 @@ export function orderReturn({root,dialog,show,close,canLeave}){
 export function noteDrafts(drawer){
   const notes=new Map();
   function showState(form){
+    form.classList.toggle('has-note',!!notes.get(form.dataset.id)?.trim());
     const status=form.querySelector('[data-draft-status]');
     if(status)status.textContent=notes.has(form.dataset.id)?'Черновик в этой вкладке. Нажмите «Сохранить комментарий» до перезагрузки.':'';
   }

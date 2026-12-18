@@ -12,12 +12,12 @@ const partStates={
   released:['Резерв снят','gray'],
 };
 
-function orderDocuments(o){
+function orderDocuments(o,primary){
   const types=o.status==='issued'
     ?[['package','Комплект на выдачу'],['act','Акт выполненных работ'],['warranty','Гарантийный талон'],['settlement','Расчёт по заказу']]
     :o.status==='cancelled'&&o.returnedAt?[['refusal','Отказной лист']]:[];
   types.push(['intake','Квитанция о приёме']);
-  return `<details class="order-doc-menu"><summary class="btn">${icon('print')}Документы${icon('down','sm')}</summary>
+  return `<details class="order-doc-menu"><summary class="btn${primary?' primary':''}">${icon('print')}Документы${icon('down','sm')}</summary>
     <div class="order-doc-items">${types.map(([kind,label])=>btn('print',label,`${dataId(o.id)} data-kind="${kind}"`)).join('')}</div>
   </details>`;
 }
@@ -40,7 +40,7 @@ function partRow(o,part,editable){
     <td>${part.quantity}</td><td>${e(part.warranty||'—')}</td><td class="money">${rub(part.saleKopeks)}</td><td class="money">${rub(part.saleKopeks*part.quantity)}</td>
     <td><div class="order-row-actions">${editable&&part.status==='pending'&&part.purchaseId?btn('order-part-receive','Деталь получена',attrs,'sm'):''}
     ${editable&&part.status==='needs-stock'?btn('order-part-reserve','Восстановить резерв',attrs,'sm'):''}
-    ${editable&&part.status!=='consumed'?btn('remove-part','Удалить',attrs,'sm ghost'):''}</div></td></tr>`;
+    ${editable&&part.status!=='consumed'?btn('remove-part','Удалить',attrs,'sm danger'):''}</div></td></tr>`;
 }
 
 function orderItems(s,o,open){
@@ -50,13 +50,13 @@ function orderItems(s,o,open){
   const masterField=canEditOrder(o)?`<select id="order-card-master" aria-label="Мастер" ${attrs}>${options(masters,master)}</select>`:`<span>${e(master)}</span>`;
   const add=editable?(parts.length?`<details class="order-add-menu"><summary class="btn">Добавить ещё</summary>
       <div class="order-doc-items">${btn('order-parts','Добавить запчасть',dataId(o.id))}${btn('order-stock-receipt','Принять новую запчасть на склад',dataId(o.id))}</div>
-    </details>`:btn('order-parts','Выбрать запчасть',attrs,'primary')):'';
+    </details>`:btn('order-parts','Выбрать запчасть',attrs,'action-link')):'';
   return `<section class="order-items-panel" id="order-items" role="tabpanel" aria-labelledby="order-tab-items">
     <div class="order-items-toolbar"><label class="order-master-field"><span>Мастер</span>${masterField}</label>
-      <div class="order-items-actions">${open?btn('order-work','Добавить работу',attrs):''}${add}</div></div>
+      <div class="order-items-actions">${open?btn('order-work','Добавить работу',attrs,'action-link'):''}${add}</div></div>
     <div class="table-scroll"><table class="order-items-table"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Гарантия</th><th class="money">Цена, ₽</th><th class="money">Сумма, ₽</th><th><span class="sr-only">Действия</span></th></tr></thead>
     <tbody>${work.map(line=>`<tr><td><span class="order-line-kind">Работа</span>${e(line.name)}</td><td>${line.quantity}</td><td>${e(line.warranty||'—')}</td><td class="money">${rub(line.price)}</td><td class="money">${rub(line.price*line.quantity)}</td>
-      <td>${open&&line.id?`<div class="order-row-actions">${btn('order-work','Изменить',itemsAttrs(o,line),'sm ghost')}${btn('order-work-remove','Удалить',itemsAttrs(o,line),'sm ghost')}</div>`:''}</td></tr>`).join('')}
+      <td>${open&&line.id?`<div class="order-row-actions">${btn('order-work','Изменить',itemsAttrs(o,line),'sm ghost')}${btn('order-work-remove','Удалить',itemsAttrs(o,line),'sm danger')}</div>`:''}</td></tr>`).join('')}
       ${parts.map(part=>partRow(o,part,open)).join('')}
       ${work.length||parts.length?'':'<tr><td colspan="6" class="muted">Работы и запчасти пока не добавлены</td></tr>'}</tbody></table></div>
     <div class="order-amounts"><div><span>Всего</span><strong>${o.priceConfirmed===false?'Не указано':rub(total(o))}</strong></div>
@@ -95,7 +95,7 @@ function orderInformation(o,editingDevice){
     ${infoRows(fields)}
     <section class="order-device-info" aria-labelledby="order-device-heading">
       <div class="detail-section-head"><h3 id="order-device-heading">Устройство</h3>
-        ${canEdit&&!editingDevice?btn('order-device-edit','Изменить устройство','','sm'):''}</div>
+        ${canEdit&&!editingDevice?btn('order-device-edit','Изменить устройство','','sm action-link'):''}</div>
       ${editor||infoRows(device)}
     </section>
     ${o.comment?infoRows([['Примечание в квитанции',e(o.comment)]]):''}
@@ -124,10 +124,17 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
   const paymentAllowed=(open||o.status==='issued'&&o.paymentDeferred)&&(dueFor(s,o)>0||o.priceConfirmed===false);
   const missing=o.parts.some(line=>['pending','needs-stock'].includes(line.status));
   const next=o.status==='repair'?'ready':'repair';
-  const step=!open||o.status==='ready'?'':missing?btn('check-parts','Проверить детали',attrs,'primary')
-    :TRANSITIONS[o.status]?.includes(next)?btn('order-next',next==='ready'?'Отметить готовым':'В работу',attrs+' data-status="'+next+'"','primary'):'';
-  const actions=[canEditOrder(o)?btn('order-edit','Изменить',attrs,'ghost'):'',paymentAllowed?btn('order-pay','Оплата',attrs,'ghost'):'',
-    orderDocuments(o),open?btn('issue',o.status==='ready'?'Выдать':'Выдать…',attrs,o.status==='ready'?'primary':'ghost'):'',step].join('');
+  // The device editor takes priority. Early issue stays available without the primary accent.
+  const editing=tab==='info'&&editingDevice&&canEditOrder(o);
+  const emphasis=preferred=>!editing&&preferred?'primary':'ghost';
+  const priceMissing=o.status==='ready'&&o.priceConfirmed===false;
+  const readyToIssue=o.status==='ready'&&!priceMissing&&!missing&&dueFor(s,o)>=0;
+  const step=!open||o.status==='ready'?'':missing?btn('check-parts','Проверить детали',attrs,emphasis(true))
+    :TRANSITIONS[o.status]?.includes(next)?btn('order-next',next==='ready'?'Отметить готовым':'В работу',attrs+' data-status="'+next+'"',emphasis(true)):'';
+  const actions=[canEditOrder(o)?btn('order-edit','Изменить',attrs,emphasis(priceMissing)):'',
+    paymentAllowed?btn('order-pay','Оплата',attrs,emphasis(!open)):'',
+    orderDocuments(o,!open&&!paymentAllowed&&!editing),
+    open?btn('issue',o.status==='ready'?'Выдать':'Выдать…',attrs,emphasis(readyToIssue)):'',step].join('');
   const footer=`<div class="order-footer-actions">
     ${open?btn('order-delete','Удалить заказ',attrs,'danger-text'):''}
     ${open?btn('order-return','Вернуть без ремонта',attrs,'ghost'):''}

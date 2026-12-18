@@ -125,9 +125,9 @@ export function presetsView(u){
     </div>
     <div id="order-preset-editor" class="order-presets" ${u.presetEditor?'':'hidden'}>
     <label><span>Название</span><input id="order-preset-name" type="text" autocomplete="off" maxlength="48" aria-describedby="order-preset-note" placeholder="${e(defaultName(u))}" value="${e(u.presetName)}"></label>
-    ${btn('save-order-filter',item?'Сохранить как новый':'Сохранить фильтр','','ghost')}
-    ${btn('update-order-filter','Обновить',item?'title="Сохранить название и условия выбранного фильтра"':'disabled','ghost')}
-    ${btn('delete-order-filter','Удалить',item?'':'disabled','ghost')}
+    ${btn('save-order-filter',item?'Сохранить как новый':'Сохранить фильтр','',item?'ghost':'primary')}
+    ${btn('update-order-filter','Обновить',item?'title="Сохранить название и условия выбранного фильтра"':'disabled',item?'primary':'ghost')}
+    ${btn('delete-order-filter','Удалить',item?'':'disabled',item?'ghost danger-text':'ghost')}
     ${item&&u.presets.length>1?`<div class="preset-arrows" role="group" aria-label="Порядок фильтров">
       ${btn('move-preset-left','←','aria-label="Переместить фильтр левее" '+(item===u.presets[0]?'disabled':''),'ghost')}
       ${btn('move-preset-right','→','aria-label="Переместить фильтр правее" '+(item===u.presets.at(-1)?'disabled':''),'ghost')}
