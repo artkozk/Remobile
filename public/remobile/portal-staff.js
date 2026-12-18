@@ -59,6 +59,60 @@ async function orderIdentity(order){
   return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
 }
 
+// Only create textareas on explicit opt-in. The draft can contain internal
+// notes. Never interpolate it into markup, copy it by default or save a draft.
+function offerArchive(target,draft){
+  if(![draft?.works,draft?.parts].some(value=>typeof value==='string'&&value.trim()))return;
+  const invite=target.querySelector('[data-portal=invite]');
+  const box=document.createElement('div');
+  box.className='portal-archive';
+  box.innerHTML=`<label class="check-line"><input type="checkbox" autocomplete="off" data-share-archive>
+    Показать клиенту работы и детали из архива</label><div class="portal-review"></div>`;
+  invite.closest('.portal-buttons').before(box);
+  const editor=box.querySelector('.portal-review');
+  box.querySelector('[data-share-archive]').addEventListener('change',event=>{
+    editor.replaceChildren();
+    invite.disabled=event.target.checked;
+    if(!event.target.checked)return;
+    const field=(key,label)=>`<label class="field"><span>${label} <small id="archive-${key}-length"></small></span>
+      <textarea rows="3" data-archive="${key}" aria-describedby="archive-${key}-length" autocomplete="off" spellcheck="false"></textarea></label>`;
+    editor.innerHTML=`<p>Перед выдачей удалите закупочные цены, персональные данные и служебные заметки.</p>
+      <div class="portal-review-fields">${field('works','Выполненные работы')}${field('parts','Установленные запчасти')}</div>
+      <p class="negative" role="status"></p>
+      <label class="check-line"><input type="checkbox" data-archive-checked autocomplete="off">
+        Оба поля проверены, текст можно показать клиенту</label>`;
+    for(const input of editor.querySelectorAll('textarea'))input.value=draft[input.dataset.archive]||'';
+    validateArchive(box);
+  });
+  editor.addEventListener('input',event=>{
+    if(event.target.matches('textarea'))editor.querySelector('[data-archive-checked]').checked=false;
+    invite.disabled=!validateArchive(box);
+  });
+}
+
+function validateArchive(box){
+  const summary={};
+  let issue='';
+  for(const field of box.querySelectorAll('textarea')){
+    const {value}=field,key=field.dataset.archive;
+    const counter=box.querySelector('#archive-'+key+'-length');
+    counter.textContent=value.length+' / 600';
+    const long=value.length>600,invalid=/\p{C}/u.test(value.replace(/[\t\n\r]/g,''));
+    counter.classList.toggle('negative',long);
+    field.setAttribute('aria-invalid',String(long||invalid));
+    if(long)issue='Сократите текст до 600 символов в каждом поле. Текст не обрезан.';
+    else if(invalid)issue='Удалите служебные символы из отмеченного поля.';
+    summary[key]=value;
+  }
+  if(!summary.works?.trim()&&!summary.parts?.trim())issue='Заполните хотя бы одно поле или снимите отметку о показе архива.';
+  const check=box.querySelector('[data-archive-checked]');
+  if(!check)return null;
+  box.querySelector('[role=status]').textContent=issue;
+  check.disabled=Boolean(issue);
+  if(issue)check.checked=false;
+  return check.checked?summary:null;
+}
+
 function mountAccess(panel,order,signal){
   const {id:orderId,number}=order;
   panel.className='portal-access';
@@ -81,6 +135,7 @@ function mountAccess(panel,order,signal){
     content.innerHTML=`<p>${description}</p><div class="portal-buttons">
       ${pending?control('replace','Новый код','action-link'):kind==='none'?control('invite','Выдать код','action-link'):''}
       ${kind!=='none'?control('revoke','Отозвать','danger-text'):''}${refresh()}</div>`;
+    if(kind==='none')offerArchive(content,state.archiveDraft);
   }
 
   function showCode(code){
@@ -101,13 +156,21 @@ function mountAccess(panel,order,signal){
   async function load(action='order',initial=false){
     if(busy||signal.aborted)return;
     const write=action!=='order';
+    const payload=write?{orderId,revision:state.revision}:null;
+    const box=content.querySelector('.portal-archive');
+    if(action==='invite'&&box?.querySelector('[data-share-archive]:checked')){
+      const summary=validateArchive(box);
+      if(!summary)return;
+      payload.archiveSummary=summary;
+    }
+    box?.remove();
     busy=true;
     clearTimeout(expiryTimer);
     content.querySelectorAll('button').forEach(button=>button.disabled=true);
     status.textContent=write?'Сохраняем…':'Проверяем…';
     status.classList.remove('positive');
     try{
-      const data=await request(write?action:'order?orderId='+encodeURIComponent(orderId),signal,write?{orderId,revision:state.revision}:null);
+      const data=await request(write?action:'order?orderId='+encodeURIComponent(orderId),signal,payload);
       const mismatch=!write&&data.identityDigest!==await orderIdentity(order);
       if(signal.aborted)return;
       if(mismatch){
@@ -116,7 +179,10 @@ function mountAccess(panel,order,signal){
         return;
       }
       if(!data.revision||!['none','pending','linked','stale'].includes(data.state))throw new Error();
-      state={state:data.state,expiresAt:data.expiresAt,linkedAt:data.linkedAt,revision:data.revision};
+      // The GET draft is bound to this order and revision. POST never returns
+      // draft text. A new review always starts from the original, unchecked.
+      const archiveDraft=order.legacy===true?(write?state.archiveDraft:data.archiveDraft):null;
+      state={state:data.state,expiresAt:data.expiresAt,linkedAt:data.linkedAt,revision:data.revision,archiveDraft};
       render();
       if(data.state==='pending'){
         const delay=Date.parse(data.expiresAt)-Date.now();
@@ -136,7 +202,7 @@ function mountAccess(panel,order,signal){
   }
 
   panel.addEventListener('toggle',()=>{
-    if(!panel.open&&!busy&&content.querySelector('.portal-code,.portal-confirm'))render();
+    if(!panel.open&&!busy&&content.querySelector('.portal-code,.portal-confirm,.portal-archive'))render();
   });
   panel.addEventListener('click',async event=>{
     const button=event.target.closest('button[data-portal]');
@@ -172,6 +238,7 @@ function mountAccess(panel,order,signal){
       (button.closest('.portal-code')||button.closest('.portal-buttons')).hidden=true;
       content.insertAdjacentHTML('beforeend',`<div class="portal-confirm" data-from="${action}"><p>${text}</p><div class="portal-buttons">
         ${control('cancel','Отмена')}${revoke?control('confirm-revoke','Отозвать доступ','danger'):control('invite','Выдать новый код','action-link')}</div></div>`);
+      if(!revoke)offerArchive(content.querySelector('.portal-confirm'),state.archiveDraft);
       content.querySelector('[data-portal=cancel]').focus();
       return;
     }

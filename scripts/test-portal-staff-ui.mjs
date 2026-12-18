@@ -73,9 +73,9 @@ async function layout(page,view){
     await page.setViewportSize({width,height});
     const result=await page.evaluate(()=>{
       const all=selector=>Array.from(document.querySelectorAll(selector)).filter(el=>el.clientWidth);
-      const overflow=all('html,.orders-titlebar,.orders-titlebar button,.drawer-content,.portal-access,.portal-inbox,.portal-request,.portal-buttons,.portal-message,#portal-code')
+      const overflow=all('html,.orders-titlebar,.orders-titlebar button,.drawer-content,.portal-access,.portal-inbox,.portal-request,.portal-buttons,.portal-message,#portal-code,.portal-archive,.portal-review-fields,textarea[data-archive]')
         .filter(el=>el.scrollWidth>el.clientWidth+1);
-      const small=innerWidth<=600?all('[data-action=portal-feedback],.portal-access button,.portal-access summary,.portal-inbox button,.portal-request summary')
+      const small=innerWidth<=600?all('[data-action=portal-feedback],.portal-access button,.portal-access summary,.portal-inbox button,.portal-request summary,.portal-archive label')
         .filter(el=>el.offsetWidth<44||el.offsetHeight<44):[];
       const visibleButtons=all('.orders-titlebar .btn');
       const header=document.querySelector('.orders-titlebar h1').getBoundingClientRect();
@@ -102,6 +102,151 @@ const close=async page=>{
 };
 const inviteButton='[data-portal=invite]';
 const inbox='[data-action=portal-feedback]';
+
+async function checkArchive(){
+  const raw={works:'Диагностика\n'+'Я'.repeat(600),parts:'Дисплей\nВнутренняя цена </textarea><img src=x>'};
+  const safe={works:'Диагностика\nЗамена экрана',parts:'Дисплей'};
+  const add=(id,number,draft)=>{
+    const order={...example.orders[0],id,number,status:'repair',legacy:true,parts:[],workName:'Стоимость по архиву',
+      sourceFields:{'Выполненные работы':draft.works,'Установленные запчасти':draft.parts,'Личные записи':'Внутренняя заметка'}};
+    const run=randomUUID();
+    db.sqlite.prepare("INSERT INTO remobile_imports VALUES (?,'orders',1,1,?)").run(run,order.createdAt);
+    db.sqlite.prepare("INSERT INTO remobile_legacy VALUES (?,?,'orders','','',?,'',?)")
+      .run(id,run,order.createdAt,JSON.stringify(order));
+  };
+  add('old','00017',raw);
+  add('empty','00018',{works:' ',parts:''});
+  const requests=[];
+  const page=await session('manager');
+  page.on('request',req=>{
+    if(new URL(req.url()).pathname==='/api/portal/invite'){
+      const payload=req.postDataJSON();
+      requests.push(Object.hasOwn(payload,'archiveSummary')?payload.archiveSummary:undefined);
+    }
+  });
+  const open=async(id='old')=>{
+    await page.click('.order-link[data-id="'+id+'"]');
+    await page.click('#order-tab-info');
+    await status(page,'Не выдан');
+    await page.click('.portal-access summary');
+  };
+  const opt=page.locator('[data-share-archive]'),confirm=page.locator('[data-archive-checked]');
+  const works=page.locator('[data-archive=works]'),parts=page.locator('[data-archive=parts]');
+  const issue=page.locator(inviteButton),field=page.locator('#portal-code');
+  const noDraft=async()=>{
+    assert(!await opt.isChecked());
+    assert.equal(await page.locator('.portal-archive textarea').count(),0);
+    assert(!await page.evaluate(()=>[document.body.innerText,JSON.stringify(localStorage),JSON.stringify(sessionStorage),
+      JSON.stringify(history.state),location.href].some(text=>text?.includes('Внутренняя цена'))));
+  };
+  await open('empty');
+  assert.equal(await opt.count(),0);
+  await close(page);
+  await open();
+  await noDraft();
+  await opt.check();
+  assert.equal(await works.inputValue(),raw.works);
+  assert.equal(await parts.inputValue(),raw.parts);
+  assert.equal(await page.locator('.portal-review img').count(),0);
+  assert(await issue.isDisabled()&&await confirm.isDisabled());
+  await page.getByText(/Сократите текст до 600/).waitFor();
+  await layout(page,'archive review');
+  await page.setViewportSize({width:320,height:640});
+  await works.fill('');
+  await parts.fill('   ');
+  assert(await confirm.isDisabled()&&await issue.isDisabled());
+  await works.fill('А'.repeat(600));
+  assert(await confirm.isEnabled()&&await issue.isDisabled());
+  await issue.evaluate(button=>button.click());
+  await confirm.check();
+  await parts.fill('Б'.repeat(601));
+  assert.equal((await parts.inputValue()).length,601);
+  assert(!await confirm.isChecked()&&await issue.isDisabled());
+  await parts.fill(safe.parts);
+  await works.fill(safe.works);
+  await confirm.check();
+  assert(await issue.isEnabled());
+  await works.fill('Изменено после проверки');
+  assert(!await confirm.isChecked()&&await issue.isDisabled());
+  await opt.uncheck();
+  await noDraft();
+  await opt.check();
+  await page.click('.portal-access summary');
+  await works.waitFor({state:'detached'});
+  await page.click('.portal-access summary');
+  await noDraft();
+  await opt.check();
+  await page.reload();
+  await open();
+  await noDraft();
+  assert.equal(requests.length,0);
+  await issue.click();
+  await field.waitFor();
+  assert.deepEqual(requests,[undefined]);
+  await action(page,'hide');
+  await action(page,'replace');
+  await noDraft();
+  await opt.check();
+  await works.fill(safe.works);await parts.fill('');
+  await confirm.check();
+  await action(page,'cancel');
+  assert.equal(await works.count(),0);
+  await action(page,'replace');
+  await noDraft();
+  await opt.check();
+  await works.fill(safe.works);await parts.fill('');
+  await confirm.check();
+  await issue.click();
+  await field.waitFor();
+  assert.deepEqual(requests.at(-1),{works:safe.works,parts:''});
+  assert.equal(await works.count(),0);
+  await action(page,'hide');
+  await action(page,'replace');
+  await noDraft();
+  await issue.click();
+  await field.waitFor();
+  assert.equal(requests.at(-1),undefined);
+  const claim=async()=>{
+    const res=await customer('claim',{code:await field.inputValue()},clientCookie);
+    assert.equal(res.status,200);
+    const profile=await res.json();
+    assert(!JSON.stringify(profile).includes('Внутренняя'));
+    return profile.devices.flatMap(d=>d.orders).find(o=>o.number==='00017');
+  };
+  assert(!Object.hasOwn(await claim(),'archiveSummary'));
+  await action(page,'hide');
+  await action(page,'reload');
+  await status(page,'Подключён');
+  await action(page,'revoke');
+  await action(page,'confirm-revoke');
+  await status(page,'Не выдан');
+  await noDraft();
+  await opt.check();
+  await works.fill(safe.works);await parts.fill(safe.parts);
+  await confirm.check();
+  // An archive correction in a second session must invalidate the review.
+  db.sqlite.prepare(`UPDATE remobile_legacy SET data=json_set(data,'$.sourceFields."Выполненные работы"',?) WHERE id='old'`)
+    .run('Диагностика по новым данным');
+  await issue.click();
+  await page.getByText(/Данные изменились/).waitFor();
+  assert.equal(await field.count(),0);
+  assert.equal(await works.count(),0);
+  await action(page,'reload');
+  await status(page,'Не выдан');
+  await noDraft();
+  await opt.check();
+  assert.equal(await works.inputValue(),'Диагностика по новым данным');
+  assert(!await confirm.isChecked());
+  await works.fill(safe.works);await parts.fill(safe.parts);
+  await confirm.check();
+  await issue.click();
+  await field.waitFor();
+  assert.deepEqual(requests.at(-1),safe);
+  assert.deepEqual((await claim()).archiveSummary,safe);
+  await close(page);
+  assert.equal(await page.locator('.portal-archive,#portal-code').count(),0);
+  await page.close();
+}
 
 try{
   const ownerSession={portal:true,role:'owner',scope:'all'};
@@ -162,6 +307,7 @@ try{
   await status(page,'Не выдан');
   await page.locator('.portal-access summary').focus();
   await page.keyboard.press('Enter');
+  assert.equal(await page.locator('.portal-archive').count(),0);
   await action(page,'invite');
   const field=page.locator('#portal-code');
   const first=await field.inputValue();
@@ -265,6 +411,8 @@ try{
   assert.equal(sendCount,1);
   assert.equal(await field.count(),0);
   await page.close();
+  await checkArchive();
   assert.equal(unexpected,0);
+  console.log('Legacy review passed: off by default, full draft, editing limits, consent reset, replacement, public claim.');
   console.log('Portal staff UI passed: empty queue, feedback, roles, one-time code, claim, revoke, stale client, conflict, failed write. Widths:',sizes.map(([w])=>w).join(', '));
 }finally{await browser.close();sqlite.close();db.close();}

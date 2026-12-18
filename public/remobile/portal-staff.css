@@ -52,6 +52,33 @@
 }
 .portal-code [role=status] { min-block-size: 20px; }
 
+#drawer .portal-archive .check-line {
+  display: flex;
+  min-block-size: 32px;
+  color: var(--text);
+}
+.portal-review:not(:empty) {
+  display: grid;
+  gap: var(--s2);
+  margin-block-start: var(--s1);
+}
+.portal-review [role=status]:empty { display: none; }
+.portal-review-fields {
+  display: grid;
+  gap: var(--s2);
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr));
+}
+#drawer .portal-review-fields .field > span {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  padding-block-end: var(--s1);
+}
+#drawer .portal-review-fields small.negative { color: var(--danger); }
+#drawer .portal-review-fields textarea { width: 100%; font-weight: 400; }
+.portal-review .check-line:has(:disabled) { cursor: default; }
+
 .portal-inbox > .portal-buttons { padding-block-end: var(--s2); }
 .portal-inbox > .portal-buttons > span { margin-inline-end: auto; font-size: var(--type-control); }
 .portal-inbox > [role=status]:not(:empty) { padding-block: var(--s2); }
@@ -77,7 +104,7 @@
 .portal-message .muted { font-size: var(--type-control); }
 .portal-message bdi { font-weight: 500; }
 @media (width <= 600px), (pointer:coarse) {
-  #drawer :is(.portal-inbox,.portal-access) :is(.btn,input,summary),
+  #drawer :is(.portal-inbox,.portal-access) :is(.btn,input:not([type=checkbox]),summary,.check-line),
   #drawer [data-view=portal-feedback] :is(.drawer-footer .btn,.drawer-header .icon-button) {
     min-block-size: 44px;
     min-inline-size: 44px;
