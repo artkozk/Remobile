@@ -1,3 +1,4 @@
+import {partSummary,partReference,partLabel,comparisonNote} from './part-comparison.js';
 import {apiFetch} from './http-client.js';
 import {adaptiveScore} from './adaptive-search.js';
 import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
@@ -121,12 +122,26 @@ async function fetchIntakeOffers(request,device,component){
 function renderRecommendations(form,id,rows,selection){
   const section=form.querySelector('#'+id+'-results'),list=form.querySelector('#'+id+'-choices');
   section.hidden=!rows.length;
-  const row=({part,key,note,price,source})=>{
+  const offers=rows.map(row=>({...row,summary:partSummary(row.part)}));
+  const row=({part,key,note,price,source,summary})=>{
     const selected=selection===key,own=source==='stock';
-    const attrs=`data-id="${e(key)}" aria-pressed="${selected}"`;
-    return `<div class="intake-stock-row"><div><strong>${e(part.name)}</strong><small>${e(note)} · деталь ${rub(own?part.saleKopeks:part.price)}</small></div><div class="intake-quote-price"><strong>Клиенту ${rub(price)}</strong>${btn('intake-part-choose',selected?'Запчасть выбрана':'Выбрать запчасть',attrs,selected?'sm':'sm action-link')}</div></div>`;
+    const caption=partReference(part,own?part.location:part.supplier);
+    const action=selected?'Запчасть выбрана':'Выбрать запчасть';
+    const label=[action,summary||part.name,caption].filter(Boolean).join(', ');
+    const attrs=`data-id="${e(key)}" aria-pressed="${selected}" aria-label="${e(label)}"`;
+    return `<div class="intake-stock-row">
+      <div class="part-profile">${partLabel(part,summary)}
+        ${caption?`<span class="part-origin">${e(caption)}</span>`:''}
+        <small>${e(note)}</small>
+      </div>
+      <div class="intake-quote-price">
+        <span>Деталь <b>${rub(own?part.saleKopeks:part.price)}</b></span>
+        <strong>Клиенту <b>${rub(price)}</b></strong>
+        ${btn('intake-part-choose',action,attrs,selected?'sm':'sm action-link')}
+      </div>
+    </div>`;
   };
-  const html=rows.slice(0,3).map(row).join('')+(rows.length>3?`<details><summary>Ещё ${rows.length-3}</summary>${rows.slice(3).map(row).join('')}</details>`:'');
+  const html=offers.slice(0,3).map(row).join('')+(offers.length>3?`<details><summary>Ещё ${offers.length-3}</summary>${offers.slice(3).map(row).join('')}</details>`:'')+comparisonNote(offers);
   if(list.dataset.content===html)return;
   const expanded=list.querySelector('details')?.open;
   const focused=list.contains(document.activeElement)?document.activeElement.dataset.id:null;
@@ -149,7 +164,7 @@ function renderIntakeParts(request){
     &&(matchesSamsungVariant(device,part.model,part.name)??(fitsModel(part,device)||adaptiveScore(device,part.model||part.name,{protectModel:true})))):[];
   const suppliers=eligible&&canReserve?[...request.offers.filter(part=>part.availability==='in_stock'&&part.stock!==0&&!part.stale),...catalog]
     .filter(part=>partService(part)===service&&Number.isSafeInteger(part.price)&&part.price>=0&&!blockedPart(part,device))
-    .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:[part.supplier,part.region,part.priceScope,part.stock>0?part.stock+' шт.':'В наличии, количество неизвестно',part.checkedAt?date(part.checkedAt,true):''].filter(Boolean).join(' · '),price:estimateRepair({...quoteOptions,part}).repairKopeks}))
+    .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:[part.region,part.priceScope,part.stock>0?part.stock+' шт.':'В наличии, количество неизвестно',part.checkedAt?date(part.checkedAt,true):''].filter(Boolean).join(' · '),price:estimateRepair({...quoteOptions,part}).repairKopeks}))
     .sort((left,right)=>left.price-right.price):[];
   request.rows=new Map([...stock,...suppliers].map(row=>[row.key,row]));
   const selected=request.rows.get(request.selection);
