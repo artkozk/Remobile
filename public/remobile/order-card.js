@@ -25,7 +25,7 @@ function orderDocuments(o){
 function orderHistory(s,o){
   const events=s.activity.filter(item=>item.entityId===o.id).slice(0,25);
   const log=events.length?events:[{at:o.createdAt,message:'Заказ создан'}];
-  return `<aside class="order-history"><h3>История</h3><ol class="order-events">${log.map(event=>
+  return `<aside class="order-history"><h3>${icon('clock')}История</h3><ol class="order-events">${log.map(event=>
     `<li><time datetime="${e(event.at)}">${orderDate(event.at)}</time><p>${e(event.message)}</p></li>`).join('')}</ol></aside>`;
 }
 
@@ -36,7 +36,7 @@ const itemsAttrs=(o,line)=>`${dataId(o.id)} data-line="${e(line.id)}"`;
 function partRow(o,part,editable){
   const attrs=itemsAttrs(o,part);
   const [name,tone]=partStates[part.status]||['','gray'];
-  return `<tr${['pending','needs-stock'].includes(part.status)?' data-unreceived tabindex="-1"':''}><td>${e(part.name)}<small>${e([part.sku,part.supplier===name?'':part.supplier||'Свой склад'].filter(Boolean).join(' · '))} ${badge(name,tone)}</small></td>
+  return `<tr${['pending','needs-stock'].includes(part.status)?' data-unreceived tabindex="-1"':''}><td><span class="order-line-kind">Запчасть</span>${e(part.name)}<small>${e([part.sku,part.supplier===name?'':part.supplier||'Свой склад'].filter(Boolean).join(' · '))} ${badge(name,tone)}</small></td>
     <td>${part.quantity}</td><td>${e(part.warranty||'—')}</td><td class="money">${rub(part.saleKopeks)}</td><td class="money">${rub(part.saleKopeks*part.quantity)}</td>
     <td><div class="order-row-actions">${editable&&part.status==='pending'&&part.purchaseId?btn('order-part-receive','Деталь получена',attrs,'sm'):''}
     ${editable&&part.status==='needs-stock'?btn('order-part-reserve','Восстановить резерв',attrs,'sm'):''}
@@ -55,7 +55,7 @@ function orderItems(s,o,open){
     <div class="order-items-toolbar"><label class="order-master-field"><span>Мастер</span>${masterField}</label>
       <div class="order-items-actions">${open?btn('order-work','Добавить работу',attrs):''}${add}</div></div>
     <div class="table-scroll"><table class="order-items-table"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Гарантия</th><th class="money">Цена, ₽</th><th class="money">Сумма, ₽</th><th><span class="sr-only">Действия</span></th></tr></thead>
-    <tbody>${work.map(line=>`<tr><td>${e(line.name)}</td><td>${line.quantity}</td><td>${e(line.warranty||'—')}</td><td class="money">${rub(line.price)}</td><td class="money">${rub(line.price*line.quantity)}</td>
+    <tbody>${work.map(line=>`<tr><td><span class="order-line-kind">Работа</span>${e(line.name)}</td><td>${line.quantity}</td><td>${e(line.warranty||'—')}</td><td class="money">${rub(line.price)}</td><td class="money">${rub(line.price*line.quantity)}</td>
       <td>${open&&line.id?`<div class="order-row-actions">${btn('order-work','Изменить',itemsAttrs(o,line),'sm ghost')}${btn('order-work-remove','Удалить',itemsAttrs(o,line),'sm ghost')}</div>`:''}</td></tr>`).join('')}
       ${parts.map(part=>partRow(o,part,open)).join('')}
       ${work.length||parts.length?'':'<tr><td colspan="6" class="muted">Работы и запчасти пока не добавлены</td></tr>'}</tbody></table></div>
@@ -134,8 +134,9 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
     ${paid(s,o.id)>0?btn('order-refund','Возврат средств',attrs,'ghost'):''}
   </div>`;
   return `<div class="order-card"><div class="order-card-main">
-    <header class="drawer-header order-card-head"><div class="order-heading"><button class="icon-button" data-action="close" aria-label="Закрыть карточку">${icon('close','sm')}</button>
-    <h2>Заказ №${e(o.number)}</h2></div><div class="order-card-actions">${actions}</div></header>
+    <header class="drawer-header order-card-head"><div class="order-heading">
+      <h2>Заказ №${e(o.number)}</h2>${o.device?'<p>'+e(o.device)+'</p>':''}</div>
+    <button class="icon-button" data-action="close" aria-label="Закрыть карточку">${icon('close','sm')}</button><div class="order-card-actions">${actions}</div></header>
     <div class="drawer-content"><div class="order-card-tabs" role="tablist" aria-label="Разделы заказа">
     ${tabs.map(([key,label])=>`<button type="button" role="tab" id="order-tab-${key}" aria-controls="order-${key}" aria-selected="${tab===key}" data-action="order-tab" data-tab="${key}">${label}</button>`).join('')}
     </div><div class="order-stage-row"><div class="order-stage stage-${STATUS[o.status].tone}">${status}</div>

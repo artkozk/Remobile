@@ -1,6 +1,6 @@
 import {frame} from './forms.js';
 import {clientGroups} from './views.js';
-import {e,field,input,options,accountSelect} from './ui-utils.js';
+import {e,field,icon,input,options,accountSelect} from './ui-utils.js';
 import {intakeStockSection} from './linked-stock.js';
 import {orderDeviceFields} from './device-fields.js';
 import {serviceOptions} from './device-types.js';
@@ -52,8 +52,8 @@ export function refreshIntakeClients(form,state){
   }));
 }
 
-function section(title,body){
-  return `<section class="intake-section"><h3>${title}</h3><div class="form-grid">${body}</div></section>`;
+function section(symbol,title,body){
+  return `<section class="intake-section"><h3>${icon(symbol)}${title}</h3><div class="form-grid">${body}</div></section>`;
 }
 
 function advertisingSourceField(current=''){
@@ -71,14 +71,14 @@ export function intakeFields(s,o){
   const selectablePrice=!o||canEditOrderPrice(o);
   return `<div class="intake-compact">
     <div class="intake-order-type">${field('Тип заказа',`<select name="orderType">${options(orderTypes,o?.orderType||'Платный')}</select>`)}</div>
-    ${section('Клиент',field(customerRequired?'Имя клиента *':'Имя клиента',input('customer',o?.customer,'text',`${customerRequired?'required':''} maxlength="120" autocomplete="off" ${o?'':'list="existing-clients"'}`))
+    ${section('person','Клиент',field(customerRequired?'Имя клиента *':'Имя клиента',input('customer',o?.customer,'text',`${customerRequired?'required':''} maxlength="120" autocomplete="off" ${o?'':'list="existing-clients"'}`))
       +field('Телефон',input('phone',o?.phone,'tel','maxlength="80" placeholder="+7…"'))
       +advertisingSourceField(o?.advertisingSource))}
     ${clients}
-    ${section('Устройство и неисправность',orderDeviceFields(o,idPrefix,{type}))}
-    ${section('Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`))}
+    ${section('phone','Устройство и неисправность',orderDeviceFields(o,idPrefix,{type}))}
+    ${section('wrench','Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`))}
     ${!o||!isClosed(o)?intakeStockSection():''}
-    ${section('Оплата и мастер',
+    ${section('wallet','Оплата и мастер',
       field('Стоимость ремонта, ₽',input('repairTotalKopeks',o&&o.priceConfirmed!==false?total(o)/100:'','number',`min="0" step="0.01" placeholder="Согласуем позже"${selectablePrice?'':' disabled'}`))
       +(o?'':field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"'))+
         `<div data-deposit-account hidden>${field('Касса предоплаты',accountSelect())}</div>`)
