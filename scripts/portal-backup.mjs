@@ -4,7 +4,6 @@ import {createGzip,createGunzip} from 'node:zlib';
 import {createReadStream,createWriteStream,existsSync,mkdtempSync,statSync,rmSync,linkSync,unlinkSync,readdirSync} from 'node:fs';
 import {resolve,dirname,join} from 'node:path';
 import {pipeline} from 'node:stream/promises';
-import {fileURLToPath} from 'node:url';
 import {Transform} from 'node:stream';
 
 const disposable=['customer_attempts','customer_invites','customer_sessions'];
@@ -64,7 +63,7 @@ export async function snapshot(file,folder){
   for(const name of copies.slice(14))unlinkSync(join(dir,name));
   return target;
 }
-if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
+if(import.meta.main){
   process.umask(0o077);
   if(process.argv.length===2){
     await snapshot(process.env.REMOBILE_PORTAL_DB,process.env.REMOBILE_PORTAL_BACKUPS);

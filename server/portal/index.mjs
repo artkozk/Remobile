@@ -2,8 +2,6 @@ import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {isIP} from 'node:net';
 import {readFile} from 'node:fs/promises';
-import {fileURLToPath} from 'node:url';
-import {resolve} from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {openPortal} from './storage.mjs';
 import {customerCookieName} from './customer.mjs';
@@ -110,7 +108,7 @@ export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,port=Numb
   server.once('close',()=>{api.close();db.sqlite.close();});
   return server;
 }
-if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
+if(import.meta.main){
   process.umask(0o077);
   const server=startPortal();
   for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>server.close());

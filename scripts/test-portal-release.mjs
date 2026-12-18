@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import {request} from 'node:http';
 import {once} from 'node:events';
-import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,symlinkSync,unlinkSync,rmdirSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
@@ -84,6 +85,20 @@ try{
   const saved=new DatabaseSync(copy,{readOnly:true});
   assert.equal(saved.prepare('SELECT count(*) n FROM customer_sessions').get().n,0);
   saved.close();
+  // Node canonicalises the module path. The deployment invokes the command via current.
+  const link=join(dir,'current'),cliCopy=join(dir,'from-link.sqlite');
+  symlinkSync(import.meta.dirname,link,process.platform==='win32'?'junction':'dir');
+  try{
+    const args=[join(link,'portal-backup.mjs'),'--restore',file,cliCopy];
+    execFileSync(process.execPath,args,{stdio:'pipe'});
+    const cliDb=new DatabaseSync(cliCopy,{readOnly:true});
+    try{
+      assert.equal(cliDb.prepare('SELECT count(*) n FROM customer_accounts').get().n,1);
+      assert.equal(cliDb.prepare('SELECT count(*) n FROM customer_feedback').get().n,1);
+      assert.equal(cliDb.prepare('SELECT count(*) n FROM customer_sessions').get().n,0);
+    }finally{cliDb.close();}
+    assert.throws(()=>execFileSync(process.execPath,args,{stdio:'pipe'}));
+  }finally{if(process.platform==='win32')rmdirSync(link);else unlinkSync(link);}
   assert.equal(JSON.parse((await get('/api/customer/signed-in',null,{cookie:cookie.split(';')[0]})).bytes).signedIn,true);
   assert.equal((await loadWorkspace(db,'real',false)).revision,revision);
   assert(!db.sqlite.prepare("SELECT 1 FROM sqlite_schema WHERE name GLOB 'customer_*'").get());
