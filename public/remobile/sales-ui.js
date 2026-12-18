@@ -1,8 +1,7 @@
 import {refundQuote,remainingUnits} from './sale-refund.js';
-import {available,rub,balance,norm} from './shared.js';
+import {rub,balance,norm} from './shared.js';
 import {frame} from './forms.js';
 import {e,btn,icon,pageHeading,field,input,options,date,notice,empty,search} from './ui-utils.js';
-const stockOptions=(s,id)=>options([['','Выберите со склада'],...s.stock.filter(p=>available(s,p)>0||p.id===id).map(p=>[p.id,`${p.name} · свободно ${available(s,p)} шт.`])],id||'');
 export function salesView(s,u){
   const query=String(u.q??'').trim().toLowerCase();
   const direct=query.match(/^п\s*[\p{Pd}−]\s*(\d+)$/u)?.[1].replace(/^0+(?=\d)/,'');
@@ -24,13 +23,71 @@ export function salesView(s,u){
       <td>${e(x.customer||'Розничный покупатель')}</td><td class="money">${rub(x.totalKopeks)}</td><td class="money">${x.refundedKopeks?rub(x.refundedKopeks):'—'}</td></tr>`).join('')}</tbody></table></div>`:
       empty(u.q?'Продажи не найдены':'Продаж пока нет',u.q?'Проверьте поисковый запрос.':'Оформите продажу товара или услуги.')}</section>`;
 }
-export function saleForm(s,draft=null){
-  const lines=draft?.lines||[{kind:'stock',quantity:'1',price:'',stockId:'',name:''}];
-  return frame('Новая продажа','Товары и услуги без ремонта',`${field('Клиент, необязательно',input('customer',draft?.customer||'','text','maxlength="120"'))}<div id="sale-lines">${lines.map((l,i)=>`<section class="sale-editor-line" data-sale-line="${i}"><div class="form-grid">${field('Позиция',`<select name="kind-${i}" data-sale-kind>${options([['stock','Товар со склада'],['glass','Поклейка стекла с материалом'],['service','Другая услуга']],l.kind)}</select>`)}${l.kind==='stock'?field('Товар',`<select name="stock-${i}" data-sale-stock>${stockOptions(s,l.stockId)}</select>`,true):l.kind==='glass'?field('Стекло со склада',`<select name="stock-${i}">${stockOptions(s,l.stockId)}</select><label class="check-line"><input name="customer-material-${i}" type="checkbox" ${l.customerMaterial?'checked':''}>Стекло клиента</label>`,true):field('Название услуги',input('name-'+i,l.name||'','text','required maxlength="200"'),true)}${field('Количество',input('quantity-'+i,l.quantity||1,'number','required min="1" max="1000" step="1"'))}${field('Цена за единицу, ₽',input('price-'+i,l.price,'number','required min="0" step="0.01"'))}</div>${lines.length>1?btn('sale-line-remove','Убрать',`data-index="${i}"`,'sm ghost'):''}</section>`).join('')}</div><div class="row-actions spaced">${btn('sale-line-add','Добавить товар','data-kind="stock"','sm')}${btn('sale-line-add','Добавить услугу','data-kind="service"','sm')}${btn('sale-line-add','Поклейка стекла','data-kind="glass"','sm')}${btn('sale-line-add','Разбор и сбор · 1500 ₽','data-kind="assembly"','sm')}</div><div class="form-grid spaced">${field('Наличные, ₽',input('cash',draft?.cash??'','number','min="0" step="0.01"'))}${field('Карта / счёт, ₽',input('bank',draft?.bank??0,'number','min="0" step="0.01"'))}</div><details class="intake-more"><summary>Скидка</summary>${field('Скидка на продажу, ₽',input('discount',draft?.discount||0,'number','min="0" step="0.01"'))}</details><div class="cost-box spaced"><div class="summary-row total"><span>К оплате</span><strong id="sale-total">—</strong></div><div class="summary-row"><span>Осталось внести</span><strong id="sale-remainder">—</strong></div></div>${notice('Сохранение проводит оплату в кассу и списывает материал. Печатный документ — внутренний; онлайн-касса пока не подключена.')}`,{form:'sale-form',submit:'Оплатить и списать'});
+const combobox='role="combobox" autocomplete="off" aria-autocomplete="list" aria-expanded="false" spellcheck="false"';
+
+function saleLine(line,i,removable){
+  const kinds=[['stock','Товар со склада'],['glass','Поклейка стекла с материалом'],['service','Другая услуга']];
+  const kind=field('Позиция',`<select name="kind-${i}" data-sale-kind>${options(kinds,line.kind)}</select>`,true);
+  const glass=line.kind==='glass',customerGlass=glass&&line.customerMaterial;
+  const item=line.kind==='service'
+    ?field('Название услуги',input('name-'+i,line.name,'text',combobox+' data-sale-search="service" required maxlength="200" placeholder="Начните вводить название услуги"'),true)
+    :`<div class="field wide">
+      <label for="sale-item-${i}">${glass?'Стекло со склада':'Товар'}</label>
+      ${input('stock-query-'+i,line.query,'search',`${combobox} id="sale-item-${i}" data-sale-stock data-sale-search="stock"
+        placeholder="Название, модель или артикул" aria-describedby="sale-stock-info-${i}" ${customerGlass?'disabled':'required'}`)}
+      ${input('stock-'+i,customerGlass?'':line.stockId,'hidden','data-stock-id')}
+      <small id="sale-stock-info-${i}" data-stock-info aria-live="polite"></small>
+      ${glass?`<label class="check-line"><input name="customer-material-${i}" type="checkbox" data-sale-material ${customerGlass?'checked':''}>Стекло клиента</label>`:''}
+    </div>`;
+  return `<section class="sale-editor-line" data-sale-line="${i}"><div class="form-grid">
+    ${kind}${item}
+    ${field('Количество',input('quantity-'+i,line.quantity??1,'number','required min="1" max="1000" step="1"'))}
+    ${field('Цена за единицу, ₽',input('price-'+i,line.price,'number','required min="0" step="0.01"'))}
+  </div>${removable?btn('sale-line-remove','Убрать',`data-index="${i}"`,'sm ghost'):''}</section>`;
 }
-export function readSaleDraft(form){const f=new FormData(form),lines=[...form.querySelectorAll('[data-sale-line]')].map(row=>{const i=row.dataset.saleLine;return {kind:f.get('kind-'+i),stockId:f.get('stock-'+i)||'',name:f.get('name-'+i)||'',quantity:f.get('quantity-'+i),price:f.get('price-'+i),customerMaterial:f.get('customer-material-'+i)==='on'};});return {lines,customer:f.get('customer'),discount:f.get('discount'),cash:f.get('cash'),bank:f.get('bank')};}
+
+export function saleForm(s,draft=null){
+  const lines=draft?.lines||[{kind:'stock',quantity:'1',price:''}];
+  return frame('Новая продажа','Товары и услуги без ремонта',`
+    ${field('Клиент, необязательно',input('customer',draft?.customer,'text',combobox+' data-sale-search="customer" maxlength="120" placeholder="Имя или телефон"'))}
+    <div id="sale-lines">${lines.map((l,i)=>saleLine(l,i,lines.length>1)).join('')}</div>
+    <div class="row-actions spaced">
+      ${btn('sale-line-add','Добавить товар','data-kind="stock"','sm')}
+      ${btn('sale-line-add','Добавить услугу','data-kind="service"','sm')}
+      ${btn('sale-line-add','Поклейка стекла','data-kind="glass"','sm')}
+      ${btn('sale-line-add','Разбор и сбор · 1500 ₽','data-kind="assembly"','sm')}
+    </div>
+    <div class="form-grid spaced">
+      ${field('Наличные, ₽',input('cash',draft?.cash??'','number','min="0" step="0.01"'))}
+      ${field('Карта / счёт, ₽',input('bank',draft?.bank??0,'number','min="0" step="0.01"'))}
+    </div>
+    <details class="intake-more"><summary>Скидка</summary>${field('Скидка на продажу, ₽',input('discount',draft?.discount||0,'number','min="0" step="0.01"'))}</details>
+    <div class="cost-box spaced">
+      <div class="summary-row total"><span>К оплате</span><strong id="sale-total">—</strong></div>
+      <div class="summary-row"><span>Осталось внести</span><strong id="sale-remainder">—</strong></div>
+    </div>
+    ${notice('Сохранение проводит оплату в кассу и списывает материал. Печатный документ — внутренний; онлайн-касса пока не подключена.')}`,
+    {form:'sale-form',submit:'Оплатить и списать'});
+}
+
+export function readSaleDraft(form){
+  const f=new FormData(form);
+  const lines=[...form.querySelectorAll('[data-sale-line]')].map(row=>{
+    const i=row.dataset.saleLine,kind=f.get('kind-'+i),customerMaterial=kind==='glass'&&f.has('customer-material-'+i);
+    const stockId=customerMaterial||kind==='service'?'':f.get('stock-'+i)||'';
+    return {kind,stockId,customerMaterial,query:f.get('stock-query-'+i)||'',name:f.get('name-'+i)||'',
+      quantity:f.get('quantity-'+i),price:f.get('price-'+i)};
+  });
+  return {lines,customer:f.get('customer'),discount:f.get('discount'),cash:f.get('cash'),bank:f.get('bank')};
+}
 const amount=v=>Math.round(Number(String(v||0).replace(',','.'))*100);
-export function salePayload(form){const d=readSaleDraft(form);return {customer:d.customer,discountKopeks:amount(d.discount),cashKopeks:amount(d.cash),bankKopeks:amount(d.bank),lines:d.lines.map(l=>({...l,unitPriceKopeks:amount(l.price),quantity:Number(l.quantity)}))};}
+export function salePayload(form){
+  const d=readSaleDraft(form);
+  return {customer:d.customer,discountKopeks:amount(d.discount),cashKopeks:amount(d.cash),bankKopeks:amount(d.bank),
+    lines:d.lines.map(({kind,stockId,customerMaterial,name,price,quantity})=>({
+      kind,stockId,customerMaterial,name,unitPriceKopeks:amount(price),quantity:Number(quantity),
+    }))};
+}
 export function refreshSaleTotals(form){if(!form)return;const d=salePayload(form),total=d.lines.reduce((n,l)=>n+l.quantity*l.unitPriceKopeks,0)-d.discountKopeks;form.querySelector('#sale-total').textContent=rub(total);form.querySelector('#sale-remainder').textContent=rub(total-d.cashKopeks-d.bankKopeks);}
 export function saleDetail(s,sale){if(!sale)return frame('Продажа не найдена','','');return frame('Продажа П-'+sale.number,date(sale.at,true),`<p>${e(sale.customer||'Розничный покупатель')}</p>${sale.lines.map(l=>`<div class="summary-row"><span>${e(l.name)} × ${l.quantity}${l.returned?' · возвращено '+l.returned:''}</span><strong>${rub(l.netKopeks)}</strong></div>`).join('')}<div class="cost-box spaced"><div class="summary-row"><span>Скидка</span><strong>${rub(sale.discountKopeks)}</strong></div><div class="summary-row total"><span>Итого</span><strong>${rub(sale.totalKopeks)}</strong></div><div class="summary-row"><span>Возвращено покупателю</span><strong>${rub(sale.refundedKopeks)}</strong></div></div><div class="row-actions spaced">${btn('sale-print','Печатный документ',`data-id="${e(sale.id)}"`,'primary')}${sale.refundedKopeks<sale.totalKopeks?btn('sale-refund','Оформить возврат',`data-id="${e(sale.id)}"`):''}</div>${sale.refunds.map(r=>`<p class="small muted spaced">Возврат ${date(r.at,true)} · ${rub(r.amountKopeks)} · ${e(r.reason)}</p>`).join('')}`);}
 export function saleRefundForm(s,sale){

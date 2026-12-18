@@ -7,6 +7,7 @@ import {installTransfer} from './transfer.js';
 import {prepareTables} from './table-labels.js';
 import {applyAccess,mountStaff,canPage} from './staff.js';
 import {canManagePortal,mountPortal,ensurePrintCustomer} from './portal-staff.js';
+import {mountSaleSuggestions,checkSaleStock} from './sale-suggest.js';
 import {saleForm,readSaleDraft,salePayload,refreshSaleTotals,refreshSaleRefund,saleDetail,saleRefundForm,saleReceipt} from './sales-ui.js';
 import {canonicalDevice} from './device-model.js';
 import {serviceOptions} from './device-types.js';
@@ -110,6 +111,7 @@ async function loadHistory(version){
       if(status)status.textContent='';
     }
     if(open?.type==='intake')refreshIntakeClients(drawer.querySelector('#intake-form'),state);
+    if(open?.type==='sale')drawer.querySelector('#sale-form')?.dispatchEvent(new Event('sale-history'));
   }catch(err){if(!controller.signal.aborted&&version===loadVersion&&!ui.archiveReady){ui.archiveError='Архив не загрузился. Обновите базу.';if(ui.page==='orders')render(true);}}
 }
 function stableScroll(element){
@@ -357,7 +359,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
     open.reviewRevision=revision;
     refreshConfirmation();
   }
-  if(open.type==='sale')refreshSaleTotals(drawer.querySelector('#sale-form'));
+  if(open.type==='sale')mountSaleSuggestions(drawer.querySelector('#sale-form'),()=>state,()=>ui.session,refreshSaleTotals);
   if(open.type==='payroll')refreshPayrollEditor(drawer.querySelector('#payroll-form'));
   if(open.type==='payroll-pay')refreshPayrollPayment(drawer.querySelector('#payroll-payment-form'));
 }
@@ -611,7 +613,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
       if(result)show({type:'order',id:orderId});
     }else show({type:'attach',id,source,orderId,query:el.dataset.query,supplierId:el.dataset.supplier,quote});
   }
-  else if(a==='sale-new')show({type:'sale'});
+  else if(a==='sale-new'&&canPage(ui.session,'sales'))show({type:'sale'});
   else if(a==='sale-detail')show({type:'sale-detail',id});
   else if(a==='sale-refund')show({type:'sale-refund',id});
   else if(a==='sale-line-add'||a==='sale-line-remove'){const draft=readSaleDraft(drawer.querySelector('#sale-form'));if(a==='sale-line-remove')draft.lines.splice(Number(el.dataset.index),1);else{const kind=el.dataset.kind;draft.lines.push({kind:kind==='assembly'?'service':kind,quantity:'1',price:kind==='glass'?'500':kind==='assembly'?'1500':'',name:kind==='assembly'?'Разбор и сбор':'',stockId:''});}open.draft=draft;renderDrawer();}
@@ -754,7 +756,13 @@ async function submit(form){
     refreshIntake(form);
   }
   const d=Object.fromEntries(new FormData(form).entries());let result=null;const id=open?.id;
-  if(form.id==='sale-form'){result=await mutate('sale.create',salePayload(form),'Продажа проведена, склад и касса обновлены');if(result)show({type:'sale-detail',id:result.resultId});}
+  if(form.id==='sale-form'){
+    if(!canPage(ui.session,'sales'))return;
+    checkSaleStock(form,state,ui.session);
+    if(!form.reportValidity())return;
+    result=await mutate('sale.create',salePayload(form),'Продажа проведена, склад и касса обновлены');
+    if(result)show({type:'sale-detail',id:result.resultId});
+  }
   else if(form.id==='order-issue-form'){
     const payload=refreshConfirmation();
     if(!payload)return;
@@ -987,8 +995,14 @@ document.addEventListener('change',event=>{
 });
 async function refreshProcurement(id){const context=open;if(context?.type!=='procurement')return;context.loading=true;context.error='';renderDrawer();try{const res=await apiFetch('/api/procurement?mode='+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({purchaseId:id,revision})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Не удалось проверить корзину.');if(open===context)context.prepared=data.prepared;}catch(error){if(open===context)context.error=error.message;}finally{if(open===context){context.loading=false;renderDrawer();}}}
 
-document.addEventListener('input',event=>{if(event.target.closest('#sale-form'))refreshSaleTotals(event.target.closest('form'));});
-document.addEventListener('change',event=>{const target=event.target,form=target.closest('#sale-form');if(!form)return;const draft=readSaleDraft(form),index=Number(target.closest('[data-sale-line]')?.dataset.saleLine);if(target.hasAttribute('data-sale-kind')){draft.lines[index].price=target.value==='glass'?'500':'';open.draft=draft;renderDrawer();}else if(target.hasAttribute('data-sale-stock')){const part=state.stock.find(p=>p.id===target.value);if(part){const price=part.retailKopeks>0?part.retailKopeks:part.saleKopeks>part.unitCost?part.saleKopeks:null;if(price!==null)form.querySelector('[name="price-'+index+'"]').value=price/100;}refreshSaleTotals(form);}});
+document.addEventListener('change',event=>{
+  const target=event.target,form=target.closest('#sale-form');
+  if(!form||!target.hasAttribute('data-sale-kind'))return;
+  const draft=readSaleDraft(form),index=Number(target.closest('[data-sale-line]').dataset.saleLine);
+  draft.lines[index]={kind:target.value,quantity:draft.lines[index].quantity,price:target.value==='glass'?'500':''};
+  open.draft=draft;
+  renderDrawer();
+});
 
 function refreshConfirmation(){
   if(!open||busy)return;
