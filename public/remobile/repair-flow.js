@@ -8,14 +8,108 @@ import {adaptiveScore} from './adaptive-search.js';
 import {e,btn,field,input,options,notice,empty,date} from './ui-utils.js';
 
 function fits(part,device){return matchesSamsungVariant(device,part.model,part.name)??(fitsModel(part,device)||Boolean(device&&adaptiveScore(device,part.model||part.name,{protectModel:true})));}
+function matchesDetail(part,q){
+  return adaptiveScore(q,[part.name,part.model,part.sku,part.productCode,part.supplierProductId,part.color,part.quality,part.supplier].join(' '),{protectModel:true});
+}
+function isCompatible(part,order){
+  const type=inferPartDeviceType(part);
+  return (!order.deviceType||order.deviceType==='Другое'||!type||type===order.deviceType)&&fits(part,order.device);
+}
 export function matchingParts(s,o,component='',query=''){
-  const accepts=p=>{
-    const type=inferPartDeviceType(p);
-    return (!o.deviceType||o.deviceType==='Другое'||!type||type===o.deviceType)
-      &&(!component||component==='other'||partService(p)===component)
-      &&fits(p,o.device)&&adaptiveScore(query,[p.name,p.sku,p.model].join(' '),{protectModel:true});
-  };
-  return {stock:s.stock.filter(p=>p.quantity>0&&accepts(p)&&available(s,p)>0),offers:s.catalog.filter(p=>p.source!=='public-live'&&(p.stock>0||p.stock===null&&p.availability==='in_stock')&&accepts(p)).sort((a,b)=>a.price-b.price)};
+  const accepts=p=>(!component||partService(p)===component)&&isCompatible(p,o)&&matchesDetail(p,query);
+  // A reserved item or a zero in a CSV file is still a match. Its action is
+  // disabled in the row, independently of eligibility checks on the server.
+  return {stock:s.stock.filter(accepts),offers:s.catalog.filter(p=>p.source!=='public-live'&&accepts(p))};
+}
+
+const sources=[['','Все'],['stock','Склад'],['catalog','Из файла'],['smart48','Smart48'],['liberti','Либерти']];
+const sourceKey=entry=>entry.source==='supplier'?entry.part.supplierId:entry.source;
+function sourceName(shop){
+  return sources.find(([key])=>key===shop.supplierId)?.[1]||shop.supplier||'Поставщик';
+}
+function coverageLine(shop,entries){
+  const pages=Number.isInteger(shop.fetchedPages)?shop.fetchedPages:null;
+  const total=Number.isInteger(shop.totalPages)?shop.totalPages:null;
+  const matched=shop.matchedItems??entries.filter(row=>sourceKey(row)===shop.supplierId).length;
+  const facts=[];
+  if(shop.status==='error')facts.push('Не удалось получить предложения');
+  else{
+    if(pages!==null)facts.push('Страницы '+pages+(total!==null?' из '+total:''));
+    if(shop.returnedItems!=null)facts.push('прочитано '+shop.returnedItems+(shop.totalItems!=null?' из '+shop.totalItems:''));
+    facts.push('к модели и виду ремонта подходит '+matched);
+    if(shop.skippedItems>0)facts.push('ошибок чтения '+shop.skippedItems);
+    if(pages>=20&&total>pages)facts.push('уточните модель, чтобы сузить запрос');
+    if(shop.completeSearch===false||shop.status==='partial')facts.push('результат неполный');
+    if(shop.checkedAt)facts.push((shop.snapshot?'сохранённый прайс от ':'проверено ')+date(shop.checkedAt,true)+' мск');
+  }
+  return `<li><strong>${e(sourceName(shop))}</strong><span>${e(facts.join(' · '))}</span></li>`;
+}
+
+function resultHeader(entries,shown,selectable,o,model,q,config){
+  const shops=config.publicResult?.suppliers||[],source=config.catalogSource||'';
+  const bySource=sources.map(([key,title])=>{
+    const count=key?entries.filter(row=>sourceKey(row)===key).length:entries.length;
+    return {key,title,count};
+  });
+  const tabs=bySource.map(({key,title,count})=>btn('catalog-source',`${title} <span>${count}</span>`,
+    `data-filter="${key}" aria-pressed="${key===source}"`,'ghost')).join('');
+  const mobile=options(bySource.map(({key,title,count})=>[key,title+' · '+count]),source);
+  const errors=shops.filter(shop=>shop.status==='error');
+  const authError=shops.some(shop=>shop.errors?.some(item=>item.code==='smart48_auth'));
+  const incomplete=shops.some(shop=>shop.status==='partial'||shop.completeSearch===false);
+  const more=shops.some(shop=>shop.totalPages>shop.fetchedPages&&shop.status!=='error');
+  const expanded=!!config.publicResult?.expanded;
+  const reset=!!(source||q||config.component||config.grade||config.frame);
+  const summary=authError?'Smart48 не подтвердил вход. Цены кабинета недоступны.':
+    config.publicLoading?'Проверяем предложения поставщиков…':
+    errors.length?'Не удалось обновить '+errors.map(sourceName).join(', ')+'.':
+    more&&!expanded?'Есть ещё страницы':
+    incomplete||more?'Проверены не все позиции':
+    `Можно выбрать ${selectable} из ${shown}`;
+  const attrs=`data-query="${e(model)}" data-order="${e(o.id)}"`;
+  const actions=config.publicLoading?'':
+    (more&&!expanded?btn('supplier-more','<span class="wide-action">Загрузить ещё</span><span class="short-action">Ещё</span>',attrs+' aria-label="Загрузить ещё"','sm'):'')+
+    (shops.length||config.publicError?btn('supplier-search',errors.length?'Повторить':'<span class="wide-action">Обновить цены</span><span class="short-action">Обновить</span>',errors.length?attrs:attrs+' aria-label="Обновить цены"','sm'):'');
+  return `<div class="detail-section-head quote-tools">
+    <div role="group" aria-label="Источник запчастей" class="quote-sources">${tabs}</div>
+    <select id="picker-source" size="1" aria-label="Источник запчастей">${mobile}</select>
+    <div class="row-actions">${actions}</div>
+    <div class="quote-information">
+      <details class="quote-coverage">
+        <summary><span class="small" role="status">${e(summary)}</span><span class="coverage-link">Подробнее</span></summary>
+        <div class="coverage-body">
+          <p>Показано ${shown} · можно выбрать ${selectable}. Счётчики учитывают вид ремонта и уточнения. Недоступные позиции видны в списке.</p>
+          ${shops.length?`<ul>${shops.map(shop=>coverageLine(shop,entries)).join('')}</ul>`:''}
+          <p>Поставщик может вернуть и другие модели. Повторно проверим цену и наличие перед добавлением. Заказ поставщику автоматически не отправляется.</p>
+        </div>
+      </details>
+      ${reset?btn('picker-reset',config.component&&!source&&!q&&!config.grade&&!config.frame?'Все детали':'Сбросить фильтры','','sm ghost'):''}
+    </div>
+  </div>`;
+}
+function availabilityText(p,source,quantity){
+  if(source==='stock')return quantity>0?'Свободно · '+quantity+' шт.':p.quantity>0?'Всё в резерве':'Нет на складе';
+  if(p.availability==='in_transit')return 'В пути';
+  if(p.availability==='on_order')return 'Под заказ';
+  if(p.availability==='out_of_stock'||quantity===0)return 'Нет в наличии';
+  if(source==='supplier'&&p.availability!=='in_stock')return 'Наличие уточняется';
+  if(quantity>0)return 'В наличии · '+quantity+' шт.';
+  return source==='supplier'?'В наличии · количество неизвестно':'Наличие уточняется';
+}
+
+function supplierLabel(p,source){
+  if(source==='stock')return 'Свой склад';
+  const label=e(p.supplier||'Прайс');
+  if(source==='supplier'&&p.productUrl){
+    try{
+      const url=new URL(p.productUrl);
+      const origin={smart48:'https://smart-48.ru',liberti:'https://liberti.ru'}[p.supplierId];
+      if(url.origin===origin&&!url.username&&!url.password){
+        return `<a href="${e(url.href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+      }
+    }catch{ /* The product name remains visible without a link. */ }
+  }
+  return label;
 }
 function alreadyInOrder(order,part,source){
   return (order.parts||[]).filter(line=>line.status!=='released'&&(
@@ -26,65 +120,71 @@ export function modelCatalog(s,device,q='',config={}){
   let model;try{model=canonicalDevice(config.modelQuery||device);}catch{return empty('Укажите модель устройства','Введите марку и модель для поиска цены и совместимых запчастей.');}
   if(!model)return empty('Укажите модель устройства','');
   const component=config.component||'',o=config.order||{id:'',parts:[],device:model,priceConfirmed:false},found=matchingParts(s,{...o,device:model},component,q);
-  const live=(config.publicResult?.offers||[]).filter(p=>fits(p,model)&&adaptiveScore(q,[p.name,p.model,p.sku].join(' '),{protectModel:true}));
+  const live=(config.publicResult?.offers||[]).filter(p=>isCompatible(p,{...o,device:model})&&matchesDetail(p,q));
   const entries=[...found.stock.map(part=>({part,source:'stock'})),...found.offers.map(part=>({part,source:'catalog'})),...live.map(part=>({part,source:'supplier'}))];
   const filtered=entries.filter(({part})=>(!component||partService(part)===component)&&(!config.grade||partGrade(part)===config.grade)&&(!config.frame||partFrame(part)===config.frame));
-  const priority=['display','battery','housing','charging','camera','speaker','glass','other'];
-  filtered.sort((a,b)=>Number(b.source==='stock')-Number(a.source==='stock')||priority.indexOf(partService(a.part))-priority.indexOf(partService(b.part))||(a.part.price??a.part.unitCost)-(b.part.price??b.part.unitCost));
-  const rows=filtered.map(({part:p,source})=>{
-    const own=source==='stock',quantity=own?available(s,p):p.stock;
+  const withParts={orders:s.orders.filter(order=>order.parts?.length)};
+  const visible=filtered.filter(entry=>!config.catalogSource||sourceKey(entry)===config.catalogSource).map(({part,source})=>{
+    const quantity=source==='stock'?available(withParts,part):part.stock;
+    const unavailable=source==='supplier'?part.availability!=='in_stock'||quantity===0:!(quantity>0);
+    return {part,source,quantity,unavailable};
+  });
+  const priority=['display','battery','housing','charging','camera','speaker','glass','joystick','other'];
+  visible.sort((a,b)=>Number(a.unavailable)-Number(b.unavailable)||Number(b.source==='stock')-Number(a.source==='stock')||
+    priority.indexOf(partService(a.part))-priority.indexOf(partService(b.part))||
+    (a.part.price??a.part.saleKopeks??a.part.unitCost)-(b.part.price??b.part.saleKopeks??b.part.unitCost));
+  let selectable=0;
+  const rows=visible.map(({part:p,source,quantity,unavailable})=>{
+    const own=source==='stock';
     const price=own?(p.saleKopeks??p.unitCost):p.price;
     const quote=Number.isSafeInteger(price)&&price>=0?estimateRepair({
       device:model,part:p,source,defaultLaborKopeks:s.settings.defaultLabor,manualLaborKopeks:config.quoteLaborKopeks??null,
       otherPartsKopeks:partsAmount(o),otherWorkKopeks:addedWorkAmount(o),
     }):null;
-    const unavailable=!own&&(source==='supplier'?p.availability!=='in_stock'||p.stock===0:p.stock===0);
     const stale=source==='supplier'&&(p.stale||p.expiresAt&&Date.parse(p.expiresAt)<=Date.now());
-    const blocked=!quote?'Нет цены':quote.blocked?'Не устанавливаем на iPhone':unavailable?'Наличие не подтверждено':stale?'Обновите цену':'';
+    const blocked=!quote?'Нет цены':quote.blocked?'Не устанавливаем на iPhone':unavailable?(own?'Нет свободных':'Недоступно'):stale?'Обновите цену':'';
+    if(!blocked)selectable++;
     const inOrder=alreadyInOrder(o,p,source);
-    const label=blocked||(inOrder?'Добавить ещё':config.order?'Выбрать запчасть':'Выбрать вариант');
+    const label=blocked||(inOrder?'Добавить ещё':config.order?(own?'В резерв':'В заказ и корзину'):'Выбрать вариант');
     const service=partService(p),frame=partFrame(p);
-    const availability=own?`Свободно · ${quantity} шт.`:quantity===0?'Нет в наличии':quantity>0?`В наличии · ${quantity} шт.`:p.availability==='in_stock'?'В наличии · количество неизвестно':p.availability==='out_of_stock'?'Нет в наличии':p.availability==='in_transit'?'В пути':p.availability==='on_order'?'Под заказ':'Наличие уточняется';
-    const detail=[p.productCode&&p.productCode===p.sku?'Код '+p.productCode:p.sku||'Без артикула',GRADE_LABELS[partGrade(p)],frame==='unknown'?'':frame==='with'?'С рамкой':'Без рамки'].filter(Boolean).join(' · ');
-    const purchaseInfo=[p.priceScope,p.checkedAt?date(p.checkedAt,true)+' мск':''].filter(Boolean).join(' · ');
-    const breakdown=quote?[['Деталь',quote.partKopeks],['работа',quote.laborKopeks],['доставка',quote.deliveryKopeks],
+    const availability=availabilityText(p,source,quantity);
+    const grade=partGrade(p),name=String(p.name).toLowerCase();
+    const attributes=[p.color,grade==='unknown'&&service!=='display'?'':GRADE_LABELS[grade],
+      frame==='unknown'?'':frame==='with'?'С рамкой':'Без рамки'].filter(v=>v&&!name.includes(String(v).toLowerCase()));
+    const detail=[p.sku&&p.productCode!==p.sku?'Арт. '+p.sku:'',p.productCode?'Код '+p.productCode:'',
+      p.sku||p.productCode?'':'Без артикула',...attributes,SERVICE_TYPES[service]].filter(Boolean).join(' · ');
+    const when=p.checkedAt||p.updatedAt||p.importedAt;
+    const purchaseInfo=own?p.location:[source==='catalog'?'Из файла':p.snapshot?'Сохранённая цена':'',
+      p.priceScope,when?(source==='catalog'&&!p.updatedAt?'Загружен ':'')+date(when,true)+' мск':''].filter(Boolean).join(' · ');
+    const breakdown=quote?[['Деталь',quote.partKopeks],[Number.isInteger(config.quoteLaborKopeks)?'работа вручную':'работа',quote.laborKopeks],['доставка',quote.deliveryKopeks],
       ['детали в заказе',quote.otherPartsKopeks],['работы в заказе',quote.otherWorkKopeks],['округление',quote.roundingKopeks]]:[];
     const breakdownText=breakdown.filter(([,price],index)=>index<2||price).map(([title,price])=>`${title} ${rub(price)}`).join(' + ');
     const choice=`data-id="${e(p.id)}" data-source="${source}" data-order="${e(o.id)}" data-service="${service}"
       data-total="${quote?.repairKopeks??''}" data-part-price="${quote?.partKopeks??''}" data-supplier="${e(p.supplierId)}"
       data-query="${e(p.query||model)}" ${blocked?'disabled':''}`;
-    const supplier=e(own?'Свой склад':p.supplier||'Прайс');
     const key=JSON.stringify([source,p.supplierId,p.id]);
     return `<tr data-offer="${e(key)}" class="quote-row ${quote?.blocked?'excluded':''}">
-      <td class="quote-name"><span class="cell-title">${e(p.name)}</span><small class="cell-sub">${e(detail)} · ${e(SERVICE_TYPES[service])}</small>
+      <td class="quote-name"><span class="cell-title">${e(p.name)}</span><small class="cell-sub">${e(detail)}</small>
         ${inOrder?`<span class="quote-already">Уже в заказе · ${inOrder} шт.</span>`:''}</td>
-      <td class="quote-source">${p.productUrl?`<a href="${e(p.productUrl)}" target="_blank" rel="noopener">${supplier}</a>`:supplier}
+      <td class="quote-source">${supplierLabel(p,source)}
       ${purchaseInfo?`<small class="cell-sub">${e(purchaseInfo)}</small>`:''}</td>
-      <td class="quote-availability">${e(availability)}</td>
+      <td class="quote-availability ${unavailable?'quote-missing':''}">${e(availability)}${p.region?`<small class="cell-sub">${e(p.region)}</small>`:''}</td>
       <td class="money">${quote?rub(quote.partKopeks):'Нет цены'}</td>
       <td class="money" title="${e(breakdownText)}">${quote?`<strong>${rub(quote.repairKopeks)}</strong><small class="quote-breakdown">${e(breakdownText)}</small>`:'—'}</td>
       <td>${btn('quote-select',label,choice,'sm')}</td></tr>`;
   }).join('');
-  const shops=config.publicResult?.suppliers||[];
-  const errors=[...new Set(shops.filter(shop=>shop.status==='error').map(shop=>shop.supplier).filter(Boolean))];
-  const more=shops.some(shop=>shop.totalPages>shop.fetchedPages);
-  const cached=shops.filter(shop=>shop.snapshot).map(shop=>shop.checkedAt).sort()[0];
-  const attrs='data-query="'+e(model)+'" data-order="'+e(o.id)+'"';
-  const authError=shops.some(shop=>shop.errors?.some(item=>item.code==='smart48_auth'));
-  const actions=config.publicLoading?'':(more?btn('supplier-more','Все предложения',attrs,'sm'):'')+
-    (shops.length||config.publicError?btn('supplier-search',errors.length?'Повторить поиск':'Обновить цены',attrs,'sm'):'');
   const table=rows?`<div class="table-scroll quotes-scroll"><table><thead><tr><th scope="col">Запчасть</th><th scope="col">Поставщик</th>
     <th scope="col">Наличие</th><th scope="col" class="money">Цена детали</th><th scope="col" class="money">${config.order?'После добавления':'Ремонт'}</th>
     <th scope="col"><span class="sr-only">Действия</span></th></tr></thead><tbody>${rows}</tbody></table></div>`:'';
-  const feedback=config.publicLoading?'Проверяем предложения поставщиков…':authError?'Smart48 не подтвердил вход. Цены кабинета недоступны.':errors.length?'Не удалось обновить '+errors.join(', ')+'.':cached?'Цены и остатки проверены '+date(cached,true):'';
-  const catalog=JSON.stringify([model,q,o.id,component,config.grade,config.frame]);
+  const catalog=JSON.stringify([model,q,o.id,component,config.grade,config.frame,config.catalogSource]);
   const results=`<div id="repair-results" class="spaced" data-catalog="${e(catalog)}" aria-busy="${!!config.publicLoading}">
     ${config.order?`<div class="quote-current">${o.priceConfirmed===false?'Цена пока не согласована':`Сейчас <strong>${rub(total(o))}</strong>`}. Основная работа${workAmount(o)>addedWorkAmount(o)?' ('+rub(workAmount(o)-addedWorkAmount(o))+')':''} пересчитается.</div>`:''}
-    <div class="detail-section-head"><span class="small muted" role="status">${e(feedback||`Запчастей найдено: ${filtered.length}`)}</span><div class="row-actions">${actions}</div></div>
-    ${table||(!config.publicLoading?empty('Подходящих деталей нет','Проверьте модель или измените фильтры.'):'' )}</div>`;
+    ${resultHeader(filtered,visible.length,selectable,o,model,q,config)}
+    ${table||(!config.publicLoading?empty('Нет совпадений','Проверьте модель, выбранный источник и фильтры.'):'' )}</div>`;
   if(config.resultsOnly)return results;
-  const detected=config.order?'':'<p class="model-detected">Модель <b>'+e(model)+'</b></p>';
-  return detected+'<div class="catalog-filters form-grid">'+field('Вид ремонта','<select id="picker-component">'+options([['','Все детали'],...serviceOptions(o.deviceType)],component)+'</select>')+field('Уточнить',input('query',q,'text','id="picker-search" placeholder="Цвет, артикул или название"'))+'</div><details class="intake-more"><summary>Дополнительные фильтры</summary><div class="form-grid">'+field('Качество','<select id="picker-grade">'+options([['','Все варианты'],...Object.entries(GRADE_LABELS)],config.grade||'')+'</select>')+field('Рамка','<select id="picker-frame">'+options([['','Любая'],['with','С рамкой'],['without','Без рамки']],config.frame||'')+'</select>')+field('Цена работы, ₽',input('quoteLaborKopeks',config.quoteLaborKopeks===undefined?'':config.quoteLaborKopeks/100,'number','id="quote-labor" min="0" step="0.01" placeholder="Автоматически"'))+'</div></details>'+results;
+  const displayModel=String(device).trim().toLowerCase()===model?String(device).trim():model;
+  const detected=config.order?'':'<p class="model-detected">Модель <b>'+e(displayModel)+'</b></p>';
+  return detected+'<div class="catalog-filters form-grid">'+field('Вид ремонта','<select id="picker-component">'+options([['','Все детали'],...serviceOptions(o.deviceType)],component)+'</select>')+field('Уточнить',input('query',q,'text','id="picker-search" placeholder="Цвет, код, артикул, название"'))+'</div><details class="intake-more"><summary>Дополнительные фильтры</summary><div class="form-grid">'+field('Качество','<select id="picker-grade">'+options([['','Все варианты'],...Object.entries(GRADE_LABELS)],config.grade||'')+'</select>')+field('Рамка','<select id="picker-frame">'+options([['','Любая'],['with','С рамкой'],['without','Без рамки']],config.frame||'')+'</select>')+field('Цена работы, ₽',input('quoteLaborKopeks',config.quoteLaborKopeks===undefined?'':config.quoteLaborKopeks/100,'number','id="quote-labor" min="0" step="0.01" placeholder="Автоматически"'))+'</div></details>'+results;
 }
 
 // Приход второго прайса не должен менять строку под указателем. При явной
@@ -94,15 +194,18 @@ export function updateCatalogResults(target,html){
   fragment.innerHTML=html;
   const next=fragment.content.firstElementChild;
   const before=target.querySelector('tbody'),after=next.querySelector('tbody');
+  const previous=target.querySelector('.quote-coverage'),details=next.querySelector('.quote-coverage');
+  if(previous?.open&&details)details.open=true;
   if(!before||!after||target.dataset.catalog!==next.dataset.catalog){
     target.replaceWith(next);
     return next;
   }
   target.setAttribute('aria-busy',next.getAttribute('aria-busy'));
   const current=target.querySelector('.detail-section-head'),fresh=next.querySelector('.detail-section-head');
-  current.querySelector('[role=status]').textContent=fresh.querySelector('[role=status]').textContent;
-  const actions=current.querySelector('.row-actions'),newActions=fresh.querySelector('.row-actions');
-  if(!actions.isEqualNode(newActions))actions.replaceWith(newActions);
+  for(const selector of ['.quote-sources','#picker-source','.row-actions','.quote-information']){
+    const old=current.querySelector(selector),replacement=fresh.querySelector(selector);
+    if(!old.isEqualNode(replacement))old.replaceWith(replacement);
+  }
   const pending=new Map([...after.rows].map(row=>[row.dataset.offer,row]));
   for(const row of [...before.rows]){
     const match=pending.get(row.dataset.offer);
