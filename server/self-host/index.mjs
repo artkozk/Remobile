@@ -7,6 +7,7 @@ import {resolve,extname} from 'node:path';
 import {Readable,pipeline} from 'node:stream';
 import {createGzip} from 'node:zlib';
 import {openDatabase} from './database.mjs';
+import {openPortal} from '../portal/storage.mjs';
 import {createAuth} from './auth.mjs';
 import {createStaff,privileged,StaffError} from './staff.mjs';
 import {checkRoute,checkCommand,checkOrder,userSession,workspaceResponse} from './access.mjs';
@@ -26,7 +27,7 @@ import {startBridge} from './bridge.mjs';
 import {createInvitations} from './invitations.mjs';
 import {loginPage} from './login-page.mjs';
 const root=fileURLToPath(new URL('../../public/',import.meta.url));
-export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin,localOnly=false}){
+export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin,localOnly=false,portal=null}){
   const staff=createStaff(db.sqlite,username);
   const auth=createAuth({username,hash,secret,staff,sqlite:db.sqlite,clientOrigin:localOnly?origin:'',secure:origin.startsWith('https:')});
   const invitations=createInvitations({sqlite:db.sqlite,staff,username,hash,secret});
@@ -68,8 +69,18 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
         beforeCommit();
         return body;
       };
+      const clientAccess=Boolean(portal&&mode==='real'&&user?.scope==='all'&&['owner','admin','manager'].includes(user.role));
+      if(path.startsWith('/api/portal/')){
+        if(!clientAccess)return json({error:'Доступ к кабинету клиента закрыт.'},403);
+        const confirmAccess=()=>{
+          const actor=auth.identify(request);
+          if(actor?.id!==user.id||actor.role!==user.role||actor.scope!=='all')throw new StaffError('Нет доступа.',403);
+        };
+        return await portal.staff(request,user,confirmAccess);
+      }
+      const sessionForPage=()=>({...userSession(user,staff),...(clientAccess?{portal:true}:{})});
       if(path.startsWith('/api/'))checkRoute(user,path);
-      if(path==='/api/session'&&request.method==='GET')return json({session:userSession(user,staff)});
+      if(path==='/api/session'&&request.method==='GET')return json({session:sessionForPage()});
       if(path==='/api/suppliers/smart48/status'){
         if(request.method==='GET')return json(smart48Status(db));
         if(request.method==='POST'){
@@ -104,7 +115,7 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
         const view=url.searchParams.get('view');
         if(request.method==='GET'){
           const data=await loadWorkspace(db,mode,view==='active'?'active':true);
-          return json(workspaceResponse(data,userSession(user,staff),view==='history'));
+          return json(workspaceResponse(data,sessionForPage(),view==='history'));
         }
         if(request.method==='POST'){
           const body=await readBody();
@@ -114,7 +125,7 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
             authorize:(command,state)=>checkOrder(user,command,state),
             beforeCommit,
           });
-          return json(workspaceResponse(result,userSession(user,staff)),result.conflict?409:200);
+          return json(workspaceResponse(result,sessionForPage()),result.conflict?409:200);
         }
       }
       if(path==='/api/reports'&&request.method==='GET'){
@@ -153,11 +164,19 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
     }
   };
 }
-export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data/remobile.sqlite',port=Number(process.env.PORT||2160),host=process.env.HOST||'127.0.0.1',origin=process.env.APP_ORIGIN||'http://127.0.0.1:'+port,username=process.env.REMOBILE_USER,hash=process.env.REMOBILE_PASSWORD_HASH,secret=process.env.REMOBILE_SESSION_SECRET}={}){
+export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data/remobile.sqlite',port=Number(process.env.PORT||2160),host=process.env.HOST||'127.0.0.1',origin=process.env.APP_ORIGIN||'http://127.0.0.1:'+port,username=process.env.REMOBILE_USER,hash=process.env.REMOBILE_PASSWORD_HASH,secret=process.env.REMOBILE_SESSION_SECRET,portalDbPath=process.env.REMOBILE_PORTAL_DB,portalOrigin=process.env.REMOBILE_PORTAL_ORIGIN}={}){
   const localOnly=process.env.REMOBILE_LOCAL_ONLY==='1';
   if(localOnly)host='127.0.0.1';
   const getOrigin=()=>{try{return !localOnly&&process.env.REMOBILE_ORIGIN_FILE?readFileSync(process.env.REMOBILE_ORIGIN_FILE,'utf8').trim():origin;}catch{return origin;}};
-  const db=openDatabase(dbPath),handle=createApplication({db,origin,username,hash,secret,getOrigin,localOnly});
+  const db=openDatabase(dbPath);
+  let portal=null;
+  try{
+    if(portalDbPath&&portalOrigin)portal=openPortal({db,dbPath,portalDbPath,origin:portalOrigin});
+  }catch{
+    // Staff must still be able to receive devices during a portal outage.
+    console.error('Customer portal unavailable. Check its storage and configuration.');
+  }
+  const handle=createApplication({db,origin,username,hash,secret,getOrigin,localOnly,portal});
   const server=createServer(async(req,res)=>{
     try{
       const base=getOrigin();
@@ -195,6 +214,6 @@ export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data
   });
   const bridge=!localOnly&&process.env.REMOBILE_BRIDGE_KEY?startBridge({key:process.env.REMOBILE_BRIDGE_KEY,handle,getOrigin,port:Number(process.env.REMOBILE_BRIDGE_PORT||2162)}):null;
   server.listen(port,host,()=>console.log('Remobile is listening on '+host+':'+port));
-  server.remobileShutdown=callback=>{let pending=bridge?2:1;const done=()=>{if(--pending===0){db.close();callback?.();}};server.close(done);bridge?.close(done);};return server;
+  server.remobileShutdown=callback=>{let pending=bridge?2:1;const done=()=>{if(--pending===0){portal?.close();db.close();callback?.();}};server.close(done);bridge?.close(done);};return server;
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){const server=startServer();process.on('SIGTERM',()=>server.remobileShutdown(()=>process.exit(0)));process.on('SIGINT',()=>server.remobileShutdown(()=>process.exit(0)));}

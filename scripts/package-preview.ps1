@@ -48,7 +48,7 @@ reference.css reference-drawers.css reference-stock.css
 order-filter.js order-presets.js order-return.js order-sample.css orders-desk.css orders-list.js panels.css payroll.js pricing.js
 print-values.js print.css print.js procurement-ui.js purchases-ui.js repair-flow.js repair-quotes.js report-data.js
 reports.js sale-refund.js sales-ui.js sections.css shared.js smart48-status.js stability.css staff.css staff.js
-styles.css supplier-ui.js table-labels.js transfer-data.js transfer.css transfer.js ui-utils.js views.js workspace-layout.js workspace.css
+portal-staff.js portal-staff.css styles.css supplier-ui.js table-labels.js transfer-data.js transfer.css transfer.js ui-utils.js views.js workspace-layout.js workspace.css
 "@
 }
 $sourcePaths = foreach ($group in $groups.Keys) {

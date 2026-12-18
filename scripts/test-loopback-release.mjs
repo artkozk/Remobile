@@ -55,7 +55,7 @@ try{
   assert.equal(index.code,200);
   assert(!index.bytes.toString().includes('preview-controls'));
   const paths=new Set([...index.bytes.toString().matchAll(/(?:src|href)="(\/(?:remobile|fonts)\/[^"]+)"/g)].map(m=>m[1]));
-  for(const asset of ['/remobile/repair-flow.js','/remobile/catalog-file.js','/remobile/views.js','/remobile/orders-list.js','/fonts/pt-root-bold.woff'])paths.add(asset);
+  for(const asset of ['/remobile/portal-staff.js','/remobile/portal-staff.css','/remobile/repair-flow.js','/remobile/catalog-file.js','/remobile/views.js','/remobile/orders-list.js','/fonts/pt-root-bold.woff'])paths.add(asset);
   for(const path of paths){
     const res=await get(path,headers);
     assert.equal(res.code,200,path);
