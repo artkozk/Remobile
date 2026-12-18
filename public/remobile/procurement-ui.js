@@ -25,6 +25,6 @@ export function procurementPane(state,purchase,prepared=null,{loading=false,erro
     ${prepared.hasPriceChanges?notice('Закупочные цены изменились. Для отправки потребуется отдельное согласование именно этой проверки. Общая согласованная цена ремонтов не меняется.','warning'):''}
     ${unique.length?`<section class="detail-section"><h3>Что мешает оформлению</h3><p class="detail-value spaced">${unique.map(e).join('<br>')}</p></section>`:''}
     ${!capabilities.createOrder||!capabilities.authenticated?notice('Проверка подготовлена, заказ поставщику не отправлен. Для автоматического оформления нужны авторизованный кабинет, персональные цены, склад, доставка и способ оплаты.'):''}
-    <div class="row-actions spaced">${refresh}${btn('procurement-submit','Заказать у поставщика',`data-id="${e(purchase.id)}" data-prepared="${e(prepared.id)}" data-fingerprint="${e(prepared.fingerprint)}" ${canOrder?'':'disabled'}`,'primary sm')}</div>
+    <div class="row-actions spaced">${refresh}${btn('procurement-submit','Заказать у поставщика',`data-id="${e(purchase.id)}" data-prepared="${e(prepared.id)}" data-fingerprint="${e(prepared.fingerprint)}" ${canOrder?'':'disabled'}`,'sm')}</div>
     <p class="analytics-note">Неизвестный остаток не считается подтверждённым наличием. Заказ получит статус «Заказан» только после реального подтверждения поставщика с внешним номером.</p>`;
 }

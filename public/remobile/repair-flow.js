@@ -171,7 +171,7 @@ export function modelCatalog(s,device,q='',config={}){
       <td class="quote-availability ${unavailable?'quote-missing':''}">${e(availability)}${p.region?`<small class="cell-sub">${e(p.region)}</small>`:''}</td>
       <td class="money">${quote?rub(quote.partKopeks):'Нет цены'}</td>
       <td class="money" title="${e(breakdownText)}">${quote?`<strong>${rub(quote.repairKopeks)}</strong><small class="quote-breakdown">${e(breakdownText)}</small>`:'—'}</td>
-      <td>${btn('quote-select',label,choice,'sm')}</td></tr>`;
+      <td>${btn('quote-select',label,choice,blocked?'sm':'sm action-link')}</td></tr>`;
   }).join('');
   const table=rows?`<div class="table-scroll quotes-scroll"><table><thead><tr><th scope="col">Запчасть</th><th scope="col">Поставщик</th>
     <th scope="col">Наличие</th><th scope="col" class="money">Цена детали</th><th scope="col" class="money">${config.order?'После добавления':'Ремонт'}</th>

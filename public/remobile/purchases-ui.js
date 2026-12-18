@@ -7,9 +7,9 @@ const number=b=>'З-'+String(b.number).padStart(4,'0');
 const attrs=b=>`data-id="${e(b.id)}"`;
 const status=b=>badge(...(labels[b.status]||labels.draft));
 
-function receiveAction(b){
-  if(b.status==='draft')return btn('purchase-checkout','Проверить и заказать',attrs(b),'sm primary');
-  if(['ordered','partial'].includes(b.status))return btn('purchase-receive','Принять поставку',attrs(b),'sm primary');
+function receiveAction(b,style){
+  if(b.status==='draft')return btn('purchase-checkout','Проверить и заказать',attrs(b),style);
+  if(['ordered','partial'].includes(b.status))return btn('purchase-receive','Принять поставку',attrs(b),style);
   return '';
 }
 
@@ -31,9 +31,12 @@ export function purchasesView(s,u){
     <div class="table-toolbar">${btn('nav',icon('search')+'Найти запчасть','data-page="parts"','primary')}${search(u.q,'Поставщик, номер, деталь')}
       <div class="tabs" aria-label="Закупки по статусу">${tabs.map(([key,label])=>`<button class="tab ${u.purchaseStatus===key?'active':''}" data-action="purchase-filter" data-status="${key}" aria-pressed="${u.purchaseStatus===key}">${label}</button>`).join('')}</div></div>
     ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Закупка</th><th>Поставщик</th><th>Статус</th><th>Поступление</th><th class="money">Сумма</th><th class="money">Оплачено</th><th><span class="sr-only">Действия</span></th></tr></thead>
-      <tbody>${rows.map(b=>`<tr data-action="purchase-detail" ${attrs(b)}><td>${btn('purchase-detail',e(number(b)),attrs(b),'sm ghost')}<span class="cell-sub">${date(b.createdAt)}</span></td>
+      <tbody>${rows.map(b=>{
+        const next=receiveAction(b,'sm action-link');
+        return `<tr data-action="purchase-detail" ${attrs(b)}><td>${btn('purchase-detail',e(number(b)),attrs(b),next?'sm ghost':'sm action-link')}<span class="cell-sub">${date(b.createdAt)}</span></td>
       <td><span class="cell-title">${e(b.supplier)}</span>${b.reference?`<span class="cell-sub">${e(b.reference)}</span>`:''}</td><td>${status(b)}</td><td>${b.eta?date(b.eta):'—'}</td>
-      <td class="money">${rub(purchaseTotal(b))}</td><td class="money">${rub(purchasePaid(s,b.id))}</td><td>${receiveAction(b)}</td></tr>`).join('')}</tbody></table></div>`
+      <td class="money">${rub(purchaseTotal(b))}</td><td class="money">${rub(purchasePaid(s,b.id))}</td><td>${next}</td></tr>`;
+      }).join('')}</tbody></table></div>`
       :u.q?empty('Закупки не найдены','Измените запрос или выберите «Все закупки».')
       :u.purchaseStatus==='due'?empty('Все поставки оплачены','Нет задолженности по оформленным закупкам.')
       :empty('Закупок в этом списке нет',s.purchases.length?'Выберите другой статус.':'Черновики появятся после выбора запчасти поставщика в заказе.')}`;
@@ -47,11 +50,12 @@ export function purchaseDetail(s,b){
     <div class="table-scroll purchase-lines"><table><thead><tr><th>Запчасть</th><th>Заказ</th><th class="numeric">Кол-во</th><th class="numeric">Получено</th><th class="money">Цена</th></tr></thead>
     <tbody>${b.lines.map(line=>{
       const order=s.orders.find(item=>item.id===line.orderId);
-      return `<tr><td>${e(line.name)}<span class="cell-sub">${e(line.sku)}</span></td><td>${order?btn('order',e(order.number),`data-id="${e(order.id)}"`,'sm ghost'):'—'}</td>
+      return `<tr><td>${e(line.name)}<span class="cell-sub">${e(line.sku)}</span></td><td>${order?btn('order',e(order.number),`data-id="${e(order.id)}"`,'sm action-link'):'—'}</td>
         <td class="numeric">${line.quantity}</td><td class="numeric">${line.received}</td><td class="money">${rub(line.unitCost)}</td></tr>`;
     }).join('')}</tbody></table></div>
     <div class="order-amounts"><div><span>Сумма</span><strong>${rub(sum)}</strong></div><div><span>Оплачено</span><strong>${rub(paid)}</strong></div></div>`;
-  const actions=receiveAction(b)+btn('purchase-copy','Список закупки',attrs(b),'sm')
+  const next=receiveAction(b,'sm primary');
+  const actions=next+btn('purchase-copy','Список закупки',attrs(b),next?'sm':'sm primary')
     +(b.status==='draft'?btn('purchase-confirm','Уже оформлено вручную',attrs(b),'sm'):'')
     +(['ordered','partial','received'].includes(b.status)&&sum>paid?btn('purchase-pay','Учесть оплату',attrs(b),'sm'):'');
   return frame(number(b),e(b.supplier),body,{footer:`<div class="row-actions">${actions}</div>`});

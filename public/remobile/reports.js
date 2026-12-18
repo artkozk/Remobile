@@ -32,7 +32,7 @@ function periodCards(figures,busy,overview=false){
 export function currentMonthOverview(u){
   const figures=u.overviewData?.totals;
   return `<section id="month-overview" aria-busy="${Boolean(u.overviewLoading)}"><div class="panel-heading">
-    <h2>Статистика за текущий месяц</h2>${btn('nav','Выбрать период','data-page="reports" data-report-range="month"','sm')}</div>
+    <h2>Статистика за текущий месяц</h2>${btn('nav','Выбрать период','data-page="reports" data-report-range="month"','sm action-link')}</div>
     ${figures?periodCards(figures,u.overviewLoading||u.overviewError,true)
     :`<div class="stats-grid metric-placeholder" role="status"><p class="stat-card">${e(u.overviewError||'Обновляем месячную статистику…')}</p>${u.overviewError?'':'<span class="stat-card" aria-hidden="true"></span>'.repeat(3)}</div>`}</section>`;
 }
@@ -43,7 +43,7 @@ export function reportsView(s,u){
   const rowValue=(r,key)=>key==='month'?e(monthLabel.format(new Date(r.month+'-01T12:00:00Z')))
     :metricButton(key,countFields.has(key)?r[key]:rub(r[key]),{month:r.month,busy:p});
   return pageHeading('Аналитика','',`<div class="row-actions">
-    ${btn('export-report',icon('export')+'Экспорт по месяцам',result&&!p?'':'disabled','ghost')}</div>`)+`<div class="table-toolbar">${periodControls(u,'report')}</div><div id="report-results" aria-busy="${Boolean(p)}">
+    ${btn('export-report',icon('export')+'Экспорт по месяцам',result&&!p?'':'disabled','primary')}</div>`)+`<div class="table-toolbar">${periodControls(u,'report')}</div><div id="report-results" aria-busy="${Boolean(p)}">
     <p class="report-status small muted" role="status">${e(u.reportError||(p?'Обновляем статистику…':''))}</p>
     ${figures?`${periodCards(figures,p)}
     <section class="panel"><div class="panel-heading"><h2>По месяцам</h2></div>
@@ -95,7 +95,7 @@ export function financeView(s,u){
       </dl>
       <section class="panel">
         <div class="panel-heading"><h2>Последние операции</h2>
-          ${btn('finance-section','Все транзакции '+icon('arrow'),'data-tab="transactions"','sm ghost')}</div>
+          ${btn('finance-section','Все транзакции '+icon('arrow'),'data-tab="transactions"','sm action-link')}</div>
         ${recent.length?`<div class="table-scroll"><table><thead><tr><th>Дата</th><th>Назначение</th><th>Касса</th>
           <th class="money">Сумма</th></tr></thead><tbody>${recent.map(t=>{
             // Transfers have two cash-book entries. Show the sign of each entry
@@ -115,7 +115,7 @@ export function financeView(s,u){
     return a;
   },{payments:0,purchases:0,expenses:0});
   const cats=[...new Set(s.transactions.map(t=>t.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
-  return pageHeading('Транзакции','',btn('export-finance',icon('export')+'Экспорт','','ghost'))+
+  return pageHeading('Транзакции','',btn('export-finance',icon('export')+'Экспорт','','primary'))+
     `<section class="panel"><div class="panel-heading"><h2>Движение денег</h2>${periodControls(u,'finance')}</div>${selected.valid?`<dl class="stats-grid">
     ${metricCard('payments','Оплаты ремонтов и продаж',rub(result.payments),'За вычетом возвратов')}${metricCard('purchases','Оплаты закупок',rub(result.purchases))}
     ${metricCard('expenses','Расходы сервиса и выплаты',rub(result.expenses))}${metricCard('flow','Денежный поток от операций',rub(result.payments-result.purchases-result.expenses))}</dl>`:
