@@ -1,5 +1,6 @@
 import {frame} from './forms.js';
 import {clientGroups} from './views.js';
+import {keyboardVariants} from './device-model.js';
 import {e,field,icon,input,options,accountSelect} from './ui-utils.js';
 import {intakeStockSection} from './linked-stock.js';
 import {orderDeviceFields} from './device-fields.js';
@@ -37,15 +38,31 @@ export function refreshIntakeClients(form,state){
   }
   if(candidate&&!phone.value){phone.value=candidate.phone;phone.dataset.autofill=candidate.phone;}
   const options=new Map();
+  const variants=keyboardVariants(key).map(nameKey).filter(Boolean);
   if(key)for(const [clientName,clients] of names){
-    if(!clientName.split(' ').some(word=>word.startsWith(key))&&!clientName.includes(key))continue;
+    if(!variants.some(text=>clientName.includes(text)))continue;
     for(const client of clients.values()){
-      options.set(variant(client,clients.size>1),client);
+      // Native datalist filters twice. Include the literal keystrokes when
+      // matching by layout so the browser still shows the corrected name.
+      const label=variant(client,clients.size>1);
+      options.set(clientName.includes(key)?label:name.value+' → '+label,client);
       if(options.size>=12)break;
     }
     if(options.size>=12)break;
   }
   list._choices=options;
+  if(!list._tabBound){
+    list._tabBound=true;
+    name.addEventListener('keydown',event=>{
+      if(event.key!=='Tab'||event.shiftKey||event.isComposing||event.altKey||event.ctrlKey||event.metaKey)return;
+      if(list._choices?.size!==1||name.value.trim().length<2)return;
+      const [choice]=list._choices.keys();
+      name.value=choice;
+      name.dispatchEvent(new Event('input',{bubbles:true}));
+      // Keep native Tab movement to the phone field. A duplicate name or
+      // number still requires the operator to choose a particular contact.
+    });
+  }
   list.replaceChildren(...Array.from(options,([value,client])=>{
     const option=document.createElement('option');
     option.value=value;option.label=client.phone;return option;

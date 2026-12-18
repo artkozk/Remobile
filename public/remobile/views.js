@@ -7,7 +7,7 @@ import {modelCatalog} from './repair-flow.js';
 import {payrollView} from './payroll.js';
 import {purchasesView} from './purchases-ui.js';
 import {launchSection} from './launch.js';
-import {adaptiveMatch} from './adaptive-search.js';
+import {adaptiveMatch,searchText} from './adaptive-search.js';
 import {archiveView} from './legacy-ui.js';
 import {ordersView,filteredOrders,activeOrderDue} from './orders-list.js';
 import {ACTIVE,paid,available,reserved,norm,purchaseTotal,purchasePaid,rub,dueFor} from './shared.js';
@@ -47,7 +47,8 @@ function movementTable(rows){
 export function stockView(s,u){
   const withParts={orders:s.orders.filter(o=>o.parts?.length)};
   const rows=s.stock.filter(p=>adaptiveMatch(u.q,[p.name,p.model,p.sku].join(' '),{protectModel:true})&&(!u.low||available(withParts,p)<=p.minStock));
-  const movements=s.movements.filter(m=>norm([m.name,m.sku,m.reason].join(' ')).includes(norm(u.q)));
+  const matches=searchText(u.q,{devices:true});
+  const movements=s.movements.filter(m=>matches([m.name,m.sku,m.reason].join(' ')));
   const totals=s.stock.reduce((result,p)=>{
     const held=reserved(withParts,p.id);
     result.value+=p.unitCost*p.quantity;
@@ -71,7 +72,8 @@ function filePrices(catalog,u){
   const imported=catalog.filter(p=>p.source!=='public-live');
   if(!imported.length)return '';
   const query=norm(u.fileQuery);
-  const rows=query?imported.filter(p=>[p.sku,p.name,p.supplier,p.model].some(text=>norm(text).includes(query))):imported;
+  const matches=searchText(u.fileQuery,{devices:true});
+  const rows=query?imported.filter(p=>[p.sku,p.name,p.supplier,p.model].some(matches)):imported;
   const size=25,last=Math.max(0,Math.ceil(rows.length/size)-1),page=Math.min(u.filePage||0,last);
   const controls=last?[[-1,'Назад'],[1,'Далее']].map(([step,label])=>btn('file-page',label,
     `data-page="${page+step}" ${(step<0?page===0:page===last)?'disabled':''}`,'sm')).join(''):'';
@@ -111,7 +113,8 @@ export function clientGroups(s){return groupedClients(s);}
 
 export function clientsView(s,u){
   const digits=String(u.q||'').replace(/\D/g,'');
-  const rows=clientGroups(s).filter(c=>norm(c.name+' '+c.phone).includes(norm(u.q))||
+  const matches=searchText(u.q);
+  const rows=clientGroups(s).filter(c=>matches(c.name+' '+c.phone)||
     (digits&&!/[\p{L}]/u.test(u.q)&&phoneKey(c.phone).includes(phoneKey(digits)||digits)));
   return pageHeading('Клиенты','')+`<div class="table-toolbar">${search(u.q,'Имя или телефон')}<span class="small muted">Найдено: ${rows.length}</span></div>
     ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Клиент</th><th>Телефон</th><th class="numeric">Ремонтов</th>

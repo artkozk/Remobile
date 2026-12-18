@@ -34,6 +34,10 @@ assert.deepEqual(purchases('З-0120','due'),['item']);
 assert.deepEqual(purchases('З-0012'),[]);
 assert.deepEqual(sales('П-0000'),[]);
 assert.deepEqual(sales('TEST-001'),['item']);
+assert.deepEqual(sales('cthutq'),['item']);
+assert.deepEqual(purchases('fnt'),[]);
+assert.deepEqual(purchases('батареЯ'),['item']);
+assert.deepEqual(purchases(',fnfhtz'),['item']);
 assert.deepEqual(sales('TEST-001',['sales']),[]);
 assert.deepEqual(sales('NOT-VISIBLE'),[]);
 assert.deepEqual(sales('GLASS-INTERNAL'),[]);
@@ -41,7 +45,7 @@ assert.deepEqual(purchases('local‑bat'),['item']);
 assert.deepEqual(purchases('З-0120 запчасти'),[]);
 console.log('Exact numbers: eight dash forms, leading zeros, status and field collisions. Stock visibility checked.');
 
-await testPreview(async origin=>{
+if(!process.argv.includes('--unit'))await testPreview(async origin=>{
   const browser=await chromium.launch({
     executablePath:process.env.BROWSER_PATH||undefined,headless:true,
     args:['--disable-background-networking','--no-proxy-server'],

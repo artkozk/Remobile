@@ -1,19 +1,20 @@
 import {refundQuote,remainingUnits} from './sale-refund.js';
+import {searchText} from './adaptive-search.js';
 import {rub,balance,norm} from './shared.js';
 import {frame} from './forms.js';
 import {e,btn,icon,pageHeading,field,input,options,date,notice,empty,search} from './ui-utils.js';
 export function salesView(s,u){
   const query=String(u.q??'').trim().toLowerCase();
   const direct=query.match(/^п\s*[\p{Pd}−]\s*(\d+)$/u)?.[1].replace(/^0+(?=\d)/,'');
-  const code=norm(query);
+  const code=norm(query),contains=searchText(query,{devices:true});
   // Only sold stock with a visible article number is searchable by SKU.
   // Internal materials and costs of a service are not search fields.
   const visible=direct===undefined&&code&&(!u.session||u.session.permissions?.includes('stock'))
     ?new Set((s.stock||[]).map(item=>item.sku)):null;
   const sales=(s.sales||[]).filter(x=>{
     if(direct!==undefined)return String(x.number)===direct;
-    return (x.customer+' '+x.number+' '+x.lines.map(l=>l.name).join(' ')).toLowerCase().includes(query)
-      ||visible&&x.lines.some(l=>l.kind==='stock'&&l.sku&&visible.has(l.sku)&&norm(l.sku).includes(code));
+    return contains(x.customer+' '+x.number+' '+x.lines.map(l=>l.name).join(' '))
+      ||visible&&x.lines.some(l=>l.kind==='stock'&&l.sku&&visible.has(l.sku)&&contains(l.sku));
   });
   return pageHeading('Продажи','',btn('stock-intake',icon('box')+'Добавить на склад','','ghost'))+
     `<section class="panel"><div class="table-toolbar">${btn('sale-new',icon('plus')+'Новая продажа','','primary')}${search(u.q,'Номер, товар или клиент')}<span class="small muted" role="status">Найдено: ${sales.length}</span></div>
