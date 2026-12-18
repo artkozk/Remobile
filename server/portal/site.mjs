@@ -185,10 +185,14 @@ function detailsPage(page){
     <a class="btn" href="#repair-form">Записаться на ремонт</a>${number()}</aside></div>
     ${related.length?'<section class="popular"><h2>Другие модели</h2>'+tiles(related,'models')+'</section>':''}</div>`+feedback(page);
 }
-function information(page){
+function information(page,origin){
   if(page.kind==='contacts')return `<div class="wrap inner compact">${crumbs(page)}<h1>Контакты</h1></div>`+reach()+gallery()+feedback();
+  // Keep the source catalog intact. Use the same fixed public origin as the
+  // canonical links, independent of any incoming Host or forwarded headers.
+  const intro=page.kind==='privacy'&&page.intro
+    ?page.intro.replace(new URL(catalog.origin).hostname,new URL(origin).hostname):page.intro;
   return `<div class="wrap inner">${crumbs(page)}<article><h1>${e(page.h1)}</h1>
-      ${page.intro?'<p class="lead">'+e(page.intro)+'</p>':''}
+      ${intro?'<p class="lead">'+e(intro)+'</p>':''}
       ${page.terms?.length?'<section><h2>Сроки гарантии</h2>'+page.terms.map(t=>'<div class="price-line"><span>'+e(t.name)+'</span><strong>'+e(t.warranty)+'</strong></div>').join('')+'</section>':''}
       ${sections(page)}
       ${page.kind==='privacy'?`<section><h2>Кабинет клиента и заявки</h2>
@@ -283,7 +287,7 @@ export function render(path,origin,{staffLogin=false}={}){
   const page=path===cabinet.path?cabinet:pages.get(path);
   const body=!page?'<div class="wrap inner"><h1>Страница не найдена</h1><a href="/">Вернуться на главную</a></div>'
     :page===cabinet?account(staffLogin===true):page===home?homeBody():page.kind==='model'?detailsPage(page)
-    :['category','brand'].includes(page.kind)?catalogPage(page):information(page);
+    :['category','brand'].includes(page.kind)?catalogPage(page):information(page,origin);
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${e(page?.title||'Страница не найдена | Remobile')}</title>
     <meta name="description" content="${e(page?.description)}">
