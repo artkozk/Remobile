@@ -1,3 +1,4 @@
+import {previewFile,readPriceFile} from './catalog-file.js';
 import {orderReturn,noteDrafts} from './order-return.js';
 import {apiFetch} from './http-client.js';
 import {issueForm,refreshIssue} from './issue.js';
@@ -261,6 +262,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   closeChoices();drawer.innerHTML=html;
   applyAccess(drawer,ui.session);
   drawer.dataset.view=open.type;drafts.restore();
+  if(open.type==='import')previewFile(drawer.querySelector('#catalog-csv'),state.catalog);
   showIntakeDate(drawer.querySelector('.intake-compact input[name=dueAt]'));
   if(open.type==='intake'||open.type==='edit'){
     const footer=drawer.querySelector('.drawer-footer');
@@ -655,7 +657,7 @@ if(['intake-form','edit-order-form'].includes(target.form?.id)&&['serviceId','de
 if(target.form?.id==='order-payment-form'&&target.name==='paymentMethod'){
   for(const name of ['cash','bank'])delete target.form.elements.namedItem(name).dataset.manual;
   updatePaymentTotals(target.form);
-}if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.id==='payroll-payment-employee'){open.employee=target.value;renderDrawer();}if(target.id==='migration-bundle'&&target.files?.[0]){try{await importBundle(target.files[0],mode,toast);await load();await refreshArchive();}catch(e){toast(e.message,true);}}if(target.id==='archive-kind'){ui.archiveKind=target.value;ui.archiveOffset=0;await refreshArchive();}if(target.name==='orderId'&&open?.type==='attach')updateSplit(true);if(target.id==='location-filter'){ui.location=target.value;ui.orderOffset=0;render();}if(target.id==='master-filter'){ui.master=target.value;ui.orderOffset=0;render();}if(target.id==='low-filter'){ui.low=target.checked;render();}if(target.id==='supplier-filter'){ui.supplier=target.value;render();}if(/^finance-(range|from|to|direction|account|category)$/.test(target.id)){const key=target.id.slice(8);ui['finance'+key[0].toUpperCase()+key.slice(1)]=target.value;ui.financePage=0;if(['direction','account','category'].includes(key))renderRegion('#transaction-list');else render(true);}if(/^report-(range|from|to)$/.test(target.id)){const key=target.id.slice(7);ui['report'+key[0].toUpperCase()+key.slice(1)]=target.value;if(key==='range')render(true);await refreshReport();}if(target.id==='status-select'&&target.value){const id=target.dataset.id;if(target.value==='cancelled'){show({type:'return',id});return;}if(target.value==='issued'){issueOrder(id);return;}const d=await mutate('order.status',{orderId:id,status:target.value},'Статус заказа обновлён');if(d)show({type:'order',id});else target.value='';}if(target.id==='catalog-file'&&target.files?.[0]){const f=target.files[0];if(f.size>500000){toast('Максимальный размер файла — 500 КБ.',true);return;}document.getElementById('catalog-csv').value=await f.text();}});
+}if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.id==='payroll-payment-employee'){open.employee=target.value;renderDrawer();}if(target.id==='migration-bundle'&&target.files?.[0]){try{await importBundle(target.files[0],mode,toast);await load();await refreshArchive();}catch(e){toast(e.message,true);}}if(target.id==='archive-kind'){ui.archiveKind=target.value;ui.archiveOffset=0;await refreshArchive();}if(target.name==='orderId'&&open?.type==='attach')updateSplit(true);if(target.id==='location-filter'){ui.location=target.value;ui.orderOffset=0;render();}if(target.id==='master-filter'){ui.master=target.value;ui.orderOffset=0;render();}if(target.id==='low-filter'){ui.low=target.checked;render();}if(target.id==='supplier-filter'){ui.supplier=target.value;render();}if(/^finance-(range|from|to|direction|account|category)$/.test(target.id)){const key=target.id.slice(8);ui['finance'+key[0].toUpperCase()+key.slice(1)]=target.value;ui.financePage=0;if(['direction','account','category'].includes(key))renderRegion('#transaction-list');else render(true);}if(/^report-(range|from|to)$/.test(target.id)){const key=target.id.slice(7);ui['report'+key[0].toUpperCase()+key.slice(1)]=target.value;if(key==='range')render(true);await refreshReport();}if(target.id==='status-select'&&target.value){const id=target.dataset.id;if(target.value==='cancelled'){show({type:'return',id});return;}if(target.value==='issued'){issueOrder(id);return;}const d=await mutate('order.status',{orderId:id,status:target.value},'Статус заказа обновлён');if(d)show({type:'order',id});else target.value='';}if(target.id==='catalog-file')await readPriceFile(target,state.catalog);});
 document.addEventListener('submit',event=>{event.preventDefault();void submit(event.target).catch(err=>toast(err.message,true));});
 async function submit(form){
   if(busy)return;
@@ -750,7 +752,11 @@ async function submit(form){
   else if(form.id==='finance-reverse-form'){result=await mutate('finance.reverse',{transactionId:id,reason:d.reason},'Обратная операция проведена');if(result)close();}
   else if(form.id==='opening-balance-form')await mutate('finance.opening',{account:d.account,amount:amount(d.amount),reason:d.reason},'Начальный остаток сохранён');
   else if(['finance-expense-form','finance-contribution-form','finance-transfer-form'].includes(form.id)){const kind=form.id.replace('-form','').replace('finance-','finance.');result=await mutate(kind,{...d,amount:amount(d.amount)},'Финансовая операция сохранена');if(result)close();}
-  else if(form.id==='catalog-import-form'){result=await mutate('catalog.import',{csv:d.csv},'Прайс проверен и загружен');if(result)close();}
+  else if(form.id==='catalog-import-form'){
+    if(!previewFile(form.querySelector('#catalog-csv'),state.catalog))return;
+    result=await mutate('catalog.import',{csv:d.csv},'Прайс проверен и загружен');
+    if(result){ui.q='';ui.fileQuery='';ui.filePage=0;close();render();const prices=root.querySelector('#catalog-ledger')?.closest('details');if(prices)prices.open=true;}
+  }
   else if(form.id==='settings-form')await mutate('settings.save',{...d,defaultLabor:amount(d.defaultLabor)},'Настройки сохранены');
 }
 installTransfer({mode:()=>mode,refresh:load,toast});
@@ -861,7 +867,9 @@ async function lookupSuppliers(query,orderId='',{fresh=false,complete=false}={})
   }
 }
 document.addEventListener('input',event=>{
-  const target=event.target,context=open?.type==='picker'?open:ui.page==='parts'&&!dialog.open?ui:null;if(!context)return;
+  const target=event.target;
+  if(target.id==='catalog-csv'){previewFile(target,state.catalog);return;}
+  const context=open?.type==='picker'?open:ui.page==='parts'&&!dialog.open?ui:null;if(!context)return;
   if(target.id==='file-query'){
     ui.fileQuery=target.value;ui.filePage=0;
     renderRegion('#catalog-ledger');

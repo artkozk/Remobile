@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright-core';
+import {once} from 'node:events';
+import {createServer} from 'node:net';
+import {randomBytes} from 'node:crypto';
+import {join} from 'node:path';
+
+const directory=process.env.VISUAL_DIR;
+process.env={REMOBILE_LOCAL_ONLY:'1',...Object.fromEntries(['TEMP','TMP','PATH','Path','USERPROFILE','SystemRoot','SYSTEMROOT','PLAYWRIGHT_BROWSERS_PATH','LOCALAPPDATA','WINDIR','HOME'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]))};
+globalThis.fetch=async()=>{throw Error('Network disabled for file test');};
+const {passwordHash}=await import('../server/self-host/auth.mjs');
+const {startServer}=await import('../server/self-host/index.mjs');
+const probe=createServer().listen(0,'127.0.0.1');
+await once(probe,'listening');
+const port=probe.address().port,origin='http://127.0.0.1:'+port;
+await new Promise(r=>probe.close(r));
+const token=()=>randomBytes(24).toString('hex');
+const username='fixture',password=token();
+const server=startServer({port,origin,username,hash:passwordHash(password),secret:token(),dbPath:':memory:'});
+await once(server,'listening');
+const browser=await chromium.launch();
+try{
+  const page=await browser.newPage({locale:'ru-RU',reducedMotion:'reduce',viewport:{width:1280,height:720}});
+  const failures=[];page.on('pageerror',err=>failures.push(err.message));
+  page.setDefaultTimeout(5000);
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+  await page.goto(origin+'/login');
+  await page.fill('#login-form [name=username]',username);
+  await page.fill('#login-form [name=password]',password);
+  await page.click('#login-form [type=submit]');
+  await page.click('[data-page=parts]:visible');
+  await page.click('[data-action=catalog-import]');
+  const file=page.locator('#catalog-file'),status=page.locator('#file-review');
+  const submit=page.locator('button[form=catalog-import-form][type=submit]');
+  const csv='\uFEFFsupplier;sku;name;model;price;stock\r\nУчебный;001;Дисплей <OLED>;iPhone 13 Pro Max;3290,50;1\r\nУчебный;002;Шлейф;;300;0';
+  const select=buffer=>file.setInputFiles({name:'пример.csv',mimeType:'text/csv',buffer:Buffer.from(buffer)});
+  assert(await submit.isDisabled());
+  await select(csv);
+  await status.getByText('Всего 2 · Новых 2 · Обновятся 0').waitFor();
+  assert.match(await status.innerText(),/Без остатка — 1. Без модели — 1/);
+  assert.match(await status.innerText(),/Дисплей <OLED>/);
+  assert(await submit.isEnabled());
+  for(const [w,h] of [[1280,720],[360,780]]){
+    await page.setViewportSize({width:w,height:h});
+    assert(await status.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth));
+    if(directory)await page.screenshot({path:join(directory,'csv-'+w+'.png')});
+  }
+  await select(Buffer.alloc(500001));
+  await status.getByText(/500 КБ/).waitFor();
+  assert.equal(await page.inputValue('#catalog-csv'),'');
+  assert(await submit.isDisabled());
+  await select([0xff,0xff,0xfe]);
+  await status.getByText(/UTF-8/).waitFor();
+  assert(await submit.isDisabled());
+  await page.click('.file-source summary');
+  await page.fill('#catalog-csv',csv.replace('002','001'));
+  await status.getByText(/Строка 3/).waitFor();
+  assert(await submit.isDisabled());
+  await page.setViewportSize({width:1280,height:720});
+  await select(csv);
+  await status.getByText(/Новых 2/).waitFor();
+  await submit.click();
+  await page.waitForSelector('#catalog-ledger tbody tr');
+  assert.equal(await page.locator('#catalog-ledger tbody tr').count(),2);
+  await page.click('[data-action=catalog-import]');
+  await select(csv);
+  await status.getByText(/Новых 0 · Обновятся 2/).waitFor();
+  assert.deepEqual(failures,[]);
+  console.log('CSV UI OK: synthetic owner, new, updated, zero, missing model, markup, duplicate, stale/oversize file, encoding, desktop and mobile.');
+}finally{
+  await browser.close();
+  await new Promise(resolve=>server.remobileShutdown(resolve));
+}

@@ -374,3 +374,6 @@
 #file-review table { width: 100%; min-width: 0; table-layout: fixed; }
 #file-review :is(th,td) { white-space: normal; padding: 6px; overflow-wrap: anywhere; }
 #file-review .numeric { width: 23%; text-align: end; }
+
+#catalog-import-form .file-source summary { color: var(--link); cursor: pointer; padding-block: 8px; }
+#catalog-import-form .file-source textarea { resize: vertical; }

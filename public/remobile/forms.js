@@ -50,9 +50,11 @@ export function importForm(){
     ${filePicker('catalog-file','Файл прайса','.csv,text/csv')}
     <p class="analytics-note">Укажите поставщика (supplier), артикул (sku), название (name), цену в рублях (price) и остаток (stock). Для подбора из заказа заполните модель (model).</p>
     ${btn('catalog-template',icon('export')+'Скачать шаблон','','sm')}</div>
-    ${field('Содержимое CSV','<textarea name="csv" id="catalog-csv" required maxlength="500000" rows="10" placeholder="supplier;sku;name;model;quality;price;stock;updated_at;price_scope"></textarea>',true)}
-    <p class="analytics-note">Совпадение поставщика и артикула обновит строку. Отсутствующие позиции сохранятся. При stock=0 деталь нельзя добавить в заказ. Проверить все строки можно в разделе «Прайсы из файла».</p>`,
-    {form:'catalog-import-form',submit:'Проверить и загрузить'});
+    <details class="file-source"><summary>Вставить или исправить строки CSV</summary>
+    ${field('Содержимое CSV','<textarea name="csv" id="catalog-csv" required maxlength="500000" rows="4" placeholder="supplier;sku;name;model;quality;price;stock;updated_at;price_scope"></textarea>',true)}</details>
+    <div id="file-review" role="status" aria-live="polite"></div>
+    <p class="analytics-note">Совпадение поставщика и артикула обновит строку. Отсутствующие позиции сохранятся. При нулевом остатке деталь нельзя добавить в заказ. Проверить все строки можно в разделе «Прайсы из файла».</p>`,
+    {form:'catalog-import-form',submit:'Проверить и загрузить',submitDisabled:true});
 }
 export function clientDetail(s,key){const c=clientGroups(s).find(c=>c.key===key);if(!c)return frame('Клиент не найден','','');return frame(e(c.name),e(c.phone||'Телефон не указан'),`<div class="summary-row"><span>Всего ремонтов</span><strong>${c.orders.length}</strong></div><div class="summary-row"><span>Всего оплачено</span><strong>${rub(c.orders.reduce((n,o)=>n+paid(s,o.id),0))}</strong></div><section class="detail-section"><h3>История обращений</h3>${c.orders.map(o=>`<div class="picker-row"><div><h4>#${o.number} · ${e(o.device)}</h4><p>${date(o.createdAt)} · ${e(o.fault)}</p><div style="margin-top:7px">${statusBadge(o)}</div></div>${btn('order','Открыть',attr(o.id),'sm')}</div>`).join('')}</section>`);}
 export function activityDetail(s,session){

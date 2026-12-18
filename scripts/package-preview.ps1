@@ -40,7 +40,7 @@ $groups = [ordered]@{
   'server/suppliers' = 'catalog.mjs liberti-html.mjs query.mjs smart48-html.mjs smart48-session.mjs smart48-status.mjs snapshots.mjs'
   'public/fonts' = 'inter-cyrillic.woff2 inter-latin-ext.woff2 inter-latin.woff2 inter-OFL.txt pt-root-medium.woff pt-root-regular.woff pt-root-bold.woff pt-root-OFL.txt'
   'public/remobile' = @"
-adaptive-search.js advertising-sources.json app.js choices.js device-catalog.js device-fields.js device-model.js
+adaptive-search.js advertising-sources.json app.js catalog-file.js choices.js device-catalog.js device-fields.js device-model.js
 device-suggestions.js device-types.js forms.js index.html intake-validation.js intake.js issue.css issue.js
 launch.js legacy-ui.js linked-stock.js logo.svg management.css mobile-orders.css mobile-orders.js order-card.js
 order-suggest.js order-suggest.css order-columns.js order-columns.css report-links.js report-links.css
