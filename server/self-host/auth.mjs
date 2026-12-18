@@ -46,7 +46,8 @@ function sessionRegistry(sqlite){
 export function attemptLimit(){
   const attempts=new Map();
   return {
-    allow(ip,at){
+    allow(ip,at){return Boolean(this.reserve(ip,at));},
+    reserve(ip,at){
       let entry=attempts.get(ip);
       if(!entry||at-entry.at>=60000){
         if(attempts.size>=1000)attempts.delete(attempts.keys().next().value);
@@ -55,7 +56,10 @@ export function attemptLimit(){
       }
       if(entry.count>=5)return false;
       entry.count++;
-      return true;
+      // Only refund this reservation, never a later window or another
+      // request after a concurrent successful login has reset the bucket.
+      let held=true;
+      return ()=>{if(held&&attempts.get(ip)===entry)entry.count--;held=false;};
     },
     clear:ip=>attempts.delete(ip),
   };
@@ -95,9 +99,10 @@ export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,
     const {username,name,role,scope}=account;
     return {id,username,name,role,scope};
   }
-  function login(user,password,ip){
+  function login(user,password,ip,{shared=false}={}){
     const at=now();
-    if(!attempts.allow(ip,at))return {status:429,error:'Слишком много попыток. Повторите через минуту.'};
+    const release=attempts.reserve(ip,at);
+    if(!release)return {status:429,error:'Слишком много попыток. Повторите через минуту.'};
     // Keep the exact environment login authoritative after a configuration
     // change. Only permit an alias when it cannot denote a staff account.
     const isOwner=user===username||Boolean(ownerLogin&&typeof user==='string'&&
@@ -105,7 +110,9 @@ export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,
     const account=isOwner?owner:typeof user==='string'&&user.trim().length<=100?staff?.byUsername(user):null;
     // Use the same scrypt work factor for unknown and disabled accounts.
     if(typeof password!=='string'||password.length>200||!passwordMatches(password,account?.hash||hash)||!account?.enabled){
-      return {status:401,error:'Проверьте имя пользователя и пароль.'};
+      // A customer with the same name must not get unlimited guesses at
+      // an employee's password by signing in to their own account.
+      return {status:401,error:'Проверьте имя пользователя и пароль.',...(shared&&!account?{release}:{})};
     }
     attempts.clear(ip);
     const expires=at+sessionAgeSeconds*1000;

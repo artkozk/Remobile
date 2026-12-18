@@ -99,11 +99,19 @@ export function createCustomerApi({db,sqlite,origin}){
   const identifiers=identifiersFor(sqlite);
   const orders=ordersFor(db.sqlite,sqlite,limit,identifiers);
   const feedback=feedbackFor(sqlite,limit);
-  function profile(user,cookie){
+  function profile(user,cookie,extra={}){
     const customerId=user&&identifiers.main(user.id);
-    const response=json(user?{user:{login:user.login,...(customerId?{customerId}:{})},devices:orders.devices(user.id)}:guest);
+    const response=json(user?{...extra,user:{login:user.login,...(customerId?{customerId}:{})},devices:orders.devices(user.id)}:guest);
     if(cookie)response.headers.set('Set-Cookie',cookie);
     return response;
+  }
+  // Called in process by the HTTPS office listener only. No password is
+  // forwarded to a second HTTP service. Use the same ID aliases, limits,
+  // session rotation and projection as the original customer login.
+  async function signIn(request,body,ip){
+    validateSource(request,origin,new URL(request.url));
+    const signed=await accounts.signIn(false,body,ip,accounts.session(request));
+    return profile(signed,signed.cookie,{ok:true,scope:'customer'});
   }
   async function handle(request,ip='unknown'){
     const url=new URL(request.url);
@@ -173,5 +181,5 @@ export function createCustomerApi({db,sqlite,origin}){
     }
     missing();
   }
-  return {handle:safe(handle),staff:safe(staff)};
+  return {handle:safe(handle),staff:safe(staff),signIn:safe(signIn)};
 }

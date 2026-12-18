@@ -8,6 +8,7 @@ import {Readable,pipeline} from 'node:stream';
 import {createGzip} from 'node:zlib';
 import {openDatabase} from './database.mjs';
 import {openPortal} from '../portal/storage.mjs';
+import {customerCookieName} from '../portal/customer.mjs';
 import {createAuth} from './auth.mjs';
 import {createStaff,privileged,StaffError} from './staff.mjs';
 import {checkRoute,checkCommand,checkOrder,userSession,workspaceResponse} from './access.mjs';
@@ -25,7 +26,7 @@ import {preparePurchase} from '../procurement.mjs';
 import {readJSON,json} from '../http.mjs';
 import {startBridge} from './bridge.mjs';
 import {createInvitations} from './invitations.mjs';
-import {loginPage} from './login-page.mjs';
+import {loginPage,invitationPage} from './login-page.mjs';
 const root=fileURLToPath(new URL('../../public/',import.meta.url));
 export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin,localOnly=false,portal=null,portalOrigin='',office=false}){
   const staff=createStaff(db.sqlite,username);
@@ -37,6 +38,27 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
     if((request.method==='POST'||localOnly&&request.headers.has('origin'))&&request.headers.get('origin')!==origin)return json({error:'Недопустимый источник запроса.'},403);
     if(path==='/health')return json({ok:true,app:'Remobile'});
     try{
+      if(office&&path==='/api/sign-in'&&request.method==='POST'){
+        const source=request.headers.get('sec-fetch-site');
+        if(url.origin!==origin||source&&source!=='same-origin')return json({error:'Недопустимый источник запроса.'},403);
+        if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')
+          return json({error:'Передайте данные в формате JSON.'},415);
+        const body=await readJSON(request,5000);
+        if(url.search||typeof body?.login!=='string'||typeof body.password!=='string'||
+            Object.keys(body).some(k=>k!=='login'&&k!=='password'))return json({error:'Проверьте поля запроса.'},400);
+        const result=auth.login(body.login,body.password,ip,{shared:true});
+        if(result.status===200){
+          const response=json({ok:true,scope:'staff',client:result.client});
+          response.headers.set('Set-Cookie',result.cookie);
+          return response;
+        }
+        if(result.status===429)return json({error:result.error},429);
+        if(!portal)return json({error:'Сервис временно недоступен. Повторите позже.'},503);
+        const customer=await portal.signIn(request,body,ip);
+        if(customer.ok)result.release?.();
+        if(customer.status===400||customer.status===401)return json({error:'Проверьте логин или ID клиента и пароль.'},401);
+        return customer;
+      }
       if(path==='/api/login'&&request.method==='POST'){
         const body=await readJSON(request,5000),result=auth.login(body?.username,body?.password,ip);
         const response=json({ok:result.status===200,error:result.error,client:result.client},result.status);
@@ -56,11 +78,11 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
       const publicAsset=['/remobile/login.css','/remobile/styles.css','/remobile/workspace.css','/remobile/http-client.js','/remobile/login.js','/remobile/logo.svg',
         '/remobile/roboto-cyrillic.woff2','/remobile/roboto-latin.woff2','/remobile/roboto-latin-ext.woff2',
         '/fonts/inter-latin.woff2','/fonts/inter-latin-ext.woff2','/fonts/inter-cyrillic.woff2'].includes(path);
-      if(path==='/login')return new Response(office?loginPage.replace('<body>','<body data-office>'):loginPage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+      if(path==='/login')return new Response(office?invitationPage:loginPage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
       // The static application shell has no workspace data. API routes,
       // including backup downloads, always require the full client context.
       const user=auth.identify(request,{staticAsset:!path.startsWith('/api/')});
-      if(!publicAsset&&!user)return path.startsWith('/api/')?json({error:'Войдите в рабочую платформу.',code:'sign_in_required'},401):Response.redirect(origin+(office?'/cabinet/#staff':'/login'),302);
+      if(!publicAsset&&!user)return path.startsWith('/api/')?json({error:'Войдите в рабочую платформу.',code:'sign_in_required'},401):Response.redirect(origin+(office?'/cabinet/#login':'/login'),302);
       const beforeCommit=()=>{
         if(!auth.authenticated(request))throw new StaffError('Войдите в рабочую платформу.',401,'sign_in_required');
       };
@@ -194,7 +216,10 @@ export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data
         if(typeof req.headers[key]==='string')selected.set(key,req.headers[key]);
       }
       const sessionKey=restricted?(base.startsWith('https:')?'__Host-remobile_office=':'remobile_session_'+(new URL(base).port||'default')+'='):'remobile_session=';
-      const cookies=(req.headers.cookie||'').split(';').map(pair=>pair.trim()).filter(pair=>pair.startsWith(sessionKey));
+      // Only the customer session needs rotating on a shared sign-in.
+      // All other office routes continue to see the office cookie alone.
+      const selectedKey=office&&req.method==='POST'&&req.url==='/api/sign-in'?customerCookieName(base)+'=':sessionKey;
+      const cookies=(req.headers.cookie||'').split(';').map(pair=>pair.trim()).filter(pair=>pair.startsWith(selectedKey));
       if(cookies.length===1)selected.set('cookie',cookies[0]);
       const request=new Request(base+(req.url||'/'),{method:req.method,headers:selected,...(!['GET','HEAD'].includes(req.method)?{body:Readable.toWeb(req),duplex:'half'}:{})});
       const peer=req.socket.remoteAddress||'unknown',forwarded=req.headers['x-real-ip'];
