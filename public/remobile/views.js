@@ -67,15 +67,44 @@ export function stockView(s,u){
     ${stat('В резерве',totals.held+' шт.')}${stat('Требуют пополнения',totals.low)}</dl></section>`;
 }
 
+function filePrices(catalog,u){
+  const imported=catalog.filter(p=>p.source!=='public-live');
+  if(!imported.length)return '';
+  const query=norm(u.fileQuery);
+  const rows=query?imported.filter(p=>[p.sku,p.name,p.supplier,p.model].some(text=>norm(text).includes(query))):imported;
+  const size=25,last=Math.max(0,Math.ceil(rows.length/size)-1),page=Math.min(u.filePage||0,last);
+  const controls=last?[[-1,'Назад'],[1,'Далее']].map(([step,label])=>btn('file-page',label,
+    `data-page="${page+step}" ${(step<0?page===0:page===last)?'disabled':''}`,'sm')).join(''):'';
+  const lines=rows.slice(page*size,(page+1)*size).map(p=>{
+    const models=[...new Set((p.model||'').split('|').map(m=>m.trim()).filter(Boolean))];
+    const at=p.updatedAt||p.importedAt;
+    return `<tr><td><span class="cell-title">${e(p.name)}</span><small class="cell-sub">${e(p.sku)}</small></td>
+      <td>${e(p.supplier)}<small class="cell-sub">${e(p.priceScope)}</small></td>
+      <td>${at?e((p.updatedAt?'Прайс · ':'Загрузка · ')+date(at,true)+' мск'):'Дата не указана'}</td>
+      <td class="numeric">${p.stock===0?'Нет в наличии':Number.isInteger(p.stock)?p.stock+' шт.':'Наличие уточняется'}</td>
+      <td class="money">${Number.isInteger(p.price)?rub(p.price):'Нет цены'}</td>
+      <td>${models.map(model=>btn('quote-model',e(model),`data-model="${e(model)}"`,'sm ghost')).join('')||'Модель не указана'}</td></tr>`;
+  }).join('');
+  return `<details class="file-prices"><summary>Прайсы из файла · ${imported.length}</summary>
+    <p>Здесь есть и нулевые остатки, и позиции без модели. Нажмите на модель, чтобы сравнить предложения.</p>
+    <input type="search" aria-label="Поиск по загруженным прайсам" placeholder="Артикул, модель, поставщик" id="file-query" value="${e(u.fileQuery)}">
+    <div id="catalog-ledger" class="catalog-ledger">
+      <div class="detail-section-head"><span role="status">${rows.length?`${page*size+1}–${Math.min((page+1)*size,rows.length)} из ${rows.length}`:'Ничего не найдено'}</span>
+      <div class="row-actions">${controls}</div></div>
+      ${lines?`<div class="table-scroll"><table><thead><tr><th>Название / артикул</th><th>Поставщик</th><th>Дата</th>
+        <th class="numeric">Остаток</th><th class="money">Цена детали</th><th>Модель для подбора</th></tr></thead><tbody>${lines}</tbody></table></div>`:''}
+    </div></details>`;
+}
+
 export function partsView(s,u){
   const models=[...new Set(s.stock.map(p=>String(p.model||'').trim()).filter(Boolean))].slice(0,6);
   const start=`<div class="quote-start"><h2>Расчёт стоимости ремонта</h2>
-    <p>Введите модель, чтобы сравнить запчасти на складе и предложения поставщиков.</p>
-    ${models.length?`<h3>Модели из складской базы</h3><div class="row-actions">${models.map(model=>
+    <p>Введите модель устройства. Сравните остатки на складе, цены из файлов и предложения поставщиков.</p>
+    ${models.length?`<h3>Модели на складе</h3><div class="row-actions">${models.map(model=>
       btn('quote-model',e(model),`data-model="${e(model)}"`,'sm')).join('')}</div>`:''}</div>`;
   return pageHeading('Прайсы','',btn('catalog-import',icon('upload')+'Загрузить прайс','','ghost'))+
     `<section class="quote-workspace"><div class="table-toolbar">${search(u.q,'Модель устройства',true)}</div>
-      <div id="parts-model">${u.q.trim()?modelCatalog(s,u.q,u.detailSearch||'',u):start}</div></section>`;
+      <div id="parts-model">${u.q.trim()?modelCatalog(s,u.q,u.detailSearch||'',u):start+filePrices(s.catalog,u)}</div></section>`;
 }
 
 export function clientGroups(s){return groupedClients(s);}
