@@ -158,6 +158,12 @@ await testPreview(async origin=>{
           const {importForm}=await import('/remobile/forms.js');
           document.querySelector('#drawer-body').innerHTML=importForm();
         });
+        await page.waitForSelector('#catalog-csv',{state:'attached'});
+        if(!baseline){
+          assert(await page.locator('#catalog-csv').isHidden());
+          assert(await page.locator('[form=catalog-import-form][type=submit]').isDisabled());
+          await page.click('#catalog-import-form .file-source summary');
+        }
         await page.waitForSelector('#catalog-csv');
         await shoot('import');
         assert.deepEqual(errors,[]);
