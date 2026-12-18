@@ -1,4 +1,5 @@
 import {mobileOrders} from './mobile-orders.js';
+import {canManagePortal,feedbackButton} from './portal-staff.js';
 import {columns,normalizeColumns,ordered,columnMenu,nestedFields,additionalFields,columnLayout} from './order-columns.js';
 export {loadOrderColumns,changeOrderColumns,moveOrderColumn} from './order-columns.js';
 import {matchOrder,emphasize,orderFilters,groupName} from './order-filter.js';
@@ -124,7 +125,7 @@ export function ordersView(s,u){
   if(s.deletedOrders?.length)tabs.push(['deleted','Удалённые',s.deletedOrders.length]);
   const archiveStatus=u.archiveReady?'':u.archiveError||'Загружаем историю заказов…';
   const header=`<div class="orders-titlebar">
-    <h1>Заказы</h1><p class="order-archive-status" role="status">${e(archiveStatus)}</p>${btn('export-orders',deskIcon('export')+'Экспорт','','ghost')}</div>`;
+    <h1>Заказы</h1><p class="order-archive-status" role="status">${e(archiveStatus)}</p>${canManagePortal(u.session,u.mode)?feedbackButton():''}${btn('export-orders',deskIcon('export')+'Экспорт','','ghost')}</div>`;
   const toolbar=`<div class="orders-tools">${btn('intake',deskIcon('plus')+'Создать','',u.showFilters&&u.presetEditor?'':'primary')}
     <div class="search-field desk-search"${u.lookup?' data-lookup="true"':''}>${deskIcon('search')}<input id="main-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Поиск" value="${e(u.q)}" placeholder="Поиск..." title="Номер, клиент, телефон, устройство, серийный номер, работа или деталь" autocomplete="off">
       <button type="button" class="icon-button ghost desk-icon-button desk-search-clear" data-action="clear-order-search" aria-label="Очистить поле поиска">${deskIcon('close')}</button></div>

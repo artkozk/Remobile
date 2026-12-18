@@ -6,6 +6,7 @@ import {mountSmart48} from './smart48-status.js';
 import {installTransfer} from './transfer.js';
 import {prepareTables} from './table-labels.js';
 import {applyAccess,mountStaff,canPage} from './staff.js';
+import {canManagePortal,mountPortal} from './portal-staff.js';
 import {saleForm,readSaleDraft,salePayload,refreshSaleTotals,refreshSaleRefund,saleDetail,saleRefundForm,saleReceipt} from './sales-ui.js';
 import {canonicalDevice} from './device-model.js';
 import {serviceOptions} from './device-types.js';
@@ -202,7 +203,9 @@ function show(config){
     if(order?.device)void lookupSuppliers(order.device,order.id);
   }
 }
-function close(){if(busy||!dialog.open)return;stopSupplierRequest();dialog.close();open=null;navigation.leave();}
+let disposePortal;
+window.addEventListener('pagehide',()=>disposePortal?.());
+function close(){if(busy||!dialog.open)return;stopSupplierRequest();disposePortal?.();disposePortal=null;dialog.close();open=null;navigation.leave();}
 function stopSupplierRequest(){clearTimeout(supplierTimer);stopIntakeRecommendations();supplierRequest++;supplierController?.abort();publicLoading=false;ui.publicLoading=false;}
 function refreshIntake(form){
   if(!form?.isConnected)return;
@@ -258,10 +261,16 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   if(open.type.startsWith('finance-')&&open.type!=='finance-reverse')html=financeForm(state,open.type.slice(8));
   if(open.type==='report-detail')html=reportDetail(state,ui,open,frame);
   if(open.type==='import')html=importForm();if(open.type==='client')html=clientDetail(state,open.key);if(open.type==='activity')html=activityDetail(state,ui.session);if(open.type==='help')html=helpDetail(ui.session);
+  const portal=canManagePortal(ui.session,mode);
+  if(open.type==='portal-feedback')html=portal
+    ?frame('Заявки с сайта','Сначала новые · время московское','<section class="portal-inbox" aria-label="Входящие заявки"></section>')
+    :frame('Доступ закрыт','','Обновите рабочую базу.');
   const preserveScroll=drawer.dataset.view===open.type?drawer.querySelector('.drawer-content')?.scrollTop:0;
+  disposePortal?.();
   closeChoices();drawer.innerHTML=html;
   applyAccess(drawer,ui.session);
   drawer.dataset.view=open.type;drafts.restore();
+  disposePortal=portal?mountPortal(drawer,o):null;
   if(open.type==='import')previewFile(drawer.querySelector('#catalog-csv'),state.catalog);
   showIntakeDate(drawer.querySelector('.intake-compact input[name=dueAt]'));
   if(open.type==='intake'||open.type==='edit'){
@@ -455,6 +464,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='refresh'){await load();if(open)renderDrawer();if(!loadError)toast('Общая база обновлена');}
   else if(a==='mobile'||a==='mobile-close')toggleMobile(a==='mobile'&&!ui.mobile);
   else if(a==='close')close();
+  else if(a==='portal-feedback'&&canManagePortal(ui.session,mode))show({type:'portal-feedback'});
   else if(a==='intake')show({type:'intake'});
   else if(a==='order'||a==='order-edit')show({type:a==='order'?'order':'edit',id,
     tab:open?.id===id?open.tab:undefined,record:open?.record?.id===id?open.record:undefined});
