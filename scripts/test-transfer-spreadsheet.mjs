@@ -1,5 +1,5 @@
-// Optional cross-engine acceptance. The independent reader receives synthetic
-// CSV through stdin and writes the result in memory. No live database or file.
+// Optional cross-engine acceptance with synthetic CSV and in-memory SQLite.
+// Default: stdin/stdout via pandas. Use --jspreadsheet for a real CSV download.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -29,10 +29,72 @@ const files={
   catalog:'supplier;sku;name;price;stock\r\nСинтетический;12E04;Деталь;123,45;0',
 };
 function viaSpreadsheet(csv){
-  for(const [a,b] of [[0,239],[1,187],[2,191]])assert.equal(csv[a],b,'UTF-8 BOM');
   const result=spawnSync(process.env.REMOBILE_TEST_PYTHON||'python',['-I','-B','-c',reader],{input:csv,maxBuffer:2**20});
   if(result.status!==0)throw new Error('Требуется Python 3 с pandas. '+(result.stderr?.toString()||result.error));
   return result.stdout;
+}
+// Optional isolated Jspreadsheet CE acceptance. Only synthetic exports are
+// supplied to the engine. All network requests are intercepted in memory.
+async function startEditor(){
+  const {chromium}=await import('playwright-core');
+  const {readFile}=await import('node:fs/promises');
+  const {join}=await import('node:path');
+  const modules=process.env.JSPREADSHEET_MODULES;
+  assert(modules,'Set JSPREADSHEET_MODULES to the isolated node_modules directory (docs/transfer.md).');
+  const browser=await chromium.launch({
+    executablePath:process.env.BROWSER_PATH||undefined,headless:true,args:['--disable-background-networking'],
+  });
+  async function openSheet(csv){
+    const context=await browser.newContext({locale:'ru-RU',acceptDownloads:true,serviceWorkers:'block'});
+    await context.route('**/*',route=>{
+      const url=route.request().url();
+      if(url==='https://sheet.invalid/')return route.fulfill({contentType:'text/html',body:'<div id="grid"></div>'});
+      if(url==='https://sheet.invalid/fixture.csv')return route.fulfill({contentType:'text/csv;charset=utf-8',body:csv});
+      return route.abort();
+    });
+    const page=await context.newPage();
+    page.setDefaultTimeout(7500);
+    await page.goto('https://sheet.invalid/');
+    for(const file of ['jsuites/dist/jsuites.js','@jspreadsheet/formula/dist/index.js','jspreadsheet-ce/dist/index.js']){
+      await page.addScriptTag({path:join(modules,file)});
+    }
+    await page.evaluate(()=>{
+      window.sheet=jspreadsheet(document.querySelector('#grid'),{
+        csv:'/fixture.csv',csvDelimiter:';',csvHeaders:false,parseFormulas:true,copyCompatibility:true,
+        onload(){window.loaded=true;},
+      });
+    });
+    await page.waitForFunction(()=>window.loaded===true);
+    return page;
+  }
+  async function save(kind,csv){
+    const page=await openSheet(csv);
+    const original=await page.evaluate(()=>window.sheet.getData());
+    if(kind==='clients'){
+      const literal=await page.evaluate(()=>window.sheet.getValue('B3',true));
+      assert.equal(literal,"'=1+1",'Formula-like customer name must remain text.');
+    }
+    if(kind==='stock'){
+      assert.equal(original[0][6],'Количество');
+      assert.equal(original[1][6],'2');
+      // Observe a change first, then compute the original quantity for export.
+      const computed=await page.evaluate(()=>['=2+7','=1+1'].map(formula=>{
+        window.sheet.setValue('G2',formula);
+        return String(window.sheet.getValue('G2',true));
+      }));
+      assert.deepEqual(computed,['9','2'],'The calculation engine must be active.');
+    }
+    const [download]=await Promise.all([
+      page.waitForEvent('download'),page.evaluate(()=>window.sheet.download(false)),
+    ]);
+    const result=await readFile(await download.path());
+    await page.context().close();
+    const reopened=await openSheet(result);
+    assert.deepEqual(await reopened.evaluate(()=>window.sheet.getData()),original,kind+' reopened by Jspreadsheet');
+    await reopened.context().close();
+    return result;
+  }
+  return {save,close:()=>browser.close()};
 }
 const source=openDatabase(':memory:'),target=openDatabase(':memory:');
 const mode='real',actor='qa';
@@ -60,7 +122,9 @@ async function apply(db,kind,file){
   assert.deepEqual([repeated.errors,repeated.duplicates,repeated.inserted,repeated.ticket],[0,review.inserted,0,undefined]);
   assert.deepEqual(await current(db),after);
 }
+let editor;
 try{
+  if(process.argv.includes('--jspreadsheet'))editor=await startEditor();
   await current(source);
   const start=await current(target);
   await mutateWorkspace(target,mode,{requestId:randomUUID(),revision:start.revision,command:{type:'finance.contribution',
@@ -69,7 +133,9 @@ try{
   for(const [kind,input] of Object.entries(files)){
     await apply(source,kind,input);
     const raw=await request(source,kind,'export');
-    const converted=viaSpreadsheet(raw);
+    assert.deepEqual(raw.subarray(0,3),Buffer.from([239,187,191]),'UTF-8 BOM');
+    const converted=editor?await editor.save(kind,raw):viaSpreadsheet(raw);
+    assert(!converted.equals(raw),kind+': expected a rewritten CSV.');
     await apply(target,kind,converted);
     const before=await current(target);
     const direct=await request(target,kind,'preview',raw);
@@ -98,7 +164,8 @@ try{
   assert.equal(state.catalog[0].sku,'12E04');
   assert.equal(state.catalog[0].stock,0);
   assert.equal(state.catalog[0].price,12345);
-  console.log('Spreadsheet CSV OK: four imports, safe text and identifiers, unchanged cash, no duplicate receipts.');
+  console.log(editor?'Jspreadsheet CE':'pandas','CSV OK: four imports, safe text and identifiers, unchanged cash, no duplicate receipts.');
 }finally{
   source.close();target.close();
+  await editor?.close();
 }
