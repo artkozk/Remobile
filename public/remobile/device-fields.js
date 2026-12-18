@@ -8,7 +8,7 @@ export function orderDeviceFields(order,prefix,{type=order?.deviceType||'Сма�
   return field('Тип устройства',`<select name="deviceType" id="${prefix}-device-type">${options(types,type)}</select>`)
     +field('Серийный номер / IMEI',input('serial',order?.serial,'text','maxlength="100"'))
     +field('Марка',deviceField(prefix+'-brand',brand,'Например, Samsung',{name:'brand',label:'Марка',kind:'brand'}))
-    +field('Модель',deviceField(prefix+'-device',model,'Например, Galaxy A54',{label:'Модель'}))
+    +field('Модель',deviceField(prefix+'-device',model,'Galaxy A52 или SM-A525F',{label:'Модель'}))
     +field('Неисправность',input('fault',order?.fault,'text','maxlength="1000" placeholder="Со слов клиента"'))
     +field('Внешний вид',input('appearance',order?.appearance??order?.condition??appearanceDefault,'text','maxlength="400" placeholder="Например, скол на рамке"'))
     +field('Цвет',input('color',order?.color,'text','maxlength="60"'))
