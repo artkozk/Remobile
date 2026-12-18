@@ -1,3 +1,4 @@
+import {deviceSearchVariants,keyboardVariants} from './device-model.js';
 import {norm,rub} from './shared.js';
 import {groupedClients,phoneKey} from './transfer-data.js';
 import {e} from './ui-utils.js';
@@ -24,7 +25,9 @@ function stockIndex(state){
     if(free<=0)continue;
     const price=part.retailKopeks>0?part.retailKopeks:part.saleKopeks>part.unitCost?part.saleKopeks:null;
     const {id,name,sku,model,location}=part;
-    stock.set(id,{id,name,sku,model,location,free,price,keys:[sku,name,model,location].map(norm)});
+    const keys=[sku,name,model,location].map(norm);
+    const aliases=[...new Set([name,model].filter(Boolean).flatMap(value=>deviceSearchVariants(value)).map(norm))];
+    stock.set(id,{id,name,sku,model,location,free,price,keys,aliases});
   }
   return index.stock=stock;
 }
@@ -62,18 +65,40 @@ function stockSummary(item,free){
   return [item.sku&&'Арт. '+item.sku,item.location,'Свободно '+free+' шт.'].filter(Boolean).join(' · ');
 }
 
+function searchTerms(value){
+  const query=norm(value);
+  // A formatted phone or SKU is one identifier. Do not scatter its fragments
+  // across unrelated name and model fields when matching the same item.
+  const words=/^[\d\s()+-]+$/.test(value)?[query]:value.trim().split(/\s+/u).map(norm).filter(Boolean);
+  return {query,words};
+}
+
+function matchRank(keys,{query,words}){
+  if(!query||keys.includes(query))return 0;
+  if(keys.some(key=>key.startsWith(query)))return 1;
+  if(keys.some(key=>key.includes(query)))return 2;
+  if(words.length>1&&words.every(word=>keys.some(key=>key.includes(word))))return 3;
+  return -1;
+}
+
 // Match only fields visible on the form, never supplier offers or part costs.
 export function saleSuggestions(state,session,kind,value,used=new Map(),limit=12){
   if(!canPage(session,'sales')||kind==='stock'&&!canPage(session,'stock')||kind==='customer'&&!canPage(session,'clients'))return [];
-  const query=norm(value),words=String(value).trim().split(/\s+/u).map(norm).filter(Boolean);
-  if(!query&&(kind==='customer'||value.trim()))return [];
+  const direct=searchTerms(value);
+  if(!direct.query&&(kind==='customer'||value.trim()))return [];
+  const variants=(kind==='stock'?deviceSearchVariants(value):keyboardVariants(value)).map(searchTerms).filter(t=>t.query);
   const source=kind==='stock'?stockIndex(state).values():kind==='customer'?customers(state):services(state);
-  const hits=[[],[],[]];
+  const hits=Array.from({length:6},()=>[]);
   for(const item of source){
     if(item.id&&item.free<=(used.get(item.id)||0))continue;
-    const keys=item.keys;
-    const rank=!query||keys.includes(query)?0:keys.some(key=>key.startsWith(query))?1:
-      keys.some(key=>key.includes(query))||words.every(word=>keys.some(key=>key.includes(word)))?2:-1;
+    // Exact SKU wins even if a different product has that model name.
+    let rank=matchRank(item.keys,direct);
+    if(rank>=0){
+      if(direct.query&&item.id&&item.keys[0]!==direct.query)rank++;
+    }else{
+      const keys=item.aliases?[...item.keys,...item.aliases]:item.keys;
+      if(variants.some(term=>matchRank(keys,term)>=0))rank=5;
+    }
     if(rank<0||hits[rank].length>=limit)continue;
     const {id,name,price,model}=item;
     const detail=id?stockSummary(item,item.free-(used.get(id)||0)):item.detail;
