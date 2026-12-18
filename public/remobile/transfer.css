@@ -20,3 +20,20 @@
   .transfer-toolbar > .btn { flex: 1 1 auto; }
   .transfer-toolbar .file-name { flex: 1; min-width: 0; }
 }
+
+#migration-review:not(:empty) {
+  max-width: 680px;
+  margin-top: var(--s3);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#migration-review h3 { font-weight: 600; margin: 0; }
+#migration-review ul { margin-block: var(--s2); padding-inline-start: 18px; font-variant-numeric: tabular-nums; }
+#migration-review p { color: var(--text-secondary); margin-bottom: var(--s3); }
+#migration-review .row-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+@media (max-width: 460px) {
+  #migration-review .btn { flex: 1 1 100%; }
+  .archive-load .file-name { min-width: 0; overflow-wrap: anywhere; }
+}

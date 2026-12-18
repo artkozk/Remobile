@@ -134,6 +134,7 @@ function parseOrder(r,now){
   if(issuedAt&&issuedAt<createdAt)fail('Дата выдачи раньше приёма.');
   const priceConfirmed=fold(r.total)!==fold(pendingQuote);
   if(!priceConfirmed&&status==='issued')fail('Для выданного ремонта нужна согласованная сумма.');
+  if(status==='issued'&&!r.paid)fail('Для выданного заказа укажите «Оплачено, ₽» или явный 0, если оплаты не было.');
   const agreedKopeks=priceConfirmed?money(r.total,'Сумма'):null,importedPaidKopeks=money(r.paid||'0','Оплачено');
   const refundedAfterIssue=money(r.refundedAfterIssue||'0','Возвращено после выдачи');
   if(refundedAfterIssue&&status!=='issued')fail('Возврат после выдачи доступен только для выданных заказов.');

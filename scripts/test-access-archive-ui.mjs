@@ -124,14 +124,31 @@ try{
   // E06. Feed the exact same archive twice. Importing initial stock is allowed once.
   await page.setViewportSize({width:1280,height:720});
   await nav('archive');
-  const upload=async()=>{
+  const upload=async(action)=>{
+    const rows=()=>db.sqlite.prepare('SELECT count(*) AS n FROM remobile_legacy').get().n;
+    const before=rows();
     const loaded=page.waitForResponse(r=>r.url().includes('/api/workspace')&&r.request().method()==='GET');
     await page.locator('#migration-bundle').setInputFiles({name:'sample.json',mimeType:'application/json',
       buffer:Buffer.from(JSON.stringify(bundle))});
+    if(action!=='repeat'){
+      await page.waitForSelector('[data-archive-apply]');
+      assert.equal(rows(),before);
+      assert.match(await page.locator('#migration-review').innerText(),/Склад · добавить 1/);
+      if(action==='cancel')await page.setViewportSize({width:320,height:780});
+      assert(await page.locator('[data-archive-cancel]').evaluate(button=>button===document.activeElement));
+      for(const name of ['apply','cancel']){
+        const box=await page.locator('[data-archive-'+name+']').boundingBox();
+        assert(box&&box.x>=0&&box.x+box.width<=page.viewportSize().width,'Confirmation should fit the viewport.');
+      }
+      await screenshot(action==='cancel'?'archive-review-mobile':'archive-review');
+      await click(action==='cancel'?'[data-archive-cancel]':'[data-archive-apply]');
+    }
     assert.equal((await loaded).status(),200);
+    if(action==='cancel'){assert.equal(rows(),0);await page.setViewportSize({width:1280,height:720});return;}
     await page.locator('.archive-toolbar').getByText(/Заказы 1.*Транзакции 1.*Остатки 1/).waitFor();
   };
-  await upload();
+  await upload('cancel');
+  await upload('apply');
   await page.locator('#archive-kind').selectOption('orders',{force:true});
   await page.locator('#archive-results [data-id="'+orderId+'"]').waitFor();
   await page.locator('#main-search').fill('72191');
@@ -152,7 +169,7 @@ try{
   await click('[data-action=status-filter][data-status=all]');
   await page.locator('.orders-table tbody tr[data-id="'+orderId+'"]').waitFor();
   await nav('archive');
-  await upload();
+  await upload('repeat');
   const {state:live}=await current(),{state:combined}=await loadWorkspace(db,'real',true);
   assert.deepEqual(live.transactions,initial.transactions);
   assert.deepEqual(live.movements,initial.movements);
