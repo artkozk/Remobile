@@ -17,7 +17,7 @@ if not exist "%HOME_PREVIEW%scripts\preview.mjs" (
   exit /b 1
 )
 set "PREVIEW_PORT=%~1"
-if not defined PREVIEW_PORT set "PREVIEW_PORT=12181"
+if not defined PREVIEW_PORT set "PREVIEW_PORT=12182"
 "%PREVIEW_RUNTIME%" "%HOME_PREVIEW%scripts\preview.mjs" "%PREVIEW_PORT%"
 if errorlevel 1 (
   pause
