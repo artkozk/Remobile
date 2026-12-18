@@ -1,0 +1,163 @@
+/* Follow the available table width, including sidebars, gutters and zoom. */
+.order-desk .orders-scroll { container-name: order-queue; }
+.order-desk .orders-table td.mobile-order { display: none; }
+
+@container order-queue (width < 680px) {
+  .order-desk .orders-table tbody tr {
+    grid-template-columns: fit-content(36%) minmax(0,1fr) min(48%,132px);
+    align-items: center;
+    gap: 0 8px;
+    padding: 0 8px 4px;
+    border-color: var(--border);
+  }
+  .order-desk .orders-table tbody td,
+  .order-desk .orders-table .desk-cell-label,
+  .order-desk .orders-table .order-nested,
+  .order-desk .orders-table .desk-order-number .urgent { display: none; }
+  .order-desk .orders-table tbody td.mobile-order,
+  .order-desk .orders-table tbody td[data-column="number"],
+  .order-desk .orders-table [data-column="number"] :is(.desk-cell-value,.desk-order-number) { display: contents; }
+
+  .order-desk .orders-table .order-link {
+    grid-area: 1 / 1;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    font: 500 14px/20px var(--font);
+    font-variant-numeric: tabular-nums;
+  }
+  .order-desk .orders-table .order-link::before { content: "№"; }
+  .order-desk .orders-table .mobile-order-device {
+    grid-area: 1 / 2 / 2 / -1;
+    min-inline-size: 0;
+    font: 500 15px/20px var(--font);
+    overflow-wrap: anywhere;
+  }
+  .order-desk .orders-table tr:has(.desk-contact-icon) .mobile-order-device { margin-inline-end: 52px; }
+  .order-desk .orders-table .mobile-order-urgent { color: var(--danger); font-size: 13px; }
+  .order-desk .orders-table .desk-contact-icon {
+    grid-area: 1 / 3;
+    justify-self: end;
+    inline-size: 44px;
+    block-size: 44px;
+  }
+  .order-desk .orders-table .desk-contact-icon .desk-icon { inline-size: 18px; block-size: 18px; }
+
+  .mobile-order-details {
+    display: grid;
+    grid-area: 2 / 1 / 3 / 3;
+    min-inline-size: 0;
+    gap: 4px;
+    font: 400 13px/18px var(--font);
+  }
+  .mobile-order-client span,.mobile-order-due {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .mobile-order-client span,.mobile-order-due time { white-space: nowrap; }
+  .order-desk .orders-table tbody td[data-column="status"],
+  .order-desk .mobile-order-stage { grid-area: 2 / 3; }
+  .order-desk .orders-table tbody td[data-column="status"] { display: block; padding: 8px 0 0; }
+  .order-desk .mobile-order-stage { justify-self: end; }
+
+  /* Keep the colored label compact while giving its button the entire touch area. */
+  .order-desk .orders-table td[data-column="status"] .stage-trigger {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    padding-block: 12px;
+    isolation: isolate;
+    background: transparent;
+  }
+  .order-desk .orders-table td[data-column="status"] .stage-trigger::before {
+    content: "";
+    position: absolute;
+    inset: 8px 0;
+    z-index: -1;
+    background: var(--tone-bg,var(--status-closed));
+    border-radius: var(--radius-status);
+  }
+  .order-desk .orders-table :is(.stage-trigger,.stage-label) { vertical-align: middle; }
+  .order-desk .orders-table :is(tr,.order-link,.desk-contact-icon,.stage-trigger):focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: -2px;
+  }
+
+  .mobile-order-money {
+    grid-area: 3 / 1 / 4 / -1;
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    min-inline-size: 0;
+    color: var(--text-secondary);
+    font: 400 12px/18px var(--font);
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  .mobile-order-money bdi { display: inline-block; max-inline-size: 100%; }
+  .mobile-order-balance {
+    margin-inline-start: auto;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .mobile-order-balance.overpaid { color: var(--warning); }
+}
+
+/* The toolbar is a sibling of the scrolling container, with 12px page insets. */
+@media (width < 704px) {
+  .order-desk .desk-mobile-menu,
+  .order-desk .desk-column-menu .desk-icon-button,
+  .order-desk .desk-search .desk-search-clear {
+    inline-size: 44px;
+    min-block-size: 44px;
+  }
+  /* Keep the same title origin as adjacent sections. Extend hit areas into
+     the outside 12px gutter and leave space for them in the sticky header. */
+  .order-desk .desk-mobile-menu { margin: -6px 0 0 -6px; }
+  .order-desk .orders-titlebar .btn { margin-block-start: -6px; }
+  .order-desk .orders-titlebar h1 { line-height: 32px; }
+  .order-desk .workspace-mobile-bar { inset-block-start: 6px; }
+  .order-desk .orders-titlebar {
+    margin-block-end: 4px; min-block-size: 44px; box-shadow: 0 -6px 0 var(--canvas);
+    inset-block-start: 6px; row-gap: 0;
+  }
+  /* The archive response usually arrives after the active queue. Share its
+     progress line with the lower title gutter so the first row stays put. */
+  .order-desk .orders-titlebar .order-archive-status:not(:empty) {
+    order: 2; flex: 1 1 100%; max-inline-size: none;
+    margin-block-start: -10px; padding-inline-start: 42px; line-height: 16px;
+  }
+  .order-desk .orders-titlebar .order-archive-status:not(:empty) + .btn { margin-inline-start: auto; }
+  .order-desk .orders-tools { gap: 4px 8px; margin-block-end: 4px; }
+  .order-desk .orders-tools .desk-search input { font-size: 16px; padding-inline-end: 44px; }
+  .order-desk .desk-search .desk-search-clear { inset: 0 0 auto auto; }
+  .order-desk .orders-workspace :is(.btn,.orders-tab,.choice-trigger,#main-search),
+  .desk-stage-popover .stage-menu-item { min-block-size: 44px; }
+  .order-desk .orders-footer .btn { min-inline-size: 44px; }
+  .order-desk .columns-editor .column-setting { grid-template-columns: minmax(0,1fr) 60px 44px 44px; }
+  .order-desk .columns-editor .column-setting :is(.check-line,.link-button,[type=number]) { min-block-size: 44px; }
+  .order-desk .orders-tools .orders-tab { padding-inline: 0; justify-content: center; white-space: normal; }
+  .order-desk .orders-tools .orders-tabs {
+    display: grid;
+    grid-template-columns: repeat(5,minmax(0,1fr));
+    gap: 0 4px;
+  }
+  .order-desk .orders-tools .orders-tabs:has(> :nth-child(6)) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .order-desk .orders-tools .orders-tabs:has(> :nth-child(7)) { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .order-desk .orders-tabs:has(> :nth-child(7)) .orders-tab { grid-column: span 2; }
+  .order-desk .orders-tabs:has(> :nth-child(7)) .orders-tab:nth-child(n+4) { grid-column: span 3; }
+}
+@media (width < 476px) {
+  .app-shell.order-desk .desk-search { order: 1; flex-basis: 100%; }
+  .order-desk .orders-tools .orders-tabs { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .order-desk .orders-tools .orders-tabs:has(> :nth-child(5):last-child) {
+    grid-template-columns: repeat(6,minmax(0,1fr));
+  }
+  .order-desk .orders-tabs:has(> :nth-child(5):last-child) .orders-tab { grid-column: span 2; }
+  .order-desk .orders-tabs:has(> :nth-child(5):last-child) .orders-tab:nth-child(n+4) { grid-column: span 3; }
+}
+@media (width < 704px) and (height <= 480px) {
+  .order-desk :is(.workspace-mobile-bar,.orders-titlebar) { inset-block-start: auto; }
+}
