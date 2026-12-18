@@ -11,7 +11,7 @@ const options=process.argv.slice(2);
 if(options.some(v=>!['--xlsx','--spreadsheet'].includes(v)))throw Error('Use --xlsx and/or --spreadsheet.');
 const cases=[
   ...(options.includes('--spreadsheet')?['test-transfer-spreadsheet']:[]),
-  ...(options.includes('--xlsx')?['test-prepare-livesklad.py']:[]),
+  ...(options.includes('--xlsx')?['test-prepare-livesklad.py','test-livesklad-volume.py']:[]),
   'test-loopback-release','test-first-launch','test-session','test-local-sessions','test-staff','test-staff-ui',
   'test-registration','test-registration-ui','test-service-flow','test-shift-ui','test-workshop-ui',
   'test-action-priority','test-issue','test-opening-shift','test-sale-refunds','verify-sale-refunds','test-repair-quotes',
