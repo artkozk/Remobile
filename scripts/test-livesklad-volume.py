@@ -1,9 +1,9 @@
-"""Build three entirely synthetic workbooks, then exercise the in-memory CRM."""
+"""Exercise the in-memory CRM and optionally a four-workbook SQLite cutover."""
 from pathlib import Path
 import json
 import sqlite3
 import sys
-from subprocess import run
+from subprocess import DEVNULL, run
 from tempfile import TemporaryDirectory
 from openpyxl import Workbook
 from prepare_livesklad import review, save
@@ -20,6 +20,36 @@ def generate(folder, name, headers, rows):
     path = folder / (name + '.xlsx')
     book.save(path)
     return path
+
+
+def check_clients_cutover(folder, database, previous_revision):
+    """Combine contacts without orders with contacts already known from repairs."""
+    path = generate(folder, 'contacts', 'Имя|Телефон|Внешний ID|Покупатель|Поставщик', [
+        ['Без ремонта', '+7 000 000-01-17', '00027', 'Да', 'Нет'],
+        ['С двойной ролью', '+7 000 000-01-18', '00028', 'Да', 'Да'],
+        ['Только поставщик', '+7 000 000-01-19', '00029', 'Нет', 'Да'],
+        ['Учебный клиент 3099', '80000000120', '00030', 'Да', 'Нет'],
+    ])
+    clients = folder / 'clients.csv'
+    run([sys.executable, '-B', '-X', 'utf8', str(here / 'prepare_livesklad_clients.py'),
+         '--clients', str(path), '--output', str(clients)], check=True, stdout=DEVNULL)
+    cmd = ['node', str(here / 'live-clients-cutover.mjs'), '--db', str(database), '--csv', str(clients)]
+
+    def invoke(*args):
+        return json.loads(run(cmd + list(args), capture_output=True, check=True).stdout)
+
+    plan = invoke()
+    assert plan['status'] == 'preview' and plan['revision'] == previous_revision
+    assert plan['count'] == 3 and plan['inserted'] == 2 and plan['duplicates'] == 1
+    assert plan['duplicateLines'] == [4] and plan['records'] == 10270
+    result = invoke('--apply', '--revision', str(plan['revision']), '--sha256', plan['sha256'],
+                    '--archive-sha256', plan['archiveSha256'])
+    assert result['status'] == 'applied' and all(result['checks'].values())
+    replay = invoke()
+    assert replay['status'] == 'unchanged' and replay['duplicates'] == 3
+    assert replay['revision'] == previous_revision + 1 and replay['existingClients'] == 2
+    assert replay['archiveSha256'] == plan['archiveSha256']
+    print('Contacts: 2 new, 1 archived match, 1 supplier excluded, no repeat changes.')
 
 
 def check_private_cutover(folder, payload):
@@ -53,6 +83,7 @@ def check_private_cutover(folder, payload):
     second = invoke()
     assert second['status'] == 'unchanged'
     assert sum(r['duplicates'] for r in second['sections']) == 10270
+    check_clients_cutover(folder, database, applied['revision'])
     with sqlite3.connect(database) as db:
         assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
         assert db.execute('SELECT COUNT(*) FROM remobile_legacy').fetchone()[0] == 10270
@@ -70,7 +101,8 @@ with TemporaryDirectory(prefix='remobile-volume-') as tmp:
         'Номер заказа|Статус|Имя|Дата создания|Сумма заказа|Оплачено по заказу|Телефон|Тип устройства|'
         'Марка|Модель|Серийный номер / IMEI|Неисправность|Мастер|Выполненные работы|Установленные запчасти',
         ([str(10000+i), 'Выдан' if i >= 20 else 'Готов', 'Учебный клиент '+str(i),
-          '01.12.2026 10:00', 4500, 4500 if i >= 20 else 1200, '+7 000 000-00-00',
+          '01.12.2026 10:00', 4500, 4500 if i >= 20 else 1200,
+          '+7 000 000-01-20' if i == 3099 else '+7 000 000-00-00',
           'Телефон', 'Учебный', 'Тест 15', f'000000{i:05}', 'Не заряжается', 'Приёмщик',
           'Диагностика, чистка контактов и замена разъёма', 'Разъём для учебного устройства']
          for i in range(3100)))
