@@ -22,8 +22,7 @@ const movementNames={
 };
 
 function stockTable(s,rows){
-  if(!rows.length)return empty('Запчасти не найдены','Проверьте поиск и фильтр остатка.');
-  return `<div class="table-scroll stock-scroll"><table><thead><tr><th>Деталь / артикул</th><th>Расположение</th>
+  return `<div class="table-scroll stock-scroll stock-balance"><table><thead><tr><th>Деталь / артикул</th><th>Расположение</th>
     <th class="numeric">Остаток</th><th class="numeric">Резерв</th><th class="numeric">Доступно</th>
     <th class="money">Закупка</th><th class="money">Для клиента</th><th><span class="sr-only">Действия</span></th></tr></thead>
     <tbody>${rows.map(p=>{
@@ -32,7 +31,7 @@ function stockTable(s,rows){
         <td>${e(p.location)}</td><td class="numeric">${p.quantity}</td><td class="numeric">${reserved(s,p.id)||'—'}</td>
         <td class="numeric">${free<=p.minStock?badge(free,'orange'):free}</td><td class="money">${rub(p.unitCost)}</td>
         <td class="money">${rub(p.saleKopeks)}</td><td>${btn('stock-detail','Открыть',orderAttrs(p.id),'sm ghost')}</td></tr>`;
-    }).join('')}</tbody></table></div>`;
+    }).join('')}</tbody></table>${rows.length?'':empty('Запчасти не найдены','Проверьте поиск и фильтр остатка.')}</div>`;
 }
 
 function movementTable(rows){
@@ -267,7 +266,7 @@ export function overviewView(s,u){
       <div class="overview-side">${masterLoad(s,active)}
         <section class="panel"><div class="panel-heading"><h2>К оплате поставщикам</h2></div>
           <div class="panel-body surface-card overview-supplier"><strong class="money">${rub(supplyDue)}</strong>
-            ${btn('nav','Открыть закупки','data-page="purchases"','sm ghost')}</div></section>
+            ${btn('nav','К оплате','data-page="purchases" data-purchase-status="due"','sm ghost')}</div></section>
       </div>
     </div>
     ${currentMonthOverview(u)}

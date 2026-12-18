@@ -44,7 +44,7 @@ function addDraftPurchase(s,order,line,now){
   line.purchaseId=purchase.id;
 }
 function rememberDocument(s,o,kind){
-  const fields=['id','number','customer','phone','device','serial','kit','appearance','condition','fault','comment','master','status',
+  const fields=['id','number','customer','phone','device','serial','color','kit','appearance','condition','fault','comment','master','status',
     'createdAt','issuedAt','returnedAt','returnReason','dueAt','legacy','importSource','importedPaidKopeks','refundedAfterIssue',
     'laborKopeks','agreedKopeks','pricingMode','priceConfirmed','serviceId','workName','workCode','warranty','parts','workLines'];
   const order=Object.fromEntries(fields.filter(key=>o[key]!==undefined).map(key=>[key,o[key]]));

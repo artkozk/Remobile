@@ -23,7 +23,7 @@ function periodControls(ui,prefix){
 export function currentMonthOverview(u){
   const figures=u.overviewData?.totals;
   return `<section id="month-overview" aria-busy="${Boolean(u.overviewLoading)}"><div class="panel-heading">
-    <h2>Статистика за текущий месяц</h2>${btn('nav','Выбрать период','data-page="reports"','sm')}</div>
+    <h2>Статистика за текущий месяц</h2>${btn('nav','Выбрать период','data-page="reports" data-report-range="month"','sm')}</div>
     ${figures?`<dl class="stats-grid">${stat('Принято',figures.received,'По дате приёма')}${stat('Выдано',figures.issued,rub(figures.repairValue)+' по заказам')}
       ${stat('Продажи за вычетом возвратов',rub(figures.saleValue),countLabel(figures.sales,'продажа','продажи','продаж'))}${stat('Движение по кассам',rub(figures.cashIn-figures.cashOut),'По операциям этого месяца')}</dl>`
     :`<div class="stats-grid metric-placeholder" role="status"><p class="stat-card">${e(u.overviewError||'Обновляем месячную статистику…')}</p>${u.overviewError?'':'<span class="stat-card" aria-hidden="true"></span>'.repeat(3)}</div>`}</section>`;

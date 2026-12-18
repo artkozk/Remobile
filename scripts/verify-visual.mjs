@@ -33,7 +33,7 @@ async function check(browser, base, width, height) {
       const root = dialog || document;
       if (!dialog && document.querySelectorAll('.orders-table tbody tr').length) {
         const row = root.querySelector('.orders-table tbody tr');
-        if (row.offsetHeight < 58) issues.push('order row below 58px');
+        if (row.offsetHeight < 51) issues.push('order row below two 18px lines plus padding and divider');
       }
       const targets = [document.documentElement, ...root.querySelectorAll('.drawer-content, .order-card, .drawer-header, .drawer-footer, .stage-trigger, .stage-label, .order-stage, .orders-scroll, .table-scroll:has(.adaptive-table), .columns-editor, .choice-menu, .btn, .order-metric, .order-deadline, .order-paid, .desk-cell-value')];
       for (const el of targets) {
@@ -145,6 +145,11 @@ async function check(browser, base, width, height) {
     await page.waitForSelector('.orders-table tbody tr');
     await page.waitForSelector('.order-archive-status:empty', { state: 'attached' });
     await snap('orders');
+    if(process.env.VISUAL_CASE==='order-controls'){
+      await action('order-filters');await snap('filters');await action('order-filters');
+      await click('.columns-menu summary');await snap('columns');
+      return;
+    }
     await action('status-menu');
     await page.waitForSelector('#status-popover [role=menuitem]');
     await snap('status-menu');

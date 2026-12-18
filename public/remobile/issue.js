@@ -18,12 +18,13 @@ export function issueForm(state,order){
   const due=dueFor(state,order),stage=STATUS[order.status].label;
   const subtitle='Заказ №'+e(order.number)+' · '+e(order.device);
   const reason=blockingReason(order,due);
-  if(reason)return frame('Выдача устройства',subtitle,notice(reason),{back:order.id,
+  if(reason)return frame('Выдача устройства',subtitle,notice((due<0&&order.priceConfirmed!==false?'Переплата '+rub(-due)+'. ':'')+reason),{back:order.id,
     footer:order.priceConfirmed===false&&!isClosed(order)?btn('order-edit','Указать стоимость','data-id="'+e(order.id)+'"','primary'):''});
   const reserved=order.parts.reduce((n,line)=>n+(line.status==='reserved'?line.quantity:0),0);
   const split=name=>field(methodLabels[name]+', ₽',input(name,'','text','inputmode="decimal" autocomplete="off" placeholder="0,00"'));
   const early=order.status!=='ready';
-  const content=`<div class="issue-summary">
+  const identity=[order.customer,order.phone,order.color,order.serial,order.kit&&'В комплекте '+order.kit,order.appearance||order.condition].filter(Boolean).map(e).join(' · ');
+  const content=`<p class="issue-identity">${identity}</p><div class="issue-summary">
       <div><span>Стоимость ремонта</span><strong>${rub(total(order))}</strong></div>
       <div><span>Уже оплачено</span><strong>${rub(paid(state,order.id))}</strong></div>
       <div><span>К получению</span><strong>${rub(due)}</strong></div>

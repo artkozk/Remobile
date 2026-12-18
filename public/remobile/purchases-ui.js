@@ -15,10 +15,11 @@ function receiveAction(b){
 
 export function purchasesView(s,u){
   const rows=s.purchases.filter(b=>{
-    const matches=u.purchaseStatus==='all'||u.purchaseStatus===b.status||u.purchaseStatus==='active'&&['draft','ordered','partial'].includes(b.status);
+    const due=['ordered','partial','received'].includes(b.status)&&purchaseTotal(b)>purchasePaid(s,b.id);
+    const matches=u.purchaseStatus==='due'&&due||u.purchaseStatus==='all'||u.purchaseStatus===b.status||u.purchaseStatus==='active'&&['draft','ordered','partial'].includes(b.status);
     return matches&&norm([b.supplier,b.reference,b.number,...b.lines.map(line=>line.name)].join(' ')).includes(norm(u.q));
   });
-  const tabs=[['active','Активные'],['draft','Черновики'],['received','Полученные'],['all','Все закупки']];
+  const tabs=[['active','Активные'],['draft','Черновики'],...(u.purchaseStatus==='due'?[['due','К оплате']]:[]),['received','Полученные'],['all','Все закупки']];
   return pageHeading('Закупки','')+`
     <div class="table-toolbar">${btn('nav',icon('search')+'Найти запчасть','data-page="parts"','primary')}${search(u.q,'Поставщик, номер, деталь')}
       <div class="tabs" aria-label="Закупки по статусу">${tabs.map(([key,label])=>`<button class="tab ${u.purchaseStatus===key?'active':''}" data-action="purchase-filter" data-status="${key}" aria-pressed="${u.purchaseStatus===key}">${label}</button>`).join('')}</div></div>
@@ -26,7 +27,9 @@ export function purchasesView(s,u){
       <tbody>${rows.map(b=>`<tr data-action="purchase-detail" ${attrs(b)}><td>${btn('purchase-detail',e(number(b)),attrs(b),'sm ghost')}<span class="cell-sub">${date(b.createdAt)}</span></td>
       <td><span class="cell-title">${e(b.supplier)}</span>${b.reference?`<span class="cell-sub">${e(b.reference)}</span>`:''}</td><td>${status(b)}</td><td>${b.eta?date(b.eta):'—'}</td>
       <td class="money">${rub(purchaseTotal(b))}</td><td class="money">${rub(purchasePaid(s,b.id))}</td><td>${receiveAction(b)}</td></tr>`).join('')}</tbody></table></div>`
-      :empty('Закупок в этом списке нет','Черновики появятся после выбора запчасти поставщика в заказе.')}`;
+      :u.q?empty('Закупки не найдены','Измените запрос или выберите «Все закупки».')
+      :u.purchaseStatus==='due'?empty('Все поставки оплачены','Нет задолженности по оформленным закупкам.')
+      :empty('Закупок в этом списке нет',s.purchases.length?'Выберите другой статус.':'Черновики появятся после выбора запчасти поставщика в заказе.')}`;
 }
 
 export function purchaseDetail(s,b){

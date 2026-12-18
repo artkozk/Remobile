@@ -136,7 +136,7 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
       // Local preview seed files under public/data must never be served here.
       if(!/^(?:remobile|fonts)\/[a-zA-Z0-9._-]+$|^favicon\.svg$/.test(relative))return new Response('Not found',{status:404});
       if(!file.startsWith(resolve(root)+'/')&&!file.startsWith(resolve(root)+'\\'))return new Response('Not found',{status:404});
-      const body=await readFile(file),type=({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'})[extname(file)]||'application/octet-stream';return new Response(body,{headers:{'Content-Type':type,'Cache-Control':'no-store'}});
+      const body=await readFile(file),type=({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.woff':'font/woff','.woff2':'font/woff2'})[extname(file)]||'application/octet-stream';return new Response(body,{headers:{'Content-Type':type,'Cache-Control':'no-store'}});
     }catch(error){
       if(error?.code==='ENOENT')return new Response('Not found',{status:404});
       if(error instanceof StaffError)return json({error:error.message,code:error.code},error.status);

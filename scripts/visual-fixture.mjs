@@ -60,7 +60,7 @@ const owner = {
 };
 const employee = { id: 'tech', username: 'tech', name: 'Тестовый мастер', role: 'technician', scope: 'own', enabled: true, sessions: 0 };
 const record = { id: 'r1', at: state.orders[0].createdAt, category: 'Оплата', description: 'Тестовое поступление', signedKopeks: 150000 };
-const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', woff2: 'font/woff2', json: 'application/json' };
+const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', woff: 'font/woff', woff2: 'font/woff2', json: 'application/json' };
 const server = createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://127.0.0.1');
   const json = data => res.writeHead(200, { 'Content-Type': mime.json }).end(JSON.stringify(data));
@@ -80,7 +80,7 @@ const server = createServer(async (req, res) => {
   if (pathname === '/api/suppliers/smart48/status') return json({ status: 'pending', channel: 'account' });
   if (pathname === '/api/suppliers') return json({ offers: [], suppliers: [] });
   const asset = pathname === '/' ? '/remobile/index.html' : pathname;
-  if (/^\/(remobile|fonts)\/[\w.-]+\.(js|html|css|svg|woff2|json)$/.test(asset)) {
+  if (/^\/(remobile|fonts)\/[\w.-]+\.(js|html|css|svg|woff2?|json)$/.test(asset)) {
     try {
       const file = await readFile(new URL('../public' + asset, import.meta.url));
       return res.writeHead(200, { 'Content-Type': mime[asset.split('.').at(-1)] }).end(file);

@@ -55,10 +55,11 @@ function documentHtml(s,o,kind,mode){
   const address=[st.city,st.address].filter(Boolean).join(', ');
   const company=act?`<div><b>${e(st.name)}</b><br>${e(address)}<br>Тел. ${e(st.phone)}</div>`:
     `<div class="receipt-contacts"><p><b>Исполнитель:</b> <span>${e(st.name)}</span></p><p><b>Адрес:</b> <span>${e(address)}</span></p><p><b>Телефон:</b> <span>${e(st.phone)}</span></p></div>`;
-  const client=`<div class="receipt-client">${intake?orderBarcode(o.number):''}<p><b>Заказчик:</b> <span>${e(o.customer)}</span></p><p><b>Телефон:</b> <span>${e(o.phone)}</span></p>${intake?'':`<p><b>Марка/модель:</b> <span>${e(o.device)}${o.serial?' ('+e(o.serial)+')':''}</span></p>`}</div>`;
+  const identification=[o.device,o.color,o.serial&&'('+o.serial+')'].filter(Boolean).map(e).join(' ');
+  const client=`<div class="receipt-client">${intake?orderBarcode(o.number):''}<p><b>Заказчик:</b> <span>${e(o.customer)}</span></p><p><b>Телефон:</b> <span>${e(o.phone)}</span></p>${intake?'':`<p><b>Марка/модель:</b> <span>${identification}</span></p>${o.kit?'<p><b>Комплектация:</b> '+e(o.kit)+'</p>':''}`}</div>`;
   const head=`${warranty?heading:''}<header class="receipt-head">${act?logo+company:company+logo}</header>${warranty?'':heading}${client}`;
   const advance=s.transactions.filter(t=>t.kind==='payment'&&t.orderId===o.id&&t.at===o.createdAt).reduce((n,t)=>n+t.amount,0);
-  const intakeDetails=`<p><b>Марка/модель:</b> ${e(o.device)}${o.serial?' ('+e(o.serial)+')':''}</p><p><b>Комплектация:</b> ${e(o.kit||'')}</p><p><b>Внешний вид:</b> ${e(o.appearance||o.condition||'')}</p><p><b>Причина ремонта со слов заказчика:</b> ${e(o.fault||'')}</p>
+  const intakeDetails=`<p><b>Марка/модель:</b> ${identification}</p><p><b>Комплектация:</b> ${e(o.kit||'')}</p><p><b>Внешний вид:</b> ${e(o.appearance||o.condition||'')}</p><p><b>Причина ремонта со слов заказчика:</b> ${e(o.fault||'')}</p>
     ${amountRow('Предоплата',o.legacy||o.importSource?o.importedPaidKopeks??paid(s,o.id):advance)}
     <p><b>Ориентировочная стоимость ремонта:</b> ${o.priceConfirmed===false?'Согласуем после диагностики':rub(total(o))}</p><p><b>Ориентировочная дата готовности:</b> ${o.dueAt?russianDate(o.dueAt):''}</p><p><b>Примечание:</b> ${e(o.comment||'')}</p>${printTerms(st.intakeTerms,defaultIntakeTerms)}`;
   const lines=orderLines(o);

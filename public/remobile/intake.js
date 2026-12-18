@@ -73,7 +73,7 @@ export function intakeFields(s,o){
     <div class="intake-order-type">${field('Тип заказа',`<select name="orderType">${options(orderTypes,o?.orderType||'Платный')}</select>`)}</div>
     ${section('person','Клиент',field(customerRequired?'Имя клиента *':'Имя клиента',input('customer',o?.customer,'text',`${customerRequired?'required':''} maxlength="120" autocomplete="off" ${o?'':'list="existing-clients"'}`))
       +field('Телефон',input('phone',o?.phone,'tel','maxlength="80" placeholder="+7…"'))
-      +advertisingSourceField(o?.advertisingSource))}
+      )}
     ${clients}
     ${section('phone','Устройство и неисправность',orderDeviceFields(o,idPrefix,{type}))}
     ${section('wrench','Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`))}
@@ -82,12 +82,13 @@ export function intakeFields(s,o){
       field('Стоимость ремонта, ₽',input('repairTotalKopeks',o&&o.priceConfirmed!==false?total(o)/100:'','number',`min="0" step="0.01" placeholder="Согласуем позже"${selectablePrice?'':' disabled'}`))
       +(o?'':field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"'))+
         `<div data-deposit-account hidden>${field('Касса предоплаты',accountSelect())}</div>`)
-      +field('Срок готовности',input('dueAt',o?.dueAt?.slice(0,10)||'','date'))
-      +field('Мастер',`<select name="master">${options([...new Set(['Не назначен',o?.master,...s.settings.employees].filter(Boolean))],o?.master||'Не назначен')}</select>`))}
+      +field('Мастер',`<select name="master">${options([...new Set(['Не назначен',o?.master,...s.settings.employees].filter(Boolean))],o?.master||'Не назначен')}</select>`)
+      +field('Срок готовности',input('dueAt',o?.dueAt?.slice(0,10)||'','date','lang="ru"')+'<small class="intake-date-hint" aria-live="polite"></small>'))}
     <details class="intake-more"><summary>Дополнительно</summary><div class="form-grid">
+      ${advertisingSourceField(o?.advertisingSource)}
       ${field('ИНН',input('inn',o?.inn,'text','inputmode="numeric" maxlength="20"'))}
       ${field('Пароль устройства',input('unlockCode',o?.unlockCode,'text','maxlength="80" autocomplete="off"'))}
-      ${field('Комментарий приёмщика',`<textarea name="comment" maxlength="1000" rows="2">${e(o?.comment)}</textarea>`,true)}
+      ${field('Примечание для клиента в квитанции',`<textarea name="comment" maxlength="1000" rows="2">${e(o?.comment)}</textarea>`,true)}
       <label class="check-line"><input name="urgent" type="checkbox" ${o?.urgent?'checked':''}>Срочно</label>
     </div></details>
   </div>`;

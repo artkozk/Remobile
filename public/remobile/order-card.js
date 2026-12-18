@@ -60,11 +60,11 @@ function orderItems(s,o,open){
       ${parts.map(part=>partRow(o,part,open)).join('')}
       ${work.length||parts.length?'':'<tr><td colspan="6" class="muted">Работы и запчасти пока не добавлены</td></tr>'}</tbody></table></div>
     <div class="order-amounts"><div><span>Всего</span><strong>${o.priceConfirmed===false?'Не указано':rub(total(o))}</strong></div>
-      ${paid(s,o.id)?`<div><span>Оплачено</span><strong>${rub(paid(s,o.id))}</strong></div>`:''}
-      ${o.priceConfirmed!==false&&dueFor(s,o)>0?`<div class="order-amount-due"><span>К оплате</span><strong>${rub(dueFor(s,o))}</strong></div>`:''}</div>
+      ${paid(s,o.id)?`<div><span>${o.priceConfirmed===false?'Аванс':'Оплачено'}</span><strong>${rub(paid(s,o.id))}</strong></div>`:''}
+      ${o.priceConfirmed!==false&&dueFor(s,o)<0&&!isClosed(o)?`<div class="order-amount-due"><span>Переплата</span><strong>${rub(-dueFor(s,o))}</strong></div>`:o.priceConfirmed!==false&&dueFor(s,o)>0?`<div class="order-amount-due"><span>К оплате</span><strong>${rub(dueFor(s,o))}</strong></div>`:''}</div>
     <form id="note-form" class="order-note-form" ${attrs}>
       <label class="field"><span>Комментарий к заказу</span><textarea name="text" rows="2" maxlength="2000" required></textarea></label>
-      <button class="btn sm" type="submit">Сохранить комментарий</button>
+      <small data-draft-status role="status"></small><button class="btn sm" type="submit">Сохранить комментарий</button>
     </form>
   </section>`;
 }
@@ -98,7 +98,7 @@ function orderInformation(o,editingDevice){
         ${canEdit&&!editingDevice?btn('order-device-edit','Изменить устройство','','sm'):''}</div>
       ${editor||infoRows(device)}
     </section>
-    ${o.comment?infoRows([['Комментарий приёмщика',e(o.comment)]]):''}
+    ${o.comment?infoRows([['Примечание в квитанции',e(o.comment)]]):''}
     ${o.legacy||o.importSource==='LiveSklad'?btn('archive-record','Исходные данные LiveSklad',dataId(o.id),'sm'):''}
   </section>`;
 }
