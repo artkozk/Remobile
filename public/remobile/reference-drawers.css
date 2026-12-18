@@ -1,0 +1,217 @@
+/* Order intake and order details only. */
+#drawer:has(.intake-compact, .order-card) {
+  --panel-edge: 16px;
+  border-radius: 0;
+}
+#drawer:has(.intake-compact, .order-card) .drawer-header {
+  padding-block: 8px;
+  min-block-size: 50px;
+  border-block-end: 0;
+}
+#drawer:has(.intake-compact, .order-card) .drawer-header h2 {
+  font: 700 20px/30px var(--font);
+  font-variant-numeric: tabular-nums;
+}
+#drawer:has(.intake-compact, .order-card) .drawer-footer {
+  padding-block: 8px max(8px,env(safe-area-inset-bottom));
+  background: var(--surface);
+}
+
+/* Follow the order form's group / label / input rhythm. */
+#drawer:has(.intake-compact) .drawer-content { padding-block: 10px 12px; }
+#drawer .intake-compact > :is(.intake-section,.intake-more) { margin-block-start: 12px; }
+#drawer .intake-compact .intake-section h3,
+#drawer .order-info-panel .detail-section-head h3 {
+  margin: 0 0 5px 11px;
+  color: var(--link);
+  font: 700 13px/18px var(--font);
+  text-transform: uppercase;
+}
+#drawer :is(.intake-compact,.order-info-panel) .form-grid { gap: 6px 30px; }
+#drawer :is(.intake-compact,.order-info-panel) .field { gap: 0; }
+#drawer .intake-compact .intake-order-type .field { gap: 8px; }
+#drawer :is(.intake-compact,.order-info-panel) .field > span:first-child,
+#drawer .order-note-form .field > span:first-child {
+  color: var(--text-muted);
+  font: 400 12px/16px var(--font);
+}
+#drawer :is(.intake-compact,.order-info-panel) .field :is(input:not([type=hidden],[type=checkbox],[type=radio]),textarea,.choice-trigger) {
+  min-block-size: 33px;
+  padding: 5px 10px;
+  border-radius: 4px;
+  font: 600 14px/21px var(--font);
+}
+#drawer .order-info-panel .field :is(input,textarea)::placeholder { font-weight: 400; }
+
+/* Leave at least 600 px for a table on a 1280 px laptop, next to history. */
+#drawer:has(.order-card) { inline-size: min(100%,clamp(864px,68vi,1020px)); }
+#drawer .order-card { grid-template-columns: minmax(0,1fr) clamp(176px,100% - 650px,320px); }
+#drawer .order-history h3 {
+  justify-content: center;
+  min-block-size: 50px;
+  padding-block: 8px;
+  font: 700 20px/30px var(--font);
+}
+#drawer .order-history h3 .icon { display: none; }
+#drawer .order-card-head { background: var(--canvas); }
+#drawer .order-card-head .icon-button:not(:hover,:focus-visible) { background: transparent; }
+#drawer .order-card-main .drawer-content { padding-block: 0 12px; }
+#drawer .order-card-tabs {
+  justify-content: start;
+  gap: 14px;
+  margin-inline: calc(-1 * var(--panel-edge));
+  padding: 4px var(--panel-edge) 0;
+  background: var(--canvas);
+  border-block-end: 1px solid var(--rule);
+}
+#drawer .order-card-tabs button {
+  min-inline-size: 0;
+  inline-size: 180px;
+  min-block-size: 35px;
+  margin-block-end: -1px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-block-end: 0;
+  border-radius: 11px 11px 0 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: 400 14px/18px var(--font);
+  white-space: normal;
+  text-wrap: balance;
+}
+#drawer .order-card-tabs button:hover { background: var(--rule); color: var(--text); }
+#drawer .order-card-tabs button[aria-selected=true] {
+  border-color: var(--rule);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+#drawer .order-card-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+
+/* The stage label stays centred between equally wide dot and arrow slots. */
+#drawer .order-stage-row { justify-content: start; padding-block: 10px; }
+#drawer .order-stage {
+  --stage-tone: var(--tone-bg,var(--status-closed));
+  background: transparent;
+  color: color-mix(in srgb,var(--stage-tone) 60%,var(--heading));
+}
+#drawer .order-stage:is(.stage-yellow,.stage-amber) { color: var(--stage-waiting-text); }
+#drawer .order-stage :is(.choice-trigger,.order-status) {
+  position: relative;
+  min-block-size: 24px;
+  padding: 1px 21px;
+  border-radius: 12px;
+  color: inherit;
+  background: color-mix(in srgb,var(--stage-tone) 13%,var(--surface));
+  font: 500 13px/22px var(--font);
+}
+#drawer .order-stage :is(.choice-trigger,.order-status)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 9px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  pointer-events: none;
+}
+#drawer .order-stage .choice-trigger:hover { background-color: color-mix(in srgb,var(--stage-tone) 21%,var(--surface)); }
+#drawer .order-stage .choice-chevron { inset-inline-end: 7px; }
+#drawer .order-master-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  inline-size: auto;
+  max-inline-size: 100%;
+}
+#drawer .order-master-field > span:first-child { font: 400 13px/18px var(--font); color: var(--text-muted); }
+#drawer .order-master-field .choice-trigger {
+  min-block-size: 33px;
+  min-inline-size: 0;
+  max-inline-size: 210px;
+  flex: 1;
+  font-weight: 600;
+  border-radius: 7px;
+}
+#drawer .order-items-toolbar { margin-block-end: 8px; }
+#drawer .order-items-panel .table-scroll { border: 0; border-radius: 0; border-block-end: 1px solid var(--rule); }
+#drawer .order-items-table th {
+  block-size: 36px;
+  padding-block: 0;
+  background: var(--surface);
+  color: var(--text-muted);
+  font: 400 12px/16px var(--font);
+}
+#drawer .order-items-table td { overflow-wrap: anywhere; }
+#drawer .order-amounts { background: var(--surface); padding: 0; }
+#drawer .order-card .order-amounts > div:nth-child(2):not(.order-amount-due) > strong { color: var(--positive); }
+#drawer .order-card .order-amounts .order-amount-due > strong { color: var(--heading); font-weight: 700; }
+#drawer .order-note-form .field { gap: 0; }
+#drawer .order-note-form textarea { border-radius: 4px; padding: 5px 10px; }
+
+/* Tabs stay in reach when a lengthy list of parts or the device editor scrolls. */
+@media (width > 800px) and (pointer: fine) {
+  #drawer .order-card-main .drawer-content {
+    background: linear-gradient(var(--canvas) 38px,var(--surface) 38px);
+  }
+}
+@media (width > 800px) and (height > 520px) {
+  #drawer .order-card-main .drawer-content { scroll-padding-block-start: 56px; }
+  #drawer .order-card-tabs { position: sticky; inset-block-start: 0; z-index: var(--z-sticky); }
+}
+@media (width > 800px) and (height <= 590px) {
+  #drawer .order-amounts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: end;
+    gap: 4px 24px;
+    inline-size: 100%;
+    margin-block-start: 6px;
+  }
+  #drawer .order-card .order-amounts .order-amount-due { margin: 0; padding: 0; border: 0; }
+}
+/* On a narrow tablet, stack the history before it crowds the actions or prices. */
+@media (601px <= width <= 800px) {
+  #drawer .order-card { display: block; overflow: auto; }
+  #drawer .order-card-main .drawer-content { overflow: visible; }
+  #drawer .order-history { border-inline-start: 0; border-block-start: 1px solid var(--rule); }
+}
+@container workspace-table (width < 600px) {
+  #drawer .order-items-table tbody tr {
+    grid-template-columns: minmax(0,.53fr) minmax(0,.74fr) repeat(2,minmax(0,1fr));
+    gap: 6px;
+    padding: 8px 0;
+  }
+  #drawer .order-items-table tbody td:nth-child(3) { text-align: start; }
+  #drawer .order-items-table tbody td.money { text-align: end; }
+  #drawer .order-items-panel .order-items-table tr:first-child { border-block-start: 1px solid var(--rule); }
+}
+@media (max-width: 600px) {
+  #drawer:has(.intake-compact,.order-card) { --panel-edge: 12px; }
+  #drawer:has(.intake-compact) { inline-size: 100%; }
+  #drawer .order-card-tabs { gap: 8px; }
+  #drawer .order-card-tabs button { flex: 1; }
+  #drawer .order-stage-row { padding-block: 3px; row-gap: 2px; }
+  #drawer .order-master-field { inline-size: 100%; }
+  #drawer .order-master-field .choice-trigger { max-inline-size: none; }
+  #drawer .order-card .order-card-head { padding-block: 4px; }
+  #drawer .order-items-toolbar { gap: 4px; }
+}
+@media (max-width: 680px), (pointer: coarse) {
+  #drawer :is(.intake-compact,.order-info-panel) .field :is(input:not([type=hidden],[type=checkbox],[type=radio]),textarea,.choice-trigger),
+  #drawer .order-note-form textarea {
+    min-block-size: 44px;
+    font-size: 16px;
+  }
+  #drawer:has(.intake-compact,.order-card) .drawer-header .icon-button { min-inline-size: 44px; min-block-size: 44px; }
+  #drawer:has(.intake-compact,.order-card) :is(.choice-menu,.device-options) [role=option] { min-block-size: 44px; padding-block: 12px; }
+  #drawer .intake-compact .intake-more > summary { min-block-size: 44px; padding-block: 12px; }
+  #drawer .intake-compact .check-line { min-block-size: 44px; }
+  #drawer .order-card :is(.btn,summary,.order-card-tabs button,.choice-trigger) { min-block-size: 44px; }
+  #drawer .order-stage .choice-trigger {
+    border-block: 10px solid transparent;
+    border-radius: 22px;
+    background-clip: padding-box;
+  }
+}
