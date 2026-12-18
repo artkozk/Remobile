@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createAuth,passwordHash} from '../server/self-host/auth.mjs';
+import {openDatabase} from '../server/self-host/database.mjs';
 
 const start=Date.UTC(2026,0,1);
 const expiresAt=start+30*24*60*60*1000;
@@ -20,8 +21,27 @@ const payload=sent.slice('remobile_session='.length).split('.')[0];
 assert.deepEqual(JSON.parse(Buffer.from(payload,'base64url')),{user:username,expires:expiresAt});
 time=expiresAt-1;
 assert.equal(auth.authenticated(request()),true);
-assert.equal(createAuth({...options,secret:'another-test-signing-secret-used-for-rotation'}).authenticated(request()),false);
 time=expiresAt;
 assert.equal(auth.authenticated(request()),false);
 assert.match(auth.logoutCookie,/^remobile_session=; Path=\/;.*Max-Age=0; Secure$/);
-console.log('Сессия сохраняется 30 дней, истекает в срок и сбрасывается при смене ключа.');
+
+// Keep the same registry across independent instances. A new, empty registry
+// would reject a valid cookie even without any signature verification.
+time=start;
+const db=openDatabase(':memory:');
+try{
+  const config={...options,sqlite:db.sqlite};
+  const first=createAuth(config);
+  const issued=first.login(username,password,'test');
+  assert.equal(issued.status,200);
+  const replay=()=>new Request('https://example.test/',{headers:{cookie:issued.cookie.split(';',1)[0]}});
+  const restarted=createAuth(config);
+  assert.equal(restarted.authenticated(replay()),true);
+  const rotated=createAuth({...config,secret:'another-test-signing-secret-used-for-rotation'});
+  assert.equal(rotated.authenticated(replay()),false);
+  assert.equal(restarted.authenticated(replay()),true);
+  assert.equal(restarted.logout(replay()),true);
+  assert.equal(first.authenticated(replay()),false);
+  assert.equal(createAuth(config).authenticated(replay()),false);
+}finally{db.close();}
+console.log('Проверены срок 30 дней, повторное открытие сеанса, смена ключа и отзыв при выходе.');
