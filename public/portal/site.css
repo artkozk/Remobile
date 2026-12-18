@@ -205,6 +205,7 @@ section.repair{border-top:1px solid var(--line);margin-top:22px;padding-top:20px
 .repair-title h3{font-size:18px;font-weight:620}
 .repair section{margin-top:18px}
 .repair section h4{font-size:14px;color:var(--muted);font-weight:500;margin-bottom:5px}
+.archive-summary div{white-space:pre-line;overflow-wrap:anywhere;line-height:1.55}
 .line{padding-block:3px}
 .line small{flex:none}
 .total{background:var(--soft);padding:12px 14px;border-radius:8px;margin-top:18px}

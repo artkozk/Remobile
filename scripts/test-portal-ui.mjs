@@ -49,6 +49,7 @@ function seed(){
     const issued={...common,id:historyId,number:'10843',status:'issued',createdAt:'2026-06-03T08:30:00Z',
       readyAt:'2026-06-04T10:00:00Z',issuedAt:'2026-06-05T13:00:00Z',legacy:true,agreedKopeks:395000,
       laborKopeks:155000,paidKopeks:395000,workName:'Замена аккумулятора',
+      sourceFields:{'Выполненные работы':'Проверка '+hidden,'Установленные запчасти':'Батарея '+hidden},
       parts:[{name:'Аккумулятор',status:'consumed',quantity:1,saleKopeks:240000,unitCost:131980,supplier:hidden}]};
     const checking={...common,device:tablet,serial:tabletSerial,id:tabletId,number:12203,status:'diagnostics',
       createdAt:'2026-12-15T11:00:00Z',priceConfirmed:false,agreedKopeks:null,laborKopeks:0};
@@ -100,9 +101,9 @@ async function operator(path,body){
   }
   return data;
 }
-async function changeAccess(orderId,action){
+async function changeAccess(orderId,action,archiveSummary){
   const {revision}=await operator('portal/order?orderId='+orderId);
-  const result=await operator('portal/'+action,{orderId,revision});
+  const result=await operator('portal/'+action,{orderId,revision,archiveSummary});
   if(action==='invite'){
     assert.equal(result.code.length,24);
     sensitive.push(result.code);
@@ -281,6 +282,26 @@ async function exercise(){
   await page.reload();
   await page.locator('.status.issued').waitFor();
   assert.ok(!(await page.locator('#devices').innerText()).includes('12560'));
+  stage='reviewed archive text and withdrawal';
+  const history=page.locator('.archive-summary div');
+  assert.equal(await history.count(),0);
+  const summary={works:'Проверка разъёма\nЧистка контактов <b>USB</b>',parts:'Шлейф '+('A'.repeat(90))};
+  await changeAccess(historyId,'revoke');
+  await attach(page,await changeAccess(historyId,'invite',summary));
+  await history.first().waitFor();
+  assert.deepEqual(await history.allTextContents(),[summary.works,summary.parts]);
+  assert.equal(await page.locator('.archive-summary b').count(),0);
+  for(const width of [1440,390,320]){
+    await page.setViewportSize({width,height:820});
+    assert.ok(await history.evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)));
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  }
+  await page.reload();
+  await history.first().waitFor();
+  await changeAccess(historyId,'revoke');
+  await action(page,'session','[data-action=refresh]');
+  await history.first().waitFor({state:'detached'});
+  assert.equal(await page.locator('section.repair').count(),1);
   stage='network and diagnostics';
   assert.ok(observed>10);
   assert.equal(blocked,0);

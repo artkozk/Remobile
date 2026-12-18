@@ -77,13 +77,23 @@ try{
   const cookie=account.headers['set-cookie'][0];
   assert.ok(cookie.startsWith('remobile_customer_12162=')&&cookie.includes('HttpOnly')&&cookie.includes('SameSite=Strict'));
   assert.equal((await get('/api/customer/feedback',{name:'Учебный клиент',contact:'demo@example.invalid',message:'Не включается телефон',consent:true})).code,200);
+  const fixtures=new DatabaseSync(portalDbPath);
+  try{
+    fixtures.prepare(`INSERT INTO customer_links(order_id,identity_digest,account_id,linked_at,issued_by,archive_works,archive_parts)
+      SELECT 'reviewed','digest',id,1,'test','Пайка','Разъём' FROM customer_accounts`).run();
+    fixtures.prepare(`INSERT INTO customer_invites(order_id,identity_digest,digest,expires,issued_by,archive_works)
+      VALUES ('pending','digest','unused',?,'test','Не передано')`).run(Date.now()+60000);
+  }finally{fixtures.close();}
   const file=await snapshot(portalDbPath,dir);
   const copy=join(dir,'restored.sqlite');
-  assert.deepEqual(await restore(file,copy),[1,0,1]);
+  assert.deepEqual(await restore(file,copy),[1,1,1]);
   await assert.rejects(restore(file,copy));
   await assert.rejects(restore(file,dbPath));
   const saved=new DatabaseSync(copy,{readOnly:true});
   assert.equal(saved.prepare('SELECT count(*) n FROM customer_sessions').get().n,0);
+  assert.equal(saved.prepare('SELECT count(*) n FROM customer_invites').get().n,0);
+  assert.equal(saved.prepare('SELECT archive_works,archive_parts FROM customer_links').get().archive_works,'Пайка');
+  assert.equal(saved.prepare('SELECT archive_parts FROM customer_links').get().archive_parts,'Разъём');
   saved.close();
   // Node canonicalises the module path. The deployment invokes the command via current.
   const link=join(dir,'current'),cliCopy=join(dir,'from-link.sqlite');

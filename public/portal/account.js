@@ -61,6 +61,15 @@ function repair(order){
   block.append(timeline);
   if(order.works.length)block.append(itemRows(order.status==='issued'?'Выполненные работы':'Работы',order.works));
   if(order.parts.length)block.append(itemRows('Детали',order.parts));
+  // The workshop can approve a customer-facing explanation of an imported repair.
+  // It is plain text, never an HTML fragment or an item to add to the total.
+  for(const [key,label] of [['works','Работы из архива'],['parts','Установленные детали из архива']]){
+    const text=order.archiveSummary?.[key];
+    if(!text)continue;
+    const section=el('section','','archive-summary');
+    section.append(el('h4',label),el('div',text));
+    block.append(section);
+  }
   const sum=el('div','','total');
   sum.append(el('span','Стоимость ремонта'),el('strong',order.totalKopeks==null?'Уточняется':price.format(order.totalKopeks/100)));
   block.append(sum);
