@@ -27,6 +27,10 @@ export const loginPage=`<!doctype html>
         </label>
         <p id="login-error" class="form-error" role="alert"></p>
         <button class="btn primary" type="submit">Войти</button>
+        <details class="login-recovery">
+          <summary>Не помните логин или пароль?</summary>
+          <p>Сотруднику поможет владелец сервиса. Если вы владелец, откройте Remobile-owner.cmd из архива доступа. Пункт 1 покажет логин, пункт 2 позволит задать новый пароль.</p>
+        </details>
       </form>
       <form id="register-form" method="post" action="/api/register" aria-label="Регистрация" hidden>
         <p class="login-hint">Попросите владельца выдать вам приглашение. Он укажет ваше имя и права доступа.</p>

@@ -64,6 +64,10 @@ try{
   }
   const owner=await fresh(),employee=await fresh();
   await layout(owner,'login');
+  await owner.click('.login-recovery summary');
+  assert.ok(await owner.locator('.login-recovery p').isVisible());
+  await layout(owner,'recovery');
+  await owner.click('.login-recovery summary');
   await fill(owner,'#login-form [name=username]','  qa-owner ');
   await fill(owner,'#login-form [name=password]',password);
   await owner.click('#login-form button[type=submit]');

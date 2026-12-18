@@ -63,6 +63,9 @@
   padding: 8px 10px;
 }
 .login-card .btn.primary { margin-block-start: var(--s1); font-size: var(--type-body); }
+.login-recovery { color:var(--text-secondary); font-size:var(--type-control); overflow-wrap:anywhere; }
+.login-recovery summary { color:var(--link); padding-block:4px; }
+.login-recovery p { margin-block-start:6px; }
 @media (max-width: 600px) {
   .login-card input { font-size: 16px; }
   .login-card, .login-card form { gap: var(--s3); }
