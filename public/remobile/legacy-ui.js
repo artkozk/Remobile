@@ -20,7 +20,7 @@ export function archiveView(s,u){
       ${offset>0?btn('archive-page','Назад',`data-offset="${Math.max(0,offset-100)}"`,'sm'):''}
       ${offset+100<archive.total?btn('archive-page','Далее',`data-offset="${offset+100}"`,'sm'):''}</div></div></section>
     <details class="archive-load spaced"><summary>Загрузить архив LiveSklad</summary>
-      ${filePicker('migration-bundle','Подготовленный пакет LiveSklad','application/json,.json')}
+      ${filePicker('migration-bundle','Подготовленный пакет LiveSklad','application/json,.json',true)}
       <p class="analytics-note">Нужен подготовленный JSON remobile-livesklad-v1 до 40 МБ. Проверьте разделы перед подтверждением. Исторические операции не увеличивают текущие кассы.</p>
       <section id="migration-review" aria-live="polite"></section></details>`;
 }
@@ -29,7 +29,7 @@ export function archiveDetail(r){
   const summary=notice(ready?'Заказ перенесён из LiveSklad. При выдаче учтём уже внесённую оплату.':'Историческая запись из LiveSklad.')
     +`<div class="detail-value" style="margin:16px 0">${e(r.customer||r.name||r.category||'')}<br>${e(r.device||r.description||'')}<br>${e(r.phone||'')}</div>`;
   const original=fields?`<dl class="legacy-fields">${Object.entries(fields).map(([k,v])=>`<dt>${e(k)}</dt><dd>${e(v===null?'':String(v))}</dd>`).join('')}</dl>`
-    :btn('archive-record','Показать все исходные поля',`data-id="${e(r.id)}"`,'primary');
+    :btn('archive-record','Показать все исходные поля',`data-id="${e(r.id)}"`,r.number?'':'primary');
   const attrs=`data-id="${e(r.id)}"`;
   const actions=r.number?btn('order','Открыть заказ',attrs,'primary'):'';
   return frame(r.number?'Заказ '+e(r.number):'Исходная запись LiveSklad',e(r.location||'Локация не указана'),summary+original,
@@ -60,7 +60,11 @@ function confirmArchive(panel,summary){
     <div class="row-actions"><button type="button" class="btn primary" data-archive-apply>Добавить в рабочую базу</button>
       <button type="button" class="btn" data-archive-cancel>Отмена</button></div>`;
   return new Promise(resolve=>{
-    const finish=value=>{observer.disconnect();resolve(value);};
+    const finish=value=>{
+      observer.disconnect();
+      panel.querySelector('[data-archive-apply]')?.classList.remove('primary');
+      resolve(value);
+    };
     const observer=new MutationObserver(()=>{if(!panel.isConnected)finish(false);});
     observer.observe(document.body,{childList:true,subtree:true});
     panel.querySelector('[data-archive-apply]').onclick=()=>finish(true);
@@ -75,6 +79,7 @@ export async function importBundle(file,mode,toast){
   if(!panel||!input||input.disabled)throw new Error('Обновите страницу архива и повторите выбор файла.');
   input.value='';
   input.disabled=true;
+  input.closest('.file-picker').classList.remove('action-file');
   panel.closest('details').open=true;
   let ticket;
   try{
@@ -108,6 +113,7 @@ export async function importBundle(file,mode,toast){
     throw error;
   }finally{
     input.disabled=false;
+    input.closest('.file-picker').classList.add('action-file');
     if(ticket)void archiveRequest({phase:'cancel',ticket}).catch(()=>{});
   }
 }

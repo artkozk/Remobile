@@ -8,7 +8,7 @@ export function transferSection(){
     '<h2 id="transfer-title">Обмен данными</h2><div class="transfer-toolbar">'+
     '<label class="field"><span>Раздел</span><select id="transfer-kind" aria-label="Раздел для обмена данными">'+
     options(Object.entries(transfers).map(([key,v])=>[key,v.label]),'clients')+'</select></label>'+
-    button('import','Импорт','upload')+button('export','Экспорт','export')+'</div>'+
+    button('import','Импорт','upload',true)+button('export','Экспорт','export')+'</div>'+
     '<p class="transfer-hint" id="transfer-help">'+e(transfers.clients.help)+'</p>'+
     '<div id="transfer-in" hidden><div class="transfer-toolbar">'+button('template','Скачать шаблон','table')+
     filePicker('transfer-file','Файл CSV','.csv,.tsv,text/csv,text/tab-separated-values')+button('preview','Проверить файл','check')+'</div>'+
@@ -53,6 +53,16 @@ async function upload(file,url,status){
   }
 }
 
+// The file label, validation and confirmation are successive actions.
+function highlightStep(panel){
+  const closed=panel.querySelector('#transfer-in').hidden;
+  const selected=panel.querySelector('#transfer-file').files.length>0;
+  const reviewed=panel.querySelector('#transfer-preview').childElementCount>0;
+  panel.querySelector('[data-transfer="import"]').classList.toggle('primary',closed);
+  panel.querySelector('.file-picker').classList.toggle('action-file',!closed&&!selected);
+  panel.querySelector('[data-transfer="preview"]').classList.toggle('primary',!closed&&selected&&!reviewed);
+}
+
 export function installTransfer({mode,refresh,toast}){
   const previews=new WeakMap();
   function reset(panel){
@@ -69,6 +79,7 @@ export function installTransfer({mode,refresh,toast}){
       panel.querySelector('#transfer-file').value='';
       panel.querySelector('.file-name').textContent='Файл не выбран';
     }
+    highlightStep(panel);
   });
   document.addEventListener('click',async event=>{
     const trigger=event.target.closest('[data-transfer]'),panel=trigger?.closest('#transfer-panel');
@@ -85,6 +96,7 @@ export function installTransfer({mode,refresh,toast}){
         file.value='';panel.querySelector('.file-name').textContent='Файл не выбран';
         panel.querySelector('[data-transfer="import"]').focus();
       }else input.querySelector('button').focus();
+      highlightStep(panel);
       return;
     }
     const controls=panel.querySelectorAll('button,select,input');
@@ -121,6 +133,7 @@ export function installTransfer({mode,refresh,toast}){
     }finally{
       panel.ariaBusy='false';
       controls.forEach(control=>control.disabled=false);
+      highlightStep(panel);
     }
   });
 }

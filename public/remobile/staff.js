@@ -142,7 +142,7 @@ function confirmation(action,user){
   return `<form id="staff-form">
     <h3>${title} · ${e(user.name)}?</h3>
     <p>${note}</p><div role="alert" class="form-error"></div>
-    <div class="staff-actions"><button class="btn primary" type="submit">${title}</button>
+    <div class="staff-actions"><button class="btn ${action==='enable'?'primary':'danger'}" type="submit">${title}</button>
     <button class="btn" type="button" data-staff="cancel">Отмена</button></div>
   </form>`;
 }
@@ -178,6 +178,8 @@ function showCode(editor,{invitation,code}){
     try{
       await navigator.clipboard.writeText(output.textContent);
       status.textContent='Код скопирован.';
+      copy.classList.remove('primary');
+      editor.querySelector('[data-staff="refresh"]')?.classList.add('primary');
     }catch{
       const selection=window.getSelection();
       selection.selectAllChildren(output);
@@ -197,7 +199,7 @@ async function renderStaff(panel,session,toast,onChange){
   }
   catch(error){
     panel.innerHTML=`<h2>Сотрудники</h2><p class="form-error" role="alert">${e(error.message)}</p>
-      <button class="btn sm" type="button">Повторить</button>`;
+      <button class="btn sm primary" type="button">Повторить</button>`;
     panel.querySelector('button').onclick=()=>renderStaff(panel,session,toast,onChange);
     return;
   }
@@ -207,7 +209,7 @@ async function renderStaff(panel,session,toast,onChange){
     panel.innerHTML=`<div class="panel-heading"><h2>Сотрудники</h2>
       <div class="staff-actions">
         ${owner?'<button type="button" class="btn sm primary" data-staff="invite">Пригласить сотрудника</button>':''}
-        <button type="button" class="btn sm" data-staff="create">${icon('plus','sm')}Добавить сотрудника</button>
+        <button type="button" class="btn sm${owner?'':' primary'}" data-staff="create">${icon('plus','sm')}Добавить сотрудника</button>
         <button type="button" class="btn sm" data-staff="refresh" aria-label="Обновить список" title="Обновить список">${icon('refresh','sm')}</button>
       </div></div>
       <div class="staff-editor"></div>
@@ -255,7 +257,7 @@ async function renderStaff(panel,session,toast,onChange){
         <p>${e(active.name)} · ${e(labels[active.role])}</p>
         <p>Сотрудник не сможет зарегистрироваться по этому коду.</p>
         <div role="alert" class="form-error"></div>
-        <div class="staff-actions"><button class="btn primary" type="submit">Отменить приглашение</button>
+        <div class="staff-actions"><button class="btn danger" type="submit">Отменить приглашение</button>
           <button class="btn" type="button" data-staff="cancel">Назад</button></div>
       </form>`;
       editor.querySelector('[data-staff="cancel"]').focus();
@@ -263,7 +265,10 @@ async function renderStaff(panel,session,toast,onChange){
       editor.innerHTML=confirmation(action,active);
       editor.querySelector('[data-staff="cancel"]').focus();
     }
-    for(const item of panel.querySelectorAll('.panel-heading button,.staff-row button'))item.disabled=true;
+    for(const item of panel.querySelectorAll('.panel-heading button,.staff-row button')){
+      item.disabled=true;
+      item.classList.remove('primary');
+    }
   };
   panel.onsubmit=async event=>{
     event.preventDefault();
