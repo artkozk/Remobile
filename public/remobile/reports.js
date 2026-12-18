@@ -33,8 +33,8 @@ export function reportsView(s,u){
   const result=u.reportData,p=u.reportLoading;
   const figures=result?.totals;
   const rowValue=(r,key)=>key==='month'?e(monthLabel.format(new Date(r.month+'-01T12:00:00Z'))):countFields.has(key)?r[key]:rub(r[key]);
-  return pageHeading('Статистика','',`<div class="row-actions">${periodControls(u,'report')}
-    ${btn('export-report',icon('export')+'Экспорт по месяцам',result&&!p?'':'disabled','sm')}</div>`)+`<div id="report-results" aria-busy="${Boolean(p)}">
+  return pageHeading('Аналитика','',`<div class="row-actions">
+    ${btn('export-report',icon('export')+'Экспорт по месяцам',result&&!p?'':'disabled','ghost')}</div>`)+`<div class="table-toolbar">${periodControls(u,'report')}</div><div id="report-results" aria-busy="${Boolean(p)}">
     <p class="report-status small muted" role="status">${e(u.reportError||(p?'Обновляем статистику…':''))}</p>
     ${figures?`<dl class="stats-grid">${stat('Принято',figures.received,'По дате приёма')}${stat('Выдано',figures.issued,rub(figures.repairValue)+' по дате выдачи')}
       ${stat('Розничные продажи',rub(figures.saleValue),countLabel(figures.sales,'продажа','продажи','продаж')+' · за вычетом возвратов')}
@@ -74,14 +74,29 @@ export function transactionList(s,u){
 export function financeView(s,u){
   if(u.financeTab!=='transactions'){
     const cash=balance(s,'cash'),bank=balance(s,'bank');
-    return `<section class="cash-workspace"><h1>Кассы</h1><section class="cash-tile" aria-labelledby="cash-tile-title">
-      <h2 id="cash-tile-title">Основная касса</h2>
-      <dl class="cash-balances"><div><dt>Деньги наличными</dt><dd>${rub(cash)}</dd></div>
-        <div><dt>Деньги на счёте</dt><dd>${rub(bank)}</dd></div>
-        <div class="cash-total"><dt>Всего денег</dt><dd>${rub(cash+bank)}</dd></div></dl>
-      <div class="cash-actions">${btn('finance-expense','Выдача','', 'primary')}${btn('finance-contribution','Внесение','','primary')}
-      ${btn('finance-transfer',icon('transfer')+'Перевод','','primary')}</div>
-    </section></section>`;
+    const sales=saleNumbers(s);
+    const recent=s.transactions.filter(t=>!t.legacy).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)).slice(0,6);
+    return pageHeading('Кассы','')+`<section class="cash-workspace">
+      <div class="cash-actions">${btn('finance-contribution',icon('plus')+'Внесение','','primary')}
+        ${btn('finance-expense','Выдача')}${btn('finance-transfer',icon('transfer')+'Перевод')}</div>
+      <dl class="cash-balances">
+        <div class="cash-total"><dt>Всего в кассах</dt><dd>${rub(cash+bank)}</dd></div>
+        <div><dt>Наличные</dt><dd>${rub(cash)}</dd></div>
+        <div><dt>Счёт и карта</dt><dd>${rub(bank)}</dd></div>
+      </dl>
+      <section class="panel">
+        <div class="panel-heading"><h2>Последние операции</h2>
+          ${btn('finance-section','Все транзакции '+icon('arrow'),'data-tab="transactions"','sm ghost')}</div>
+        ${recent.length?`<div class="table-scroll"><table><thead><tr><th>Дата</th><th>Назначение</th><th>Касса</th>
+          <th class="money">Сумма</th></tr></thead><tbody>${recent.map(t=>{
+            // Transfers have two cash-book entries. Show the sign of each entry
+            // just like the full journal, without inventing a second account.
+            const incoming=t.direction==='in',account=accountName(t.account);
+            return `<tr><td class="muted">${date(t.at,true)}</td><td>${e(transactionLabel(t,sales)||t.category)}
+              ${t.reversedAt?'<span class="cell-sub">Сторнировано</span>':''}</td><td>${account}</td>
+              <td class="money strong ${incoming?'positive':'negative'}">${incoming?'+':'−'}${rub(t.amount)}</td></tr>`;
+          }).join('')}</tbody></table></div>`:empty('Пока нет операций','Здесь появятся оплаты заказов, продажи и движения между кассами.')}
+      </section></section>`;
   }
   const selected=periodFor(u.financeRange,u.financeFrom,u.financeTo);
   const period=selected.valid?s.transactions.filter(t=>includesDay(selected,reportDay(t.at))):[];
@@ -94,7 +109,7 @@ export function financeView(s,u){
     return a;
   },{payments:0,purchases:0,expenses:0});
   const cats=[...new Set(s.transactions.map(t=>t.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
-  return pageHeading('Транзакции','',btn('export-finance',icon('export')+'Экспорт','','sm'))+
+  return pageHeading('Транзакции','',btn('export-finance',icon('export')+'Экспорт','','ghost'))+
     `<section class="panel"><div class="panel-heading"><h2>Движение денег</h2>${periodControls(u,'finance')}</div>${selected.valid?`<dl class="stats-grid">
     ${stat('Оплаты ремонтов и продаж',rub(result.payments),'За вычетом возвратов')}${stat('Оплаты закупок',rub(result.purchases))}
     ${stat('Расходы сервиса и выплаты',rub(result.expenses))}${stat('Денежный поток от операций',rub(result.payments-result.purchases-result.expenses))}</dl>`:

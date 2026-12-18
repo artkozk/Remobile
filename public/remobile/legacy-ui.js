@@ -6,9 +6,9 @@ export async function fetchArchive(kind,offset,q,signal){const res=await apiFetc
 export function archiveView(s,u){
   const counts=s.legacyCounts||{},archive=u.archive||{total:0,records:[]},kind=u.archiveKind||'transactions',offset=Number(u.archiveOffset||0);
   const kinds=[['transactions','Транзакции'],['orders','Заказы'],['stock','Исходный склад']];
-  return pageHeading('Архив LiveSklad','')+`<div class="archive-toolbar">${search(u.q,'Заказ, клиент или статья')}
+  return pageHeading('Архив импорта','')+`<div class="archive-toolbar">${search(u.q,'Заказ, клиент или статья')}
     <select id="archive-kind" aria-label="Раздел архива">${options(kinds,kind)}</select>
-    <span class="small muted">Заказы ${counts.orders||0} · Транзакции ${counts.transactions||0} · Остатки ${counts.stock||0}</span></div>
+    <span class="small muted">LiveSklad · Заказы ${counts.orders||0} · Транзакции ${counts.transactions||0} · Остатки ${counts.stock||0}</span></div>
     <section id="archive-results" class="panel"><div class="table-scroll"><table><thead><tr><th>Дата / код</th><th>Локация / назначение</th>
     <th>Данные</th><th class="money">Сумма</th><th><span class="sr-only">Действия</span></th></tr></thead><tbody>
     ${archive.records.map(record=>`<tr><td>${e(kind==='stock'?record.externalId||record.sourceCode:date(record.at||record.createdAt,true))}<span class="cell-sub">${e(record.document||record.number||'')}</span></td>
@@ -19,9 +19,9 @@ export function archiveView(s,u){
     <div class="archive-pagination"><span>${archive.total?offset+1:0}–${offset+archive.records.length} из ${archive.total}</span><div>
       ${offset>0?btn('archive-page','Назад',`data-offset="${Math.max(0,offset-100)}"`,'sm'):''}
       ${offset+100<archive.total?btn('archive-page','Далее',`data-offset="${offset+100}"`,'sm'):''}</div></div></section>
-    <section class="settings-layout spaced"><div class="panel-heading"><h2>Загрузка подготовленной выгрузки</h2></div>
+    <details class="archive-load spaced"><summary>Загрузить архив LiveSklad</summary>
       ${filePicker('migration-bundle','Подготовленный пакет LiveSklad','application/json,.json')}
-      <p class="analytics-note">Импорт принимает подготовленный JSON. Исторические операции отображаются отдельно от текущих касс.</p></section>`;
+      <p class="analytics-note">Импорт принимает подготовленный JSON. Исторические операции отображаются отдельно от текущих касс.</p></details>`;
 }
 export function archiveDetail(r){
   const fields=r.sourceFields,ready=r.status==='ready';

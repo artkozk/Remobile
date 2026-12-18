@@ -39,10 +39,12 @@ export function layout(){
 }
 
 export function syncLayout(shell,u,mode){
+  shell.dataset.section=u.page;
   shell.classList.toggle('order-desk',u.page==='orders');
   shell.querySelector('.desk-sidebar').classList.toggle('open',Boolean(u.mobile));
   shell.querySelector('.mobile-nav-backdrop').classList.toggle('show',Boolean(u.mobile));
   shell.querySelector('.desk-mobile-menu').setAttribute('aria-expanded',String(Boolean(u.mobile)));
+  shell.querySelector('.desk-main').inert=Boolean(u.mobile);
   shell.querySelector('.desk-demo').hidden=mode!=='demo';
   const switchMode=shell.querySelector('[data-action="mode"]');
   const label=mode==='demo'?'Перейти в рабочую базу':'Открыть демо';

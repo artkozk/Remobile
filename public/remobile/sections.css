@@ -1,0 +1,175 @@
+/* The document owns one stable scrollbar lane. A longer page must not change
+   the width available to any other page or its toolbar. */
+html:has(#app) { scrollbar-gutter: stable; }
+@supports not (scrollbar-gutter: stable) {
+  html:has(#app) { overflow-y: scroll; }
+}
+.desk-sidebar { z-index: 4; overscroll-behavior: contain; }
+.desk-sidebar .desk-side-foot { flex: none; }
+.desk-nav-item.is-current { font-weight: 500; }
+.desk-nav-item:is(.is-current:hover,.is-current:focus-visible) { background: var(--active-bg); }
+.desk-nav-item .desk-icon { flex: none; }
+.desk-main :is(.page-heading,.orders-titlebar) {
+  align-items: flex-start; min-block-size: 32px; gap: 8px 12px; margin-block-end: 12px;
+}
+.desk-main .page-heading .heading-actions { align-items: center; }
+.desk-main .page-heading .heading-actions > .ghost { color: var(--text-secondary); }
+.desk-main .page-heading .heading-actions > .ghost:hover { color: var(--link); }
+.desk-main .page-heading p:empty, .orders-titlebar .order-archive-status:empty { display: none; }
+.orders-titlebar [data-action=export-orders] { margin-inline-start: auto; }
+.order-desk .orders-titlebar .order-archive-status:not(:empty) { align-self: center; }
+.order-desk .orders-titlebar .order-archive-status:not(:empty) + .btn { margin-inline-start: 0; }
+@media (min-width:1101px), (max-width:800px), (max-height:620px) {
+  .app-shell .desk-sidebar { overflow: hidden; }
+  .desk-navigation { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
+  .desk-navigation .desk-nav-group { min-inline-size: 0; }
+  .desk-navigation .desk-nav-item { padding-inline: 8px; }
+  .desk-navigation :focus-visible { outline-offset: -2px; }
+}
+@media (max-height:720px) {
+  .desk-brand { min-block-size: 44px; }
+  .desk-sidebar .desk-nav-item { min-block-size: 30px; }
+  .desk-sidebar .desk-nav-children .desk-nav-item { min-block-size: 26px; }
+  .desk-side-foot { padding-block-start: 6px; }
+}
+@media (max-height:630px) {
+  .desk-side-foot { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .desk-side-foot .desk-nav-item { justify-content:center; padding-inline: 0; gap: 4px; font-size: 12px; }
+  .desk-side-foot .desk-session, .desk-side-foot .staff-logout { grid-column: 1/-1; }
+  .desk-side-foot > .desk-nav-item .desk-icon { display:none; }
+}
+@media (max-width:800px), (max-width:1100px) and (max-height:620px) {
+  body:has(.mobile-nav-backdrop.show) { overflow: hidden; }
+  .app-shell .desk-sidebar.open { z-index: var(--z-mobile); }
+  .app-shell .desk-main .page-heading { align-items: flex-start; }
+  .workspace-mobile-bar { position: sticky; inset-block-start: 0; block-size: 0; z-index: 7; }
+  .workspace-mobile-bar .icon-button { background: var(--surface); }
+  .desk-main :is(.page-heading,.orders-titlebar) { position:sticky; inset-block-start:0; z-index:5; background:var(--canvas); box-shadow:0 6px 0 var(--canvas); }
+  .desk-main:has(.desk-demo:not([hidden])) :is(.page-heading,.orders-titlebar) { position:static; }
+  .desk-main:has(.desk-demo:not([hidden])) .workspace-mobile-bar { position:relative; }
+}
+@media (max-height:480px) {
+  .desk-main :is(.page-heading,.orders-titlebar),.workspace-mobile-bar { position: relative; }
+}
+@media (max-width:620px) {
+  .order-desk .orders-titlebar .order-archive-status:not(:empty) { order: 2; flex: 1 1 100%; max-inline-size: none; }
+  .order-desk .orders-titlebar .order-archive-status:not(:empty) + .btn { margin-inline-start: auto; }
+}
+
+/* Lists use the same search, action and column rhythm as the order desk. */
+#workspace-view .table-toolbar, .archive-toolbar { gap:8px 12px; margin-block-end:12px; }
+#workspace-view .table-toolbar .tabs { gap:2px 16px; }
+#workspace-view .table-toolbar .tab { font:400 13px/20px var(--font); min-block-size:32px; }
+#workspace-view .table-toolbar .tab.active { color:var(--link); font-weight:500; }
+#workspace-view .table-toolbar .tab span {
+  padding:1px 5px; background:var(--rule); border-radius:4px; font-size:12px; font-weight:500;
+}
+#workspace-view .table-toolbar .muted, .archive-toolbar .muted { margin-inline-start:auto; }
+#workspace-view .table-toolbar .search-field { flex:0 1 248px; }
+#workspace-view .table-toolbar:is(.journal-filters) .search-field { flex:1 1 240px; max-inline-size:400px; }
+#workspace-view .table-toolbar .check-line { margin-inline-start:auto; }
+.app-shell:not(.order-desk) .content .table-scroll { border:1px solid var(--rule); border-radius:var(--radius-card); }
+.content .adaptive-table :is(td,th) { line-height:18px; }
+.content .adaptive-table td { min-block-size:44px; }
+.content .adaptive-table td .cell-sub { margin-block-start:3px; }
+.content .adaptive-table .btn.ghost { color:var(--link); padding-inline:4px; }
+.content .adaptive-table td:first-child .btn.ghost { text-align:start; padding-inline:0; }
+.content .adaptive-table .btn.ghost:hover { text-decoration:underline; background:transparent; }
+.content tr[data-action=sale-detail] .cell-title { color:var(--link); }
+.content tr[data-action=purchase-detail] td:last-child .btn { border-color:var(--active-border); color:var(--link); background:var(--active-bg); white-space:normal; }
+.content tr[data-action=purchase-detail] td:last-child .btn:hover { color:white; background:var(--accent); }
+.content .empty { border:1px solid var(--rule); border-radius:var(--radius-card); padding:22px 18px; }
+.content .empty h3 { font-weight:600; }
+.content .empty p { font-size:var(--type-control); }
+#workspace-view :is(.archive-toolbar,.table-toolbar) :is(input,.choice-trigger) { font-size:var(--type-control); line-height:20px; }
+@container workspace-table (width < 600px) {
+  .content .adaptive-table tbody td { min-block-size: 0; }
+}
+@media(max-width:800px) {
+  #workspace-view .table-toolbar .search-field, .archive-toolbar .search-field { flex:1 1 175px; min-inline-size:0; max-inline-size:100%; }
+  #workspace-view .table-toolbar .tabs { flex-wrap:wrap; gap:4px 12px; }
+  #workspace-view .table-toolbar .check-line { margin-inline-start:0; }
+  #workspace-view .table-toolbar .muted,.archive-toolbar .muted { margin-inline-start:0; }
+}
+@media(max-width:480px) {
+  #workspace-view .table-toolbar:has(> .primary) .search-field { flex-basis:100%; }
+  #workspace-view .table-toolbar:has(> .primary) .muted { order:-1; margin-inline-start:auto; }
+  #workspace-view .table-toolbar > .primary { order:-2; }
+}
+
+/* Preserve the amount columns when text or dates wrap. */
+.cash-workspace { display:block; justify-items:stretch; inline-size:100%; }
+.cash-workspace > :is(.cash-balances,.panel) { inline-size:100%; }
+.cash-actions { gap:8px; margin-block-end:12px; }
+.cash-actions .btn { padding-inline:12px; }
+.cash-balances, .payroll-summary, :is([data-section=finance],[data-section=reports]) .stats-grid, .stock-summary {
+  display:grid; gap:0; max-inline-size:none; padding:0;
+  grid-template-columns:repeat(4,minmax(0,1fr)); margin-block-end:18px;
+  border:1px solid var(--border); border-radius:var(--radius-card); background:var(--surface);
+}
+.cash-balances { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.payroll-summary { grid-template-columns:repeat(5,minmax(0,1fr)); margin:0; }
+.payroll-pending, .payroll-layout .empty { max-inline-size:none; }
+.cash-balances > div,.payroll-summary .summary-row, :is([data-section=finance],[data-section=reports],.stock-summary) .stat-card {
+  display:flex; flex-direction:column; gap:5px; align-items:start; justify-content:start;
+  color:var(--text-secondary); font-size:var(--type-control); min-inline-size:0; min-block-size:0;
+  padding:12px 16px; border:0; margin:0; border-radius:0; background:transparent;
+}
+.payroll-summary .summary-row.total { order:-1; background:var(--active-bg); border-start-start-radius:inherit; }
+.payroll-summary .analytics-note { grid-column:1/-1; margin:0; padding:8px 16px; border-block-start:1px solid var(--rule); font-size:12px; }
+.cash-balances > div + div,.payroll-summary .summary-row:not(.total), :is([data-section=finance],[data-section=reports],.stock-summary) .stat-card + .stat-card { border-inline-start:1px solid var(--rule); }
+.cash-balances dd, .payroll-summary .summary-row strong,:is([data-section=finance],[data-section=reports],.stock-summary) .stat-value {
+  display:block; color:var(--text); white-space:normal; overflow-wrap:anywhere; max-inline-size:100%;
+  font-variant-numeric:tabular-nums; font-size:20px; font-weight:500; line-height:1.28;
+}
+.cash-balances .cash-total dd,.payroll-summary .total strong { color:var(--link); font-weight:600; }
+.stock-summary .stat-card { padding:10px 14px; }
+.stock-summary .stat-value { font-size:18px; }
+.stock-summary .stat-sub { font-size:12px; }
+.cash-workspace .panel-heading .btn { color:var(--link); }
+.cash-workspace .panel-heading { flex-wrap:wrap; }
+.archive-load { border-block-start:1px solid var(--border); color:var(--text-secondary); }
+.archive-load summary { color:var(--link); font-size:13px; font-weight:500; padding-block:14px; }
+.archive-load .file-picker { max-inline-size:540px; }
+.quote-workspace .table-toolbar .search-field { max-inline-size:100%; }
+#workspace-view .quote-workspace .table-toolbar .search-field { flex-basis:400px; }
+.quote-start { padding:18px; border:1px solid var(--border); border-radius:var(--radius-card); background:var(--surface); }
+.quote-start p { margin-block:6px; color:var(--text-secondary); font-size:var(--type-control); }
+.quote-start h3 { margin-block:16px 8px; }
+.quote-start .btn { max-inline-size:100%; white-space:normal; overflow-wrap:anywhere; color:var(--link); }
+.content .quote-workspace .catalog-filters { max-inline-size:680px; }
+.content .quote-workspace #repair-results .detail-section-head { flex-wrap:wrap; }
+.content .quote-workspace .quote-row .quote-name { min-inline-size:0; }
+.content .quote-workspace .quote-row .btn { white-space:normal; }
+#workspace-view .payroll-layout .table-toolbar .muted { margin-inline-start:0; }
+.payroll-pending .panel-heading { justify-content:flex-start; gap:12px; }
+#workspace-view .payroll-pending .muted { background:var(--rule); padding:2px 6px; border-radius:var(--radius); }
+#workspace-view .table-toolbar :is(.small.muted,[role=status]) { margin-inline-start:0; }
+.content .report-table td:first-child { font-weight:600; }
+.payroll-layout .table-toolbar .muted { font-variant-numeric:tabular-nums; }
+.content .journal-filters .choice { max-inline-size:100%; min-inline-size:0; }
+@media (max-width:1579px) {
+  .content .report-table tbody tr { grid-template-columns:repeat(4,minmax(0,1fr)); padding:12px 16px; gap:12px 16px; }
+  .content .report-table tbody tr td:first-child { padding:0 0 8px; border-bottom:1px solid var(--rule); font-size:15px; }
+  .content .report-table tbody td.money { padding:0; white-space:normal; color:var(--text); font-weight:500; font-size:14px; }
+  .report-cell-label { font-weight:400; margin-block-end:2px; }
+}
+@media (max-width:1150px) {
+  .payroll-summary .summary-row, :is([data-section=finance],[data-section=reports],.stock-summary) .stat-card { padding:10px; }
+  .payroll-summary .summary-row strong { font-size:17px; }
+}
+@media (max-width:760px) {
+  .content .report-table tbody tr { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:10px; }
+  .cash-balances,.payroll-summary,:is([data-section=finance],[data-section=reports]) .stats-grid,.stock-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .payroll-summary .summary-row.total,.cash-balances .cash-total { grid-column:1/-1; }
+  .cash-balances > div:not(.cash-total),.payroll-summary .summary-row:not(.total),:is([data-section=finance],[data-section=reports],.stock-summary) .stat-card:nth-child(n+3) { border-block-start:1px solid var(--rule); }
+  .cash-balances > div:nth-child(2),.payroll-summary .summary-row:nth-child(odd), :is([data-section=finance],[data-section=reports],.stock-summary) .stat-card:nth-child(odd) { border-inline-start:0; }
+  .cash-balances dd,:is([data-section=finance],[data-section=reports],.stock-summary) .stat-value { font-size:17px; }
+  .cash-balances > div { padding:10px; }
+  .cash-actions .btn { padding-inline:7px; }
+  .cash-actions { gap:6px; }
+  .cash-workspace .panel-heading h2 { font-size:16px; }
+  .cash-workspace .panel-heading .btn { padding-inline:0; }
+  .payroll-summary .analytics-note { padding:8px 10px; }
+  .content .journal-filters>* { flex:1 1 124px; }
+}

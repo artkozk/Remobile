@@ -56,20 +56,25 @@ export function stockView(s,u){
     if(p.quantity-held<=p.minStock)result.low++;
     return result;
   },{value:0,held:0,free:0,low:0});
-  const actions=btn('stock-intake',icon('plus')+'Добавить поступление','','primary')+btn('export-stock',icon('export')+'Экспорт');
-  return pageHeading('Склад','',actions)+`<section class="inventory-page">
-    <div class="table-toolbar">${search(u.q,'Деталь, модель, артикул')}<div class="tabs" aria-label="Разделы склада">
+  const receive=btn('stock-intake',icon('plus')+'Поступление','','primary');
+  return pageHeading('Склад','',btn('export-stock',icon('export')+'Экспорт','','ghost'))+`<section class="inventory-page">
+    <div class="table-toolbar">${receive}${search(u.q,'Деталь, модель, артикул')}<div class="tabs" aria-label="Разделы склада">
     ${stockTabs.map(([key,label])=>`<button class="tab ${u.stockTab===key?'active':''}" data-action="stock-tab" data-tab="${key}" aria-pressed="${u.stockTab===key}">${label}<span>${key==='stock'?s.stock.length:s.movements.length}</span></button>`).join('')}</div>
-    <label class="check-line"><input id="low-filter" type="checkbox" ${u.low?'checked':''}>Низкий остаток</label></div>
+    ${u.stockTab==='stock'?`<label class="check-line"><input id="low-filter" type="checkbox" ${u.low?'checked':''}>Низкий остаток</label>`:''}</div>
     ${u.stockTab==='movements'?movementTable(movements):s.stock.length?stockTable(withParts,rows):empty('Склад пока пуст','Добавьте поступление или примите поставку.')}
     <dl class="stats-grid stock-summary">${stat('Стоимость остатков',rub(totals.value),'По закупочной цене')}${stat('Свободно',totals.free+' шт.')}
     ${stat('В резерве',totals.held+' шт.')}${stat('Требуют пополнения',totals.low)}</dl></section>`;
 }
 
 export function partsView(s,u){
-  return pageHeading('Стоимость ремонта','',btn('catalog-import',icon('upload')+'Загрузить прайс'))+
+  const models=[...new Set(s.stock.map(p=>String(p.model||'').trim()).filter(Boolean))].slice(0,6);
+  const start=`<div class="quote-start"><h2>Расчёт стоимости ремонта</h2>
+    <p>Введите модель, чтобы сравнить запчасти на складе и предложения поставщиков.</p>
+    ${models.length?`<h3>Модели из складской базы</h3><div class="row-actions">${models.map(model=>
+      btn('quote-model',e(model),`data-model="${e(model)}"`,'sm')).join('')}</div>`:''}</div>`;
+  return pageHeading('Прайсы','',btn('catalog-import',icon('upload')+'Загрузить прайс','','ghost'))+
     `<section class="quote-workspace"><div class="table-toolbar">${search(u.q,'Модель устройства',true)}</div>
-      <div id="parts-model">${modelCatalog(s,u.q,u.detailSearch||'',u)}</div></section>`;
+      <div id="parts-model">${u.q.trim()?modelCatalog(s,u.q,u.detailSearch||'',u):start}</div></section>`;
 }
 
 export function clientGroups(s){return groupedClients(s);}
@@ -83,7 +88,7 @@ export function clientsView(s,u){
       <th class="money">Оплачено</th><th>Последнее обращение</th></tr></thead><tbody>${rows.map(c=>`<tr data-action="client" data-key="${e(c.key)}">
       <td>${btn('client',e(c.name),`data-key="${e(c.key)}"`,'sm ghost')}</td><td>${e(c.phone||'—')}</td><td class="numeric">${c.orders.length}</td>
       <td class="money">${rub(c.orders.reduce((n,o)=>n+paid(s,o.id),0))}</td><td>${c.orders.length?date(c.orders[0].createdAt):'—'}</td></tr>`).join('')}</tbody></table></div>`
-      :empty('Клиенты не найдены','Клиенты добавляются при приёмке устройства.')}`;
+      :empty('Клиенты не найдены',u.q?'Проверьте имя или номер телефона.':'Клиенты добавляются при приёмке устройства.')}`;
 }
 
 function integrations(session,mode){

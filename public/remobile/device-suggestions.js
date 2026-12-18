@@ -227,4 +227,12 @@ export function installDeviceSuggestions(getState){
       event.preventDefault();event.stopImmediatePropagation();choose(active);
     }
   });
+  // A stock model chosen with a shortcut is a completed choice too. Keep
+  // keyboard focus in search, but don't cover its matching parts with a menu.
+  return input=>{
+    dismissed={id:input.id,value:input.value};
+    close();
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.focus({preventScroll:true});
+  };
 }

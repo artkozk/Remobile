@@ -96,6 +96,7 @@ try{
     }
     await a.click('#drawer [data-action=close]');
   }
+  await a.click('[data-settings-tab=launch]');
   const downloading=a.waitForEvent('download');
   await a.click('[data-action=download-backup]');
   const data=await readFile(await (await downloading).path(),'utf8');

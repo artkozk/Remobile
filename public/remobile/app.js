@@ -15,7 +15,7 @@ import {matchingParts,modelCatalog} from './repair-flow.js';
 import {publicOffers} from './supplier-ui.js';
 import {STATUS,ACTIVE,total,paid,available,purchaseTotal,purchasePaid,rub,isClosed} from './shared.js';
 import {e,icon,download,csvDownload,today,options} from './ui-utils.js';
-import {renderPage,filteredOrders} from './views.js';
+import {renderPage,filteredOrders,syncSettings} from './views.js';
 import {layout,syncLayout} from './workspace-layout.js';
 import {focusedTransactions,reportCsv,reversible} from './reports.js';
 import {periodFor} from './report-data.js';
@@ -110,6 +110,7 @@ function render(preserve=false){
     state.settings.employees=[...new Set([...(state.settings.manualEmployees||[]),...masters])];
   }});
   mountSmart48(view,ui.session,mode);
+  if(ui.page==='settings')syncSettings(view,ui);
   prepareTables(view);
   enhanceChoices(view);
   renderedPage=ui.page;
@@ -150,6 +151,7 @@ function selectOrderTab(tab){
   }
 }
 function show(config){
+  if(ui.mobile)toggleMobile(false);
   hideStageMenu();stopSupplierRequest();
   if(config.type==='order'){
     ui.selectedOrderId=config.id;
@@ -328,7 +330,7 @@ function showMutationError(error){
     const button=document.createElement('button');button.type='button';button.className='btn sm';button.dataset.action='supplier-price-accept';button.textContent='Принять новую закупочную цену';box.append(button);
   }
 }
-installDeviceSuggestions(()=>state);
+const acceptModel=installDeviceSuggestions(()=>state);
 const attrs=el=>({id:el.dataset.id,source:el.dataset.source,orderId:el.dataset.order,lineId:el.dataset.line});
 async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=attrs(el);if(busy)return;
   if(a==='intake-part-choose'){
@@ -367,12 +369,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='finance-section'){close();reportFetch?.abort();archiveFetch?.abort();const tab=el.dataset.tab;ui={...ui,page:tab==='payroll'?'payroll':'finance',financeTab:tab,q:'',mobile:false};render();window.scrollTo(0,0);}
   else if(a==='mode'){if(el.dataset.mode===mode)return;close();mode=el.dataset.mode;archiveFetch?.abort();reportFetch?.abort();historyFetch?.abort();ui.archive=null;ui.reportData=null;ui.overviewData=null;try{localStorage.setItem('remobile.mode',mode);}catch{}state=null;ui.q='';root.innerHTML='<div class="boot"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24">Открываем '+(mode==='demo'?'учебную':'рабочую')+' базу…</div>';await load();}
   else if(a==='refresh'){await load();if(open)renderDrawer();if(!loadError)toast('Общая база обновлена');}
-  else if(a==='mobile'||a==='mobile-close'){
-    ui.mobile=a==='mobile'&&!ui.mobile;
-    root.querySelector('.sidebar')?.classList.toggle('open',ui.mobile);
-    root.querySelector('.mobile-nav-backdrop')?.classList.toggle('show',ui.mobile);
-    root.querySelector('.desk-mobile-menu')?.setAttribute('aria-expanded',String(ui.mobile));
-  }
+  else if(a==='mobile'||a==='mobile-close')toggleMobile(a==='mobile'&&!ui.mobile);
   else if(a==='close')close();
   else if(a==='intake')show({type:'intake'});
   else if(a==='order'||a==='order-edit')show({type:a==='order'?'order':'edit',id,
@@ -405,6 +402,11 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='supplier-search'||a==='supplier-more')await lookupSuppliers(el.dataset.query||ui.q,el.dataset.order||'',{fresh:a==='supplier-search',complete:a==='supplier-more'});
   else if(a==='supplier-price-accept'){if(open?.latestOffer){const allocation=drawer.querySelector('[name="saleKopeks"]');if(amount(allocation?.value)===open.expectedPriceKopeks)allocation.value=open.latestOffer.price/100;open.expectedPriceKopeks=open.latestOffer.price;open.part=open.latestOffer;open.latestOffer=null;updateSplit();drawer.querySelector('.form-error').textContent='Новая закупочная цена принята. Проверьте стоимость ремонта и сохраните.';}}
   else if(a==='live-part-select')show({type:'attach',id,source:'supplier',orderId,query:el.dataset.query,supplierId:el.dataset.supplier});
+  else if(a==='quote-model'&&ui.page==='parts'){
+    const input=root.querySelector('#main-search');
+    input.value=el.dataset.model;
+    acceptModel(input);
+  }
   else if(a==='quote-select'){
     const quote={repairKopeks:Number(el.dataset.total),partKopeks:Number(el.dataset.partPrice)};
     if(open?.type==='picker'&&orderId&&open.id===orderId){
@@ -455,7 +457,19 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='print-execute'&&open?.type==='print-preview')printDocument(state,state.orders.find(o=>o.id===open.id),open.kind,mode,open.documents);
 }
 document.addEventListener('click',event=>{const el=event.target.closest('[data-action]');if(!el)return;event.preventDefault();void action(el).catch(err=>toast(err.message,true));});
+function toggleMobile(visible){
+  const shell=root.querySelector('.app-shell');
+  if(!shell)return;
+  ui.mobile=visible;
+  syncLayout(shell,ui,mode);
+  const focus=visible?shell.querySelector('nav [aria-current]')||shell.querySelector('.desk-brand'):shell.querySelector('.desk-mobile-menu');
+  focus?.focus({preventScroll:true});
+}
+window.matchMedia('(max-width: 800px), (max-width: 1100px) and (max-height: 620px)').addEventListener('change',()=>{
+  if(ui.mobile)toggleMobile(false);
+});
 document.addEventListener('keydown',event=>{
+  if(ui.mobile&&!dialog.open&&event.key==='Escape'){event.preventDefault();toggleMobile(false);return;}
   const disclosure=event.target.closest?.('.columns-menu[open],.desk-compact-finance[open]');
   if(event.key==='Escape'&&disclosure){event.preventDefault();disclosure.open=false;disclosure.querySelector('summary').focus();return;}
   const current=event.target.closest?.('button[role="tab"]');

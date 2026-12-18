@@ -1,15 +1,15 @@
 import {refundQuote,remainingUnits} from './sale-refund.js';
 import {available,rub,balance} from './shared.js';
 import {frame} from './forms.js';
-import {e,btn,pageHeading,field,input,options,date,notice,empty,search} from './ui-utils.js';
+import {e,btn,icon,pageHeading,field,input,options,date,notice,empty,search} from './ui-utils.js';
 const stockOptions=(s,id)=>options([['','Выберите со склада'],...s.stock.filter(p=>available(s,p)>0||p.id===id).map(p=>[p.id,`${p.name} · свободно ${available(s,p)} шт.`])],id||'');
 export function salesView(s,u){
   const sales=(s.sales||[]).filter(x=>(x.customer+' '+x.number+' '+x.lines.map(l=>l.name).join(' ')).toLowerCase().includes((u.q||'').toLowerCase()));
-  return pageHeading('Продажи','',btn('sale-new','Новая продажа','','primary')+btn('stock-intake','Добавить на склад'))+
-    `<section class="panel"><div class="table-toolbar">${search(u.q,'Номер, товар или клиент')}<span class="small muted">Найдено: ${sales.length}</span></div>
+  return pageHeading('Продажи','',btn('stock-intake',icon('box')+'Добавить на склад','','ghost'))+
+    `<section class="panel"><div class="table-toolbar">${btn('sale-new',icon('plus')+'Новая продажа','','primary')}${search(u.q,'Номер, товар или клиент')}<span class="small muted" role="status">Найдено: ${sales.length}</span></div>
     ${sales.length?`<div class="table-scroll"><table><thead><tr><th>Продажа</th><th>Товары и услуги</th><th>Клиент</th>
       <th class="money">Итог</th><th class="money">Возвраты</th></tr></thead><tbody>${sales.map(x=>`<tr data-action="sale-detail" data-id="${e(x.id)}" tabindex="0">
-      <td>П-${x.number}<span class="cell-sub">${date(x.at,true)}</span></td><td>${x.lines.map(l=>e(l.name)+' × '+l.quantity).join('<br>')}</td>
+      <td><span class="cell-title">П-${x.number}</span><span class="cell-sub">${date(x.at,true)}</span></td><td>${x.lines.map(l=>e(l.name)+' × '+l.quantity).join('<br>')}</td>
       <td>${e(x.customer||'Розничный покупатель')}</td><td class="money">${rub(x.totalKopeks)}</td><td class="money">${x.refundedKopeks?rub(x.refundedKopeks):'—'}</td></tr>`).join('')}</tbody></table></div>`:
       empty(u.q?'Продажи не найдены':'Продаж пока нет',u.q?'Проверьте поисковый запрос.':'Оформите продажу товара или услуги.')}</section>`;
 }

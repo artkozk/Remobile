@@ -49,7 +49,11 @@ try{
       if(process.env.VISUAL_DIR){
         await mkdir(process.env.VISUAL_DIR,{recursive:true});
         await page.locator('#staff-panel').screenshot({path:join(process.env.VISUAL_DIR,'staff-'+name+'-'+width+'.png')});
-        if(name==='editor')await page.locator('section:has(#smart48-status)').screenshot({path:join(process.env.VISUAL_DIR,'smart48-status-'+width+'.png')});
+        if(name==='editor'){
+          await click('[data-settings-tab=integrations]');
+          await page.locator('#settings-panel-integrations').screenshot({path:join(process.env.VISUAL_DIR,'smart48-status-'+width+'.png')});
+          await click('[data-settings-tab=staff]');
+        }
       }
     }
     await page.setViewportSize({width:1366,height:840});
@@ -63,10 +67,12 @@ try{
   await page.goto(origin+'/');
   await login(username,password);
   await click('nav [data-page=settings]');
+  await click('[data-settings-tab=integrations]');
   await page.locator('#smart48-status').getByText(/Проверок пока не было|Настройка кабинета не завершена/).waitFor();
   await click('#smart48-status button');
   await page.locator('#smart48-status').getByText(/Цены подтверждены/).waitFor();
   assert.match(await page.locator('#smart48-status').innerText(),/Цены кабинета[\s\S]+03:01 МСК/);
+  await click('[data-settings-tab=staff]');
   await click('[data-staff=create]');
   await page.fill('#staff-form [name=name]','Тестовый мастер');
   await page.fill('#staff-form [name=username]','technician');

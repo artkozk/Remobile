@@ -19,12 +19,12 @@ export function purchasesView(s,u){
     return matches&&norm([b.supplier,b.reference,b.number,...b.lines.map(line=>line.name)].join(' ')).includes(norm(u.q));
   });
   const tabs=[['active','Активные'],['draft','Черновики'],['received','Полученные'],['all','Все закупки']];
-  return pageHeading('Закупки','',btn('nav',icon('search')+'Найти запчасть','data-page="parts"','primary'))+`
-    <div class="table-toolbar">${search(u.q,'Поставщик, номер, деталь')}
+  return pageHeading('Закупки','')+`
+    <div class="table-toolbar">${btn('nav',icon('search')+'Найти запчасть','data-page="parts"','primary')}${search(u.q,'Поставщик, номер, деталь')}
       <div class="tabs" aria-label="Закупки по статусу">${tabs.map(([key,label])=>`<button class="tab ${u.purchaseStatus===key?'active':''}" data-action="purchase-filter" data-status="${key}" aria-pressed="${u.purchaseStatus===key}">${label}</button>`).join('')}</div></div>
     ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Закупка</th><th>Поставщик</th><th>Статус</th><th>Поступление</th><th class="money">Сумма</th><th class="money">Оплачено</th><th><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>${rows.map(b=>`<tr data-action="purchase-detail" ${attrs(b)}><td>${btn('purchase-detail',e(number(b)),attrs(b),'sm ghost')}<span class="cell-sub">${date(b.createdAt)}</span></td>
-      <td>${e(b.supplier)}${b.reference?`<span class="cell-sub">${e(b.reference)}</span>`:''}</td><td>${status(b)}</td><td>${b.eta?date(b.eta):'—'}</td>
+      <td><span class="cell-title">${e(b.supplier)}</span>${b.reference?`<span class="cell-sub">${e(b.reference)}</span>`:''}</td><td>${status(b)}</td><td>${b.eta?date(b.eta):'—'}</td>
       <td class="money">${rub(purchaseTotal(b))}</td><td class="money">${rub(purchasePaid(s,b.id))}</td><td>${receiveAction(b)}</td></tr>`).join('')}</tbody></table></div>`
       :empty('Закупок в этом списке нет','Черновики появятся после выбора запчасти поставщика в заказе.')}`;
 }

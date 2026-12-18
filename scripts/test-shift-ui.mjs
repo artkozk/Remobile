@@ -129,6 +129,7 @@ try{
     await submitStaff();
   };
   await nav(owner,'settings');
+  await owner.click('[data-settings-tab=staff]');
   for(const user of [cashier,master]){
     await owner.click('[data-staff=create]');
     await fill(owner,'staff-form',{name:user.name,username:user.username});
@@ -235,7 +236,10 @@ try{
   assert.ok(issued.activity.some(e=>e.entityId===order.id&&e.actor===cashier.username));
   await reload(owner);
   await nav(owner,'finance');
-  assert.deepEqual(await owner.locator('.cash-balances dd').allTextContents(),[rub(150000),rub(200000),rub(350000)]);
+  const balances=await owner.locator('.cash-balances > div').evaluateAll(nodes=>Object.fromEntries(
+    nodes.map(row=>[row.querySelector('dt').textContent,row.querySelector('dd').textContent])));
+  assert.deepEqual(balances,{'Наличные':rub(150000),'Счёт и карта':rub(200000),'Всего в кассах':rub(350000)});
+  assert.equal(await owner.locator('.cash-workspace tbody tr').count(),3);
   await snap(owner,'07-finance');
   await nav(owner,'stock');
   const stock=owner.locator('tr[data-action=stock-detail]').filter({hasText:battery});
@@ -252,6 +256,7 @@ try{
   await draft(front,'Не должен сохраниться');
   await draft(second,'Не должен сохраниться на другом устройстве');
   await nav(owner,'settings');
+  await owner.click('[data-settings-tab=staff]');
   await editStaff(cashier,'demote');
   const rejectedDraft=async(page,selector)=>{
     await readDenied(page,401);

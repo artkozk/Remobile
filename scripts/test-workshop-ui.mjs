@@ -49,7 +49,7 @@ try{
   await click('#login-form button');
   await page.waitForSelector('.app-shell');
   await nav('settings');
-  await page.waitForSelector('[data-staff="create"]');
+  await page.waitForSelector('[data-staff="create"]',{state:'attached'});
   await upload(Buffer.from('Имя;Телефон\r\nМарина Тест;+70000000001','utf8'));
   await page.waitForSelector('[data-transfer="apply"]');
   assert.equal((await workspace()).state.clients?.length||0,0);
