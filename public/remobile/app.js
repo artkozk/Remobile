@@ -1,3 +1,4 @@
+import {apiFetch} from './http-client.js';
 import {issueForm,refreshIssue} from './issue.js';
 import {mountSmart48} from './smart48-status.js';
 import {installTransfer} from './transfer.js';
@@ -50,7 +51,7 @@ function showStageMenu(anchor){
   stagePopover.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
 }
 function toast(message,error=false){const el=document.createElement('div');el.className='toast'+(error?' error':'');el.textContent=message;document.getElementById('toasts').append(el);setTimeout(()=>el.remove(),6500);}
-async function api(options={},query=''){const res=await fetch('/api/workspace?mode='+mode+query,{cache:'no-store',...options});let data;try{data=await res.json();}catch{throw new Error('Сервер не вернул данные. Проверьте подключение и обновите страницу.');}if(res.status===401){location.replace('/login');throw new Error('Войдите заново.');}if(data.session)ui.session=data.session;if(res.status===409&&data.state){state=data.state;revision=data.revision;ui.archiveReady=true;render(true);throw new Error('Данные изменились у другого сотрудника. База обновлена. Проверьте данные и повторите действие.');}if(!res.ok)throw Object.assign(new Error(data.error||'Не удалось выполнить действие.'),{code:data.code,latestOffer:data.latestOffer,latestPriceKopeks:data.latestPriceKopeks});return data;}
+async function api(options={},query=''){const res=await apiFetch('/api/workspace?mode='+mode+query,{cache:'no-store',...options});let data;try{data=await res.json();}catch{throw new Error('Сервер не вернул данные. Проверьте подключение и обновите страницу.');}if(res.status===401){throw new Error('Войдите заново.');}if(data.session)ui.session=data.session;if(res.status===409&&data.state){state=data.state;revision=data.revision;ui.archiveReady=true;render(true);throw new Error('Данные изменились у другого сотрудника. База обновлена. Проверьте данные и повторите действие.');}if(!res.ok)throw Object.assign(new Error(data.error||'Не удалось выполнить действие.'),{code:data.code,latestOffer:data.latestOffer,latestPriceKopeks:data.latestPriceKopeks});return data;}
 async function load(){
   const version=++loadVersion,initial=mode==='real'&&!state;
   historyFetch?.abort();
@@ -223,7 +224,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   if(open.type==='stock-intake')html=stockIntake();if(open.type==='stock')html=stockDetail(state,p);if(open.type==='writeoff')html=writeoffForm(state,p);
   if(['purchase-confirm','purchase-receive','purchase-pay'].includes(open.type))html=purchaseForm(state,b,open.type.slice(9));
   if(open.type.startsWith('finance-')&&open.type!=='finance-reverse')html=financeForm(state,open.type.slice(8));
-  if(open.type==='import')html=importForm();if(open.type==='client')html=clientDetail(state,open.key);if(open.type==='activity')html=activityDetail(state);if(open.type==='help')html=helpDetail();
+  if(open.type==='import')html=importForm();if(open.type==='client')html=clientDetail(state,open.key);if(open.type==='activity')html=activityDetail(state);if(open.type==='help')html=helpDetail(ui.session);
   const preserveScroll=drawer.dataset.view===open.type?drawer.querySelector('.drawer-content')?.scrollTop:0;
   closeChoices();drawer.innerHTML=html;
   applyAccess(drawer,ui.session);
@@ -361,7 +362,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
     if(menu){menu.open=true;menu.querySelector('[data-action="reset-order-columns"]').focus();}
   }
   else if(a==='archive-page'){ui.archiveOffset=Number(el.dataset.offset);await refreshArchive();}
-  else if(a==='archive-record'){const d=await fetch('/api/migration?id='+encodeURIComponent(id)).then(r=>r.json());if(d.record)show({type:'archive-record',record:d.record});}
+  else if(a==='archive-record'){const d=await apiFetch('/api/migration?id='+encodeURIComponent(id)).then(r=>r.json());if(d.record)show({type:'archive-record',record:d.record});}
   else if(a==='nav'){if(!canPage(ui.session,el.dataset.page))return;close();archiveFetch?.abort();reportFetch?.abort();ui={...ui,page:el.dataset.page,q:'',mobile:false};if(ui.page==='orders'&&['repair','waiting','ready','due'].includes(el.dataset.orderStatus)){clearTimeout(searchTimer);Object.assign(ui,{status:el.dataset.orderStatus,master:'',location:'',showFilters:false,orderOffset:0,selectedOrderId:null,q:''});}if(ui.page==='finance')ui.financeTab='cash';render();window.scrollTo(0,0);if(ui.page==='archive')await refreshArchive();if(ui.page==='reports')await refreshReport();if(ui.page==='overview')await refreshOverview();}
   else if(a==='finance-section'){close();reportFetch?.abort();archiveFetch?.abort();const tab=el.dataset.tab;ui={...ui,page:tab==='payroll'?'payroll':'finance',financeTab:tab,q:'',mobile:false};render();window.scrollTo(0,0);}
   else if(a==='mode'){if(el.dataset.mode===mode)return;close();mode=el.dataset.mode;archiveFetch?.abort();reportFetch?.abort();historyFetch?.abort();ui.archive=null;ui.reportData=null;ui.overviewData=null;try{localStorage.setItem('remobile.mode',mode);}catch{}state=null;ui.q='';root.innerHTML='<div class="boot"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24">Открываем '+(mode==='demo'?'учебную':'рабочую')+' базу…</div>';await load();}
@@ -435,6 +436,16 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='finance-reverse')show({type:a,id});
   else if(a.startsWith('finance-'))show({type:a});else if(a==='catalog-import')show({type:'import'});else if(a==='catalog-template'){download('remobile-price-template.csv','\uFEFFsupplier;sku;name;model;quality;price;stock;updated_at;price_scope\r\n','text/csv;charset=utf-8');}
   else if(a==='client')show({type:'client',key:el.dataset.key});else if(a==='activity')show({type:'activity'});else if(a==='help')show({type:'help'});
+  else if(a==='download-backup'){
+    el.disabled=true;
+    try{
+      const response=await apiFetch('/api/backup?mode='+mode);
+      if(!response.ok||!response.headers.get('content-type')?.startsWith('application/json'))throw new Error();
+      const name=response.headers.get('content-disposition')?.match(/filename="([\w.-]+\.json)"/i)?.[1];
+      download(name||'Remobile-'+mode+'-'+today()+'.json',await response.blob());
+    }catch{toast('Не удалось скачать копию. Проверьте подключение и права доступа.',true);}
+    finally{el.disabled=false;}
+  }
   else if(a==='backup'){download(`Remobile-${mode}-${today()}.json`,JSON.stringify({exportedAt:new Date().toISOString(),mode,revision,state},null,2));toast('Выгрузка текущей базы скачана');}
   else if(a==='export-orders')csvDownload('Remobile-заказы.csv',[['Заказ','Дата','Клиент','Телефон','Устройство','Неисправность','Статус','Мастер','Сумма, ₽','Оплачено, ₽'],...filteredOrders(state,ui).map(o=>[o.number,o.createdAt,o.customer,o.phone,o.device,o.fault,STATUS[o.status].label,o.master,total(o)/100,paid(state,o.id)/100])]);
   else if(a==='export-stock')csvDownload('Remobile-склад.csv',[['Артикул','Деталь','Модель','Остаток','Доступно','Закупка, ₽','Расположение'],...state.stock.map(p=>[p.sku,p.name,p.model,p.quantity,available(state,p),p.unitCost/100,p.location])]);
@@ -615,7 +626,7 @@ async function refreshOverview(){
   const controller=new AbortController();reportFetch=controller;
   ui.overviewLoading=true;ui.overviewError='';renderRegion('#month-overview');
   try{
-    const res=await fetch('/api/reports?'+new URLSearchParams({mode,period:'month'}),{cache:'no-store',signal:controller.signal});
+    const res=await apiFetch('/api/reports?'+new URLSearchParams({mode,period:'month'}),{cache:'no-store',signal:controller.signal});
     if(!res.ok)throw new Error('Не удалось обновить статистику.');
     const data=await res.json();
     if(controller.signal.aborted||ui.page!=='overview')return;
@@ -634,7 +645,7 @@ async function refreshReport(){
   root.querySelector('[data-action="export-report"]')?.setAttribute('disabled','');
   try{
     const q=new URLSearchParams({mode,period:ui.reportRange,from:pending.from,to:pending.to});
-    const res=await fetch('/api/reports?'+q,{cache:'no-store',signal:controller.signal});
+    const res=await apiFetch('/api/reports?'+q,{cache:'no-store',signal:controller.signal});
     const data=await res.json();if(!res.ok)throw new Error(data.error||'Не удалось собрать отчёт.');
     if(controller.signal.aborted||ui.page!=='reports')return;
     ui.reportData=data;
@@ -685,7 +696,7 @@ async function lookupSuppliers(query,orderId='',{fresh=false,complete=false}={})
   await Promise.all(suppliers.map(async ([id,label])=>{
     try{
       const params=new URLSearchParams({q:query,supplier:id,component,preview:complete?'0':'1',fresh:fresh?'1':'0'});
-      const res=await fetch('/api/suppliers?'+params,{cache:'no-store',signal});
+      const res=await apiFetch('/api/suppliers?'+params,{cache:'no-store',signal});
       if(!res.ok)throw Error('Поставщик недоступен');
       results.push(await res.json());
     }catch{
@@ -724,7 +735,7 @@ document.addEventListener('change',event=>{
     void lookupSuppliers(order?.device||ui.q,order?.id||'');
   }else refreshQuotePrices();
 });
-async function refreshProcurement(id){const context=open;if(context?.type!=='procurement')return;context.loading=true;context.error='';renderDrawer();try{const res=await fetch('/api/procurement?mode='+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({purchaseId:id,revision})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Не удалось проверить корзину.');if(open===context)context.prepared=data.prepared;}catch(error){if(open===context)context.error=error.message;}finally{if(open===context){context.loading=false;renderDrawer();}}}
+async function refreshProcurement(id){const context=open;if(context?.type!=='procurement')return;context.loading=true;context.error='';renderDrawer();try{const res=await apiFetch('/api/procurement?mode='+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({purchaseId:id,revision})});const data=await res.json();if(!res.ok)throw new Error(data.error||'Не удалось проверить корзину.');if(open===context)context.prepared=data.prepared;}catch(error){if(open===context)context.error=error.message;}finally{if(open===context){context.loading=false;renderDrawer();}}}
 
 document.addEventListener('input',event=>{if(event.target.closest('#sale-form'))refreshSaleTotals(event.target.closest('form'));});
 document.addEventListener('change',event=>{const target=event.target,form=target.closest('#sale-form');if(!form)return;const draft=readSaleDraft(form),index=Number(target.closest('[data-sale-line]')?.dataset.saleLine);if(target.hasAttribute('data-sale-kind')){draft.lines[index].price=target.value==='glass'?'500':'';open.draft=draft;renderDrawer();}else if(target.hasAttribute('data-sale-stock')){const part=state.stock.find(p=>p.id===target.value);if(part){const price=part.retailKopeks>0?part.retailKopeks:part.saleKopeks>part.unitCost?part.saleKopeks:null;if(price!==null)form.querySelector('[name="price-'+index+'"]').value=price/100;}refreshSaleTotals(form);}});

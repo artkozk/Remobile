@@ -50,6 +50,13 @@ function seed(){
   const stock=command('stock.receive',{name:'Деталь',sku:'test',quantity:3,unitCost:5000});
   command('order.addPart',{orderId:other,source:'stock',partId:stock});
   command('order.note',{orderId:other,text:'other-secret'});
+  // Keep the repair quote usable without exposing a vendor order or its journal.
+  state.orders.find(o=>o.id===id).parts.push({id:'repair-line',name:'Проверка',status:'pending',
+    purchaseId:'purchase-secret',offerId:'offer-secret',sourceFields:{test:'source-secret'},unitCost:7000,saleKopeks:8000,quantity:1});
+  state.purchases.push({id:'purchase-secret',reference:'purchase-reference-secret',lines:[]});
+  state.transactions.push({id:'purchase-op',kind:'purchase',account:'bank',amount:7000,purchaseId:'purchase-secret',
+    description:'internal-payment-secret',actor:'finance-contact-secret'});
+  state.catalog.push({id:'manual',price:7000,sourceFields:{test:'source-secret'},credentialScope:'scope-secret'});
   command('finance.contribution',{account:'cash',amount:1000,description:'finance-secret'});
   state.transactions.push({id:'salary-secret',kind:'salary',amount:100});
   state.activity.push({id:'pay',message:'payroll-secret',entityId:'payroll'});
@@ -103,6 +110,11 @@ try{
   const manager=await login('manager'),master=await login('MASTER');
   const service=await result(path,manager);
   assert.equal(service.state.orders.length,4);
+  const vendorPayment=service.state.transactions.find(t=>t.kind==='purchase');
+  assert.equal(vendorPayment.amount,7000);
+  assert.equal(vendorPayment.account,undefined);
+  assert.doesNotMatch(JSON.stringify(vendorPayment),/internal-payment-secret|finance-contact-secret/);
+  assert.equal(service.state.purchases.length,1);
   assert.ok(service.state.settings.employees.includes('Иван М.'));
   assert.ok(!service.state.settings.manualEmployees.includes('Иван М.'));
   assert.doesNotMatch(JSON.stringify(service),/rate-secret|finance-secret|salary-secret|payroll-secret|deleted-secret|source-secret/);
@@ -130,6 +142,10 @@ try{
   assert.equal(own.state.orders.length,2);
   assert.equal(own.state.stock[0].quantity,2);
   assert.equal(own.state.transactions.length,1);
+  assert.equal(own.state.purchases.length,0);
+  assert.equal(own.state.catalog[0].price,7000);
+  assert.equal(own.state.orders.find(o=>o.id===id).parts[0].unitCost,7000);
+  assert.ok(JSON.stringify((await result(path,owner)).state).includes('internal-payment-secret'));
   assert.equal(own.session.role,'technician');
   restricted(own);
   for(const view of ['active','history','changes'])restricted(await result(path+'?view='+view,master));

@@ -1,3 +1,4 @@
+import {apiFetch} from './http-client.js';
 import {adaptiveScore} from './adaptive-search.js';
 import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
 import {blockedPart,estimateRepair} from './pricing.js';
@@ -103,7 +104,7 @@ async function fetchIntakeOffers(request,device,component){
   await Promise.all([['smart48','Smart48'],['liberti','Liberty Parts']].map(async ([supplier,label])=>{
     try{
       const query=new URLSearchParams({q:device,supplier,component,preview:'1'});
-      const response=await fetch('/api/suppliers?'+query,{signal,cache:'no-store'});
+      const response=await apiFetch('/api/suppliers?'+query,{signal,cache:'no-store'});
       if(!response.ok)throw Error('Не удалось загрузить предложения');
       const data=await response.json();
       request.offers.push(...data.offers);

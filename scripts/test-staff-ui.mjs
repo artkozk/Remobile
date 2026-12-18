@@ -90,11 +90,12 @@ try{
   await click('[data-staff=enable]');
   await click('#staff-form [type=submit]');
   await page.locator('.staff-row:has-text("Тестовый мастер") .enabled').waitFor();
-  const workspace=await (await page.request.get(origin+'/api/workspace')).json();
+  const clientHeader=async()=>({'x-remobile-client':await page.evaluate(()=>localStorage.getItem('remobile.client')||'')});
+  const workspace=await (await page.request.get(origin+'/api/workspace',{headers:await clientHeader()})).json();
   assert.ok(workspace.state.settings.employees.includes('Тестовый мастер'));
   let revision=workspace.revision;
   for(const master of ['Тестовый мастер','Другой мастер']){
-    const response=await page.request.post(origin+'/api/workspace',{headers:{origin},data:{
+    const response=await page.request.post(origin+'/api/workspace',{headers:{origin,...await clientHeader()},data:{
       revision,requestId:randomUUID(),command:{type:'order.create',payload:{master,customer:'Имя клиента',device:'Телефон',fault:'Диагностика'}},
     }});
     assert.equal(response.status(),200);

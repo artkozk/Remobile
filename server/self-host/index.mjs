@@ -15,7 +15,7 @@ import {DomainError} from '../domain.mjs';
 import {readLegacy,readLegacyTransactions,importBatch} from '../legacy.mjs';
 import {createBackupResponse} from '../launch.mjs';
 import {resolveFreshPublicOffer} from '../suppliers/catalog.mjs';
-import {searchRememberedSuppliers} from '../suppliers/snapshots.mjs';
+import {searchRememberedSuppliers,supplierSearchView} from '../suppliers/snapshots.mjs';
 import {checkSmart48,smart48Status} from '../suppliers/smart48-status.mjs';
 import {loadPricingHistory} from '../pricing-history.mjs';
 import {canonicalDevice} from '../../public/remobile/device-model.js';
@@ -24,33 +24,35 @@ import {preparePurchase} from '../procurement.mjs';
 import {readJSON,json} from '../http.mjs';
 import {startBridge} from './bridge.mjs';
 const root=fileURLToPath(new URL('../../public/',import.meta.url));
-const loginPage=`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Вход · Remobile</title><link rel="stylesheet" href="/remobile/styles.css"><link rel="stylesheet" href="/remobile/workspace.css"><body><main class="login-shell"><form id="login-form"><h1><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24">Remobile</h1><label class="field"><span>Имя пользователя</span><input name="username" autocomplete="username" required></label><label class="field"><span>Пароль</span><input name="password" type="password" autocomplete="current-password" required></label><p id="login-error" role="alert"></p><button class="btn primary" type="submit">Войти</button></form></main><script type="module" src="/remobile/login.js"></script></body></html>`;
-export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin}){
+const loginPage=`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Вход · Remobile</title><link rel="stylesheet" href="/remobile/styles.css"><link rel="stylesheet" href="/remobile/workspace.css"><body><main class="login-shell"><form id="login-form" method="post" action="/api/login"><h1><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24">Remobile</h1><label class="field"><span>Имя пользователя</span><input name="username" autocomplete="username" required></label><label class="field"><span>Пароль</span><input name="password" type="password" autocomplete="current-password" required></label><p id="login-error" role="alert"></p><button class="btn primary" type="submit">Войти</button></form></main><script type="module" src="/remobile/login.js"></script></body></html>`;
+export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin,localOnly=false}){
   const staff=createStaff(db.sqlite,username);
-  const auth=createAuth({username,hash,secret,staff,sqlite:db.sqlite,secure:origin.startsWith('https:')});
+  const auth=createAuth({username,hash,secret,staff,sqlite:db.sqlite,clientOrigin:localOnly?origin:'',secure:origin.startsWith('https:')});
   return async function handle(request,{ip='local'}={}){
     const origin=getOrigin();
     const url=new URL(request.url),path=url.pathname,mode=url.searchParams.get('mode')||'real';
-    if(request.method==='POST'&&request.headers.get('origin')!==origin)return json({error:'Недопустимый источник запроса.'},403);
+    if((request.method==='POST'||localOnly&&request.headers.has('origin'))&&request.headers.get('origin')!==origin)return json({error:'Недопустимый источник запроса.'},403);
     if(path==='/health')return json({ok:true,app:'Remobile'});
     try{
       if(path==='/api/login'&&request.method==='POST'){
         const body=await readJSON(request,5000),result=auth.login(body?.username,body?.password,ip);
-        const response=json({ok:result.status===200,error:result.error},result.status);
+        const response=json({ok:result.status===200,error:result.error,client:result.client},result.status);
         if(result.cookie)response.headers.set('Set-Cookie',result.cookie);
         return response;
       }
       if(path==='/api/logout'&&request.method==='POST'){
-        auth.logout(request);
+        if(!auth.logout(request)&&localOnly)return json({error:'Войдите заново.',code:'sign_in_required'},401);
         const response=json({ok:true});
         response.headers.set('Set-Cookie',auth.logoutCookie);
         return response;
       }
-      const publicAsset=['/remobile/styles.css','/remobile/workspace.css','/remobile/login.js','/remobile/logo.svg',
+      const publicAsset=['/remobile/styles.css','/remobile/workspace.css','/remobile/http-client.js','/remobile/login.js','/remobile/logo.svg',
         '/remobile/roboto-cyrillic.woff2','/remobile/roboto-latin.woff2','/remobile/roboto-latin-ext.woff2',
         '/fonts/inter-latin.woff2','/fonts/inter-latin-ext.woff2','/fonts/inter-cyrillic.woff2'].includes(path);
       if(path==='/login')return new Response(loginPage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
-      const user=auth.identify(request);
+      // The static application shell has no workspace data. API routes,
+      // including backup downloads, always require the full client context.
+      const user=auth.identify(request,{staticAsset:!path.startsWith('/api/')});
       if(!publicAsset&&!user)return path.startsWith('/api/')?json({error:'Войдите в рабочую платформу.',code:'sign_in_required'},401):Response.redirect(origin+'/login',302);
       const beforeCommit=()=>{
         if(!auth.authenticated(request))throw new StaffError('Войдите в рабочую платформу.',401,'sign_in_required');
@@ -111,7 +113,7 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
         const legacy=mode==='real'?await readLegacyTransactions(db,period):[];
         return json({period,...summarizePeriods(state,legacy,period)});
       }
-      if(path==='/api/suppliers'&&request.method==='GET')return json(await searchRememberedSuppliers(db,{query:url.searchParams.get('q')||'',supplier:url.searchParams.get('supplier')||'all',component:url.searchParams.get('component')||'',detail:url.searchParams.get('detail')||'',fresh:url.searchParams.get('fresh')==='1',preview:url.searchParams.get('preview')==='1'}));
+      if(path==='/api/suppliers'&&request.method==='GET')return json(supplierSearchView(await searchRememberedSuppliers(db,{query:url.searchParams.get('q')||'',supplier:url.searchParams.get('supplier')||'all',component:url.searchParams.get('component')||'',detail:url.searchParams.get('detail')||'',fresh:url.searchParams.get('fresh')==='1',preview:url.searchParams.get('preview')==='1'}),user));
       if(path==='/api/pricing'&&request.method==='GET'){const model=canonicalDevice(url.searchParams.get('model')||''),{state}=await loadWorkspace(db,mode,false);return json({model,samples:mode==='real'&&user.scope==='all'?await loadPricingHistory(db,state,model):[]});}
       if(path==='/api/procurement'&&request.method==='POST'){const body=await readBody(20000),current=await loadWorkspace(db,mode,false);if(body.revision!==current.revision)return json({error:'Корзина изменилась. Обновите базу.'},409);if(mode!=='real')return json({error:'Учебные товары не отправляются поставщикам.'},400);return json({prepared:await preparePurchase(current.state,body.purchaseId,{freshResolver:resolveFreshPublicOffer}),revision:current.revision});}
       if(path==='/api/backup'&&request.method==='GET')return await createBackupResponse(db,mode);
@@ -136,19 +138,30 @@ export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data
   const localOnly=process.env.REMOBILE_LOCAL_ONLY==='1';
   if(localOnly)host='127.0.0.1';
   const getOrigin=()=>{try{return !localOnly&&process.env.REMOBILE_ORIGIN_FILE?readFileSync(process.env.REMOBILE_ORIGIN_FILE,'utf8').trim():origin;}catch{return origin;}};
-  const db=openDatabase(dbPath),handle=createApplication({db,origin,username,hash,secret,getOrigin});
+  const db=openDatabase(dbPath),handle=createApplication({db,origin,username,hash,secret,getOrigin,localOnly});
   const server=createServer(async(req,res)=>{
     try{
       const base=getOrigin();
       if(localOnly&&req.headers.host!==new URL(base).host){
         res.writeHead(403,{'Cache-Control':'no-store'});res.end('Forbidden');return;
       }
-      const request=new Request(base+(req.url||'/'),{method:req.method,headers:req.headers,...(!['GET','HEAD'].includes(req.method)?{body:Readable.toWeb(req),duplex:'half'}:{})});
+      const selected=new Headers();
+      for(const key of ['origin','content-type','x-transfer-id','x-remobile-client']){
+        if(typeof req.headers[key]==='string')selected.set(key,req.headers[key]);
+      }
+      const cookie=(req.headers.cookie||'').split(';').map(pair=>pair.trim())
+        .find(pair=>pair.startsWith(localOnly?'remobile_session_'+(new URL(base).port||'default')+'=':'remobile_session='));
+      if(cookie)selected.set('cookie',cookie);
+      const request=new Request(base+(req.url||'/'),{method:req.method,headers:selected,...(!['GET','HEAD'].includes(req.method)?{body:Readable.toWeb(req),duplex:'half'}:{})});
       const peer=req.socket.remoteAddress||'unknown',forwarded=req.headers['x-real-ip'];
       const loopback=peer==='127.0.0.1'||peer==='::1';
       const ip=!localOnly&&process.env.REMOBILE_TRUST_PROXY==='1'&&loopback&&typeof forwarded==='string'&&isIP(forwarded)?forwarded:peer;
       const response=await handle(request,{ip});
       const headers=Object.fromEntries(response.headers);
+      headers['referrer-policy']='no-referrer';
+      headers['x-content-type-options']='nosniff';
+      headers['cross-origin-resource-policy']='same-origin';
+      headers['x-frame-options']='DENY';
       const compressible=response.status===200&&req.method==='GET'&&/^(text\/|application\/json)/i.test(headers['content-type']||'');
       const gzip=compressible&&String(req.headers['accept-encoding']||'').split(',').some(v=>/^\s*gzip(?:\s*;|\s*$)/i.test(v)&&! /;\s*q=0(?:\.0+)?\s*$/i.test(v));
       if(compressible)headers.vary=headers.vary?headers.vary+', Accept-Encoding':'Accept-Encoding';

@@ -53,8 +53,18 @@ const repairFields=('id number status master serviceId device deviceType deviceM
   'createdAt dueAt updatedAt readyAt issuedAt urgent location parts notes workName workLines workCode priceConfirmed warranty '+
   'laborKopeks agreedKopeks pricingMode legacy importSource paidKopeks importedPaidKopeks refundedAfterIssue').split(' ');
 const subset=(object,keys)=>Object.fromEntries(keys.filter(key=>Object.hasOwn(object,key)).map(key=>[key,object[key]]));
+function repairOrder(order){
+  const repair=subset(order,repairFields);
+  // A technician can quote a part and see its reservation. Vendor order
+  // identifiers, links to the procurement queue and source imports stay private.
+  repair.parts=(order.parts||[]).map(line=>subset(line,[
+    'id','name','sku','quantity','unitCost','saleKopeks','stockId','status','supplier','warranty','serviceId',
+  ]));
+  return repair;
+}
 function managerOrder(order){
   const {payroll,sourceFields,...operational}=order;
+  operational.parts=(operational.parts||[]).map(({sourceFields,credentialScope,...part})=>part);
   return operational;
 }
 
@@ -62,13 +72,14 @@ function restrictedState(state,session){
   const technician=session.role==='technician';
   const allowed=state.orders.filter(order=>visibleOrder(session,order));
   const orderIds=new Set(allowed.map(order=>order.id));
-  const orders=allowed.map(order=>technician?subset(order,repairFields):managerOrder(order));
+  const orders=allowed.map(order=>technician?repairOrder(order):managerOrder(order));
   const transactions=[];
   for(const row of state.transactions){
     if(['payment','refund'].includes(row.kind)&&orderIds.has(row.orderId)){
       transactions.push(technician?subset(row,['id','kind','amount','orderId']):row);
     }else if(!technician&&(['sale','sale_refund'].includes(row.kind)||row.kind==='purchase'&&row.purchaseId)){
-      transactions.push(row);
+      // The purchase list needs the paid amount, not the outgoing cash journal.
+      transactions.push(row.kind==='purchase'?subset(row,['id','purchaseId','kind','amount']):row);
     }
   }
   // available() subtracts visible reservations in the client. Remove invisible
@@ -87,7 +98,7 @@ function restrictedState(state,session){
   const activity=state.activity.filter(event=>orderIds.has(event.entityId)&&event.message!=='Согласованы работы и начисления сотрудникам');
   return {
     version:state.version,orders,stock,transactions,activity,settings:assignable(state.settings,session),
-    catalog:state.catalog,deletedOrders:[],purchases:technician?[]:state.purchases,
+    catalog:(state.catalog||[]).map(({sourceFields,credentialScope,...offer})=>offer),deletedOrders:[],purchases:technician?[]:state.purchases,
     movements:technician?[]:state.movements,sales:technician?[]:state.sales||[],clients:technician?[]:state.clients||[],
     ...(!technician?subset(state,['nextOrder','nextSale','nextPurchase']):{}),
   };

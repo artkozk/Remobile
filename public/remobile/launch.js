@@ -3,7 +3,7 @@ import {rub} from './shared.js';
 const accounts={cash:'Наличные',bank:'Расчётный счёт / карта'};
 export function backupLink(mode='real'){
   if(!['real','demo'].includes(mode))throw new Error('Неизвестная база.');
-  return `<a class="btn" href="/api/backup?mode=${mode}" download>${icon('export')}Скачать копию данных (JSON)</a>`;
+  return `<button type="button" class="btn" data-action="download-backup">${icon('export')}Скачать копию данных (JSON)</button>`;
 }
 export function launchSection(s,mode='real'){
   const saved=s.openingBalances||{},pending=Object.keys(accounts).filter(key=>!Object.hasOwn(saved,key));

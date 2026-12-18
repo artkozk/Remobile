@@ -9,6 +9,8 @@ const fail=message=>{throw new TransferError(message);};
 const id=prefix=>prefix+'_'+randomUUID();
 const clean=value=>String(value??'').trim();
 const fold=value=>clean(value).normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
+// Distinguish an explicit free repair from an intake awaiting a quote.
+const pendingQuote='Не согласована';
 const price=value=>(Number(value||0)/100).toFixed(2).replace('.',',');
 const formula=/^[\s\u0000-\u001f]*[=+\-@＝＋－＠]/u;
 // Quoting alone does not stop automatic number/date recognition. Keep
@@ -38,7 +40,7 @@ function records(kind,state){
     if(kind==='stock')Object.assign(row,{unitCost:price(item.unitCost),saleKopeks:price(item.saleKopeks),retailKopeks:item.retailKopeks==null?'':price(item.retailKopeks)});
     if(kind==='orders'){
       const amount=item.legacy&&item.paidKopeks!=null?item.paidKopeks:(item.importedPaidKopeks||0)+(payments.get(item.id)||0);
-      Object.assign(row,{total:price(total(item)),paid:price(amount),refundedAfterIssue:price(item.refundedAfterIssue),cancelledAt:item.cancelledAt||item.closedAt||(['cancelled','lost'].includes(item.status)?item.updatedAt||item.createdAt:''),urgent:item.urgent?'Да':'Нет'});
+      Object.assign(row,{total:item.priceConfirmed===false?pendingQuote:price(total(item)),paid:price(amount),refundedAfterIssue:price(item.refundedAfterIssue),cancelledAt:item.cancelledAt||item.closedAt||(['cancelled','lost'].includes(item.status)?item.updatedAt||item.createdAt:''),urgent:item.urgent?'Да':'Нет'});
     }
     if(kind==='catalog')Object.assign(row,{price:price(item.price),updated_at:item.updatedAt,price_scope:item.priceScope});
     return orderedFields(kind,row);
@@ -130,17 +132,19 @@ function parseOrder(r,now){
   const createdAt=date(r.createdAt,'Дата приёма'),issuedAt=date(r.issuedAt,'Дата выдачи');
   if(issuedAt&&status!=='issued')fail('Дату выдачи можно указывать только для выданных заказов.');
   if(issuedAt&&issuedAt<createdAt)fail('Дата выдачи раньше приёма.');
-  const agreedKopeks=money(r.total,'Сумма'),importedPaidKopeks=money(r.paid||'0','Оплачено');
+  const priceConfirmed=fold(r.total)!==fold(pendingQuote);
+  if(!priceConfirmed&&status==='issued')fail('Для выданного ремонта нужна согласованная сумма.');
+  const agreedKopeks=priceConfirmed?money(r.total,'Сумма'):null,importedPaidKopeks=money(r.paid||'0','Оплачено');
   const refundedAfterIssue=money(r.refundedAfterIssue||'0','Возвращено после выдачи');
   if(refundedAfterIssue&&status!=='issued')fail('Возврат после выдачи доступен только для выданных заказов.');
-  if(importedPaidKopeks+refundedAfterIssue>agreedKopeks)fail('Оплата и возврат после выдачи превышают сумму заказа.');
+  if(priceConfirmed&&importedPaidKopeks+refundedAfterIssue>agreedKopeks)fail('Оплата и возврат после выдачи превышают сумму заказа.');
   const cancelledAt=date(r.cancelledAt,'Дата отмены');
   if(cancelledAt&&!['cancelled','lost'].includes(status))fail('Проверьте статус и дату отмены.');
   if(cancelledAt&&cancelledAt<createdAt)fail('Дата отмены раньше приёма.');
   const fields={...r};delete fields.total;delete fields.paid;
   return {...fields,id:id('order'),status,urgent:['да','1','true'].includes(fold(r.urgent)),createdAt,issuedAt:issuedAt||null,refundedAfterIssue,cancelledAt:cancelledAt||null,
     dueAt:date(r.dueAt,'Срок',true),master:r.master||'Не назначен',updatedAt:now,importSource:'CSV',importedPaidKopeks,
-    agreedKopeks,laborKopeks:agreedKopeks,pricingMode:'included',priceConfirmed:true,paymentDeferred:status==='issued'&&importedPaidKopeks+refundedAfterIssue<agreedKopeks,
+    agreedKopeks,laborKopeks:agreedKopeks??0,pricingMode:'included',priceConfirmed,paymentDeferred:status==='issued'&&importedPaidKopeks+refundedAfterIssue<agreedKopeks,
     parts:[],notes:[],workLines:[],serviceId:'',workName:''};
 }
 function parseRecord(kind,r,now){
@@ -192,7 +196,7 @@ function sameValue(key,a,b){
 }
 function example(kind,row){
   if(kind==='clients')return row.name+' · '+(row.phone||row.externalId);
-  if(kind==='orders')return '№ '+row.number+' · '+row.customer+' · '+row.device+' · '+row.total+' ₽';
+  if(kind==='orders')return '№ '+row.number+' · '+row.customer+' · '+row.device+' · '+(fold(row.total)===fold(pendingQuote)?'цена не согласована':row.total+' ₽');
   if(kind==='stock')return row.sku+' · '+row.name+' · '+row.quantity+' шт.';
   return row.supplier+' · '+row.sku+' · '+row.name+' · '+row.price+' ₽';
 }

@@ -104,7 +104,7 @@ function integrations(session,mode){
 export function settingsView(s,u={}){
   const cfg=s.settings;
   const management=!u.session||['owner','admin'].includes(u.session.role);
-  return pageHeading('Настройки','')+`
+  return pageHeading('Настройки','',btn('help',icon('help','sm')+'Как провести смену','data-shift-help'))+`
     ${management?transferSection()+'<div id="staff-panel"></div>':''}
     <form id="settings-form" class="settings-layout">
     <section class="settings-section"><h2>Документы</h2><div class="form-grid">${field('Срок гарантии',input('warrantyText',cfg.warrantyText||'','text','maxlength="200"'))}

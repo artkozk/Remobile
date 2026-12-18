@@ -1,3 +1,4 @@
+import {apiFetch} from './http-client.js';
 import {e} from './ui-utils.js';
 
 const endpoint='/api/suppliers/smart48/status';
@@ -32,10 +33,10 @@ export function mountSmart48(view,session,mode){
     button.setAttribute('aria-busy','true');
     if(check)button.textContent='Проверяем…';
     try{
-      const response=await fetch(endpoint,{cache:'no-store',...(check?{
+      const response=await apiFetch(endpoint,{cache:'no-store',...(check?{
         method:'POST',headers:{'Content-Type':'application/json'},body:'{}',
       }:{})});
-      if(response.status===401){location.replace('/login');return;}
+      if(response.status===401){return;}
       if(!response.ok)throw new Error();
       const info=await response.json();
       status.innerHTML=smart48Summary(info);

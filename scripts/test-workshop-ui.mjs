@@ -35,7 +35,8 @@ try{
   });
   const click=selector=>page.locator(selector).first().click();
   const nav=pageName=>click('nav [data-page="'+pageName+'"]');
-  const workspace=async()=>await (await page.request.get(origin+'/api/workspace')).json();
+  const clientHeader=async()=>({'x-remobile-client':await page.evaluate(()=>localStorage.getItem('remobile.client')||'')});
+  const workspace=async()=>await (await page.request.get(origin+'/api/workspace',{headers:await clientHeader()})).json();
   const upload=async buffer=>{
     await click('[data-transfer="import"]');
     await page.locator('#transfer-file').setInputFiles({name:'qa.csv',mimeType:'text/csv',buffer});
@@ -127,7 +128,7 @@ try{
   await page.check('[name=confirmStage]');
   assert.equal(await confirmIssue.isEnabled(),true);
   const old=await workspace();
-  const response=await page.request.post(origin+'/api/workspace',{headers:{Origin:origin},
+  const response=await page.request.post(origin+'/api/workspace',{headers:{Origin:origin,...await clientHeader()},
     data:{revision:old.revision,requestId:randomUUID(),command:{type:'order.payment',payload:{orderId:id,amount:20000,account:'bank'}}}});
   assert.equal(response.status(),200);
   await confirmIssue.click();

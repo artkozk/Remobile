@@ -2,7 +2,8 @@ import {randomBytes,scryptSync,timingSafeEqual,createHmac,createHash} from 'node
 
 const sessionAgeSeconds=30*24*60*60;
 const digest=value=>createHash('sha256').update(value).digest('hex');
-const cookieValue=request=>request.headers.get('cookie')?.match(/(?:^|;\s*)remobile_session=([^;]+)/)?.[1];
+const fromCookie=(request,name)=>request.headers.get('cookie')?.split(';').map(pair=>pair.trim())
+  .find(pair=>pair.startsWith(name+'='))?.slice(name.length+1);
 
 export function passwordHash(password,salt=randomBytes(16).toString('hex')){
   return salt+':'+scryptSync(password,salt,64).toString('hex');
@@ -40,17 +41,26 @@ function sessionRegistry(sqlite){
   };
 }
 
-export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,sqlite}){
+export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,sqlite,clientOrigin=''}){
   if(!username||!hash||!secret||secret.length<32)throw new Error('Configure owner and session secret before starting.');
   const owner={id:'owner',username,name:username,role:'owner',scope:'all',enabled:true,hash};
   const attempts=new Map(),sessions=sessionRegistry(sqlite);
-  const sessionCookie=(value,maxAge)=>'remobile_session='+value+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+maxAge+(secure?'; Secure':'');
+  // A cookie is shared by all ports on the same host. For local SSH access
+  // a second, origin-scoped value must accompany every protected API request.
+  const cookieName=clientOrigin?'remobile_session_'+(new URL(clientOrigin).port||'default'):'remobile_session';
+  const clientFor=token=>createHmac('sha256',secret).update(JSON.stringify(['remobile-client-v1',clientOrigin,token])).digest('base64url');
+  function clientMatches(request,token){
+    if(!clientOrigin)return true;
+    const supplied=request.headers.get('x-remobile-client');
+    return /^[a-zA-Z0-9_-]{43}$/.test(supplied||'')&&timingSafeEqual(Buffer.from(clientFor(token)),Buffer.from(supplied));
+  }
+  const sessionCookie=(value,maxAge)=>cookieName+'='+value+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+maxAge+(secure?'; Secure':'');
   function sign(value,nonce,account){
     return createHmac('sha256',secret).update(JSON.stringify([value,nonce,account.id,account.hash])).digest('base64url');
   }
-  function identify(request){
-    const token=cookieValue(request);
-    if(!token)return null;
+  function identify(request,{staticAsset=false}={}){
+    const token=fromCookie(request,cookieName);
+    if(!token||!staticAsset&&!clientMatches(request,token))return null;
     const [value,nonce,mac,extra]=token.split('.');
     if(!value||!nonce||!mac||extra!==undefined)return null;
     const id=sessions.get(digest(token));
@@ -60,7 +70,7 @@ export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,
     const expected=Buffer.from(sign(value,nonce,account)),actual=Buffer.from(mac);
     if(actual.length!==expected.length||!timingSafeEqual(actual,expected))return null;
     const data=JSON.parse(Buffer.from(value,'base64url').toString());
-    if(data.user!==account.username||data.expires<=now())return null;
+    if((!clientOrigin&&data.user!==account.username)||data.expires<=now())return null;
     const {username,name,role,scope}=account;
     return {id,username,name,role,scope};
   }
@@ -79,15 +89,17 @@ export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,
     }
     attempts.delete(ip);
     const expires=at+sessionAgeSeconds*1000;
-    const value=Buffer.from(JSON.stringify({user:account.username,expires})).toString('base64url');
+    const value=Buffer.from(JSON.stringify(clientOrigin?{expires}:{user:account.username,expires})).toString('base64url');
     const nonce=randomBytes(32).toString('base64url');
     const token=[value,nonce,sign(value,nonce,account)].join('.');
     sessions.save(digest(token),account.id,expires,at);
-    return {status:200,cookie:sessionCookie(token,sessionAgeSeconds)};
+    return {status:200,cookie:sessionCookie(token,sessionAgeSeconds),...(clientOrigin?{client:clientFor(token)}:{})};
   }
   function logout(request){
-    const token=cookieValue(request);
-    if(token)sessions.remove(digest(token));
+    const token=fromCookie(request,cookieName);
+    if(!token||!clientMatches(request,token))return false;
+    sessions.remove(digest(token));
+    return true;
   }
   return {identify,authenticated:request=>Boolean(identify(request)),login,logout,logoutCookie:sessionCookie('',0)};
 }

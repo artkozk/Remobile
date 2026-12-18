@@ -1,3 +1,4 @@
+import {apiFetch} from './http-client.js';
 import {e,icon,options,filePicker,download,today} from './ui-utils.js';
 import {chunkSize,maxBytes,transfers} from './transfer-data.js';
 
@@ -28,7 +29,7 @@ function previewHTML(result,mode){
 }
 
 async function fetchResult(url,options={},csv=false){
-  const response=await fetch(url,{cache:'no-store',...options});
+  const response=await apiFetch(url,{cache:'no-store',...options});
   if(response.ok&&csv&&response.headers.get('Content-Type')?.startsWith('text/csv'))return {file:await response.blob(),count:Number(response.headers.get('X-Transfer-Count'))};
   if(response.status===401)throw new Error('Войдите заново и проверьте файл ещё раз.');
   let data;

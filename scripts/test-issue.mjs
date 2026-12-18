@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {openDatabase} from '../server/self-host/database.mjs';
 import {mutateWorkspace,loadWorkspace} from '../server/workspace.mjs';
+import {exportCSV,prepareRows,addRows} from '../server/transfer-rows.mjs';
+import {emptyState} from '../server/domain.mjs';
 import {printMarkup} from '../public/remobile/print.js';
 import {dueFor,total} from '../public/remobile/shared.js';
 
@@ -63,6 +65,18 @@ try{
     const unpriced=()=>current.state.orders.find(o=>o.id===pending);
     assert.equal(unpriced().priceConfirmed,false);
     assert.equal(total(unpriced()),0);
+    const csv=exportCSV('orders',current.state).csv;
+    const target=emptyState(),at=new Date().toISOString();
+    const first=prepareRows('orders',target,csv,at);
+    assert.equal(first.summary.errors,0);
+    addRows('orders',target,first.added,'qa',at);
+    const copy=target.orders.find(o=>o.externalId===pending);
+    assert.equal(copy.priceConfirmed,false);
+    assert.equal(copy.agreedKopeks,null);
+    assert.equal(copy.importedPaidKopeks,deposit);
+    assert.equal(target.transactions.length,0);
+    assert.equal(prepareRows('orders',target,csv,at).summary.duplicates,current.state.orders.length);
+    assert.equal(prepareRows('orders',target,'number;customer;createdAt;total;status\n99;Тест;10.01.2026;Не согласована;issued',at).summary.errors,1);
     const original=printMarkup(current.state,unpriced(),'intake');
     assert.match(original,/Согласуем после диагностики/);
     await post('order.status',{orderId:pending,status:'ready'});

@@ -1,3 +1,4 @@
+import {apiFetch} from './http-client.js';
 import {e,icon,options,date} from './ui-utils.js';
 
 const labels={owner:'Владелец',admin:'Администратор',manager:'Приёмщик',technician:'Мастер'};
@@ -8,8 +9,8 @@ export function canPage(session,page){
 async function logout(button){
   button.disabled=true;
   try{
-    const response=await fetch('/api/logout',{method:'POST'});
-    if(response.ok||response.status===401){location.replace('/login');return;}
+    const response=await apiFetch('/api/logout',{method:'POST'});
+    if(response.ok||response.status===401){return;}
     throw new Error();
   }catch{
     button.disabled=false;
@@ -75,10 +76,10 @@ const hints={
 };
 
 async function staffRequest(body){
-  const res=await fetch('/api/staff',{cache:'no-store',...(body?{
+  const res=await apiFetch('/api/staff',{cache:'no-store',...(body?{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
   }:{})});
-  if(res.status===401){location.replace('/login');throw new Error('Войдите заново.');}
+  if(res.status===401){throw new Error('Войдите заново.');}
   const data=await res.json();
   if(!res.ok)throw new Error(data.error||'Не удалось обновить список.');
   return data;

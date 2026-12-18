@@ -68,3 +68,7 @@ node scripts/verify-workspace.mjs
 Служба читает `APP_ORIGIN`, `REMOBILE_USER`, `REMOBILE_PASSWORD_HASH` и `REMOBILE_SESSION_SECRET` из `/etc/remobile/app.env`. Для пароля создайте хеш функцией `passwordHash` из `server/self-host/auth.mjs`. База хранится в `/var/lib/remobile/remobile.sqlite`. Таймер `remobile-backup.timer` создаёт ежедневные копии и хранит последние 14.
 
 Клиентские выгрузки, SQLite и рабочие настройки хранятся отдельно от Git. Автоматический расчёт включает деталь, работу и доставку, когда она применяется, затем округляет итог вверх до 500 ₽. Проверка правила доступна через `npm run test:self-host-pricing`.
+
+## Рабочая смена и восстановление
+
+Начните с [краткой памятки владельцу, приёмщику и мастеру](docs/shift-guide.md). В CRM откройте «Помощь» или «Настройки» → «Как провести смену». Для администратора есть [список прав и правила локального входа](docs/staff.md), [пошаговая приёмка](docs/shift-test.md), [обмен файлами](docs/transfer.md) и [восстановление из SQLite или JSON](docs/recovery.md). Для повторения проверки после обновления см. [инструкцию выпуска](docs/release-2026-12-18.md).
