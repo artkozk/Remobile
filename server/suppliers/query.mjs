@@ -15,13 +15,38 @@ export function composeSupplierQuery({query,component='',detail=''}){
   return {normalizedQuery,searchQuery,component,detailQuery,detailSearchQuery};
 }
 
+// Only inherit the family name inside an explicit list. Never expand ranges,
+// storage capacities or slash-separated order codes elsewhere in the title.
+const iphoneVariant=String.raw`(?:[3-8][sc]|\d{1,2}|x[sr]?)(?:\s*(?:pro\s*max|pro|plus|mini|air|e|max))?\b`;
+const iphoneList=new RegExp(String.raw`\biphone\s*(${iphoneVariant}(?:\s*\/\s*${iphoneVariant}(?!\s*(?:gb|гб|tb|тб)))*)`,'gi');
+export function iphoneModelNames(input){
+  const names=new Set();
+  for(const match of String(input||'').matchAll(iphoneList)){
+    const variants=match[1].split('/');
+    for(const variant of variants){
+      const clean=variant.trim().toLowerCase().replace(/^(x[sr]?|[3-8][sc]|\d{1,2})\s*/,(_,id)=>id.toUpperCase()+' ')
+        .replace(/pro\s*max/,'pro max').replace(/\b\w/g,char=>char.toUpperCase()).trim();
+      names.add('Apple iPhone '+clean);
+    }
+  }
+  return [...names];
+}
+
 // Vendor searches often include Pro/Mini/A52s in the broad result for a base
 // model. Keep explicit variants apart even when the vendor search is broad.
 export function matchesQueryModel(query,offer){
   const target=String(offer.model||offer.name||'').toLowerCase();
-  const requestedIPhone=/\biphone\s*(\d{1,2})(?:\s*(pro\s*max|pro|plus|mini))?\b/i.exec(query);
-  if(requestedIPhone){const key=m=>m[1]+'|'+(m[2]||'').replace(/\s+/g,'');if(![...target.matchAll(/\biphone\s*(\d{1,2})(?:\s*(pro\s*max|pro|plus|mini))?\b/gi)].some(m=>key(m)===key(requestedIPhone)))return false;}
-  if(samsungModelNames(query).length&&matchesSamsungVariant(query,offer.model,offer.name)!==true)return false;
-  const version=/\b([45]g)\b/i.exec(query)?.[1]?.toLowerCase();const variants=[target,offer.name||''].join(' ');const versions=[...variants.matchAll(/\b([45]g)\b/gi)].map(m=>m[1].toLowerCase());if(version&&versions.length&&!versions.includes(version))return false;
+  const [iphone]=iphoneModelNames(query);
+  if(iphone&&!iphoneModelNames(target).includes(iphone))return false;
+  const [samsung]=samsungModelNames(query);
+  if(samsung&&matchesSamsungVariant(query,offer.model,offer.name)!==true)return false;
+  const version=/\b([45]g)\b/i.exec(query)?.[1]?.toLowerCase();
+  if(version){
+    // A neighbouring phone's 5G label cannot qualify the requested 4G model.
+    const models=target.split('|').filter(model=>!samsung||samsungModelNames(model).includes(samsung));
+    const source=models.some(model=>/\b[45]g\b/i.test(model))?models.join(' '):offer.name||'';
+    const versions=[...source.matchAll(/\b([45]g)\b/gi)].map(m=>m[1].toLowerCase());
+    if(versions.length&&!versions.includes(version))return false;
+  }
   return true;
 }

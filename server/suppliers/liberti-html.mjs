@@ -5,6 +5,18 @@ function inner(html,tag,className){for(const m of html.matchAll(new RegExp(`<${t
 function labelledPrices(card){const starts=[];for(const m of card.matchAll(/<div\b([^>]*)>/gi))if((attrs(m[1]).class||'').split(/\s+/).includes('product-list-item__price'))starts.push(m.index);return starts.map((start,i)=>{const block=card.slice(start,starts[i+1]??card.length);const label=plain(inner(block,'div','product-list-item__price-name')),text=plain(inner(block,'div','product-list-item__price-value'));return {label,text,amount:parseRub(text)};});}
 const isRetailLabel=label=>/^(?:розничная(?:\s+цена)?|розница|цена\s+розничная)(?:\s*[,·:]?\s*(?:₽|руб\.?))?$/iu.test(label);
 const isWholesaleLabel=label=>/^(?:оптовая(?:\s+цена)?|опт|цена\s+оптовая)(?:\s*[,·:]?\s*(?:₽|руб\.?))?$/iu.test(label);
+// The same separator divides properties and all the models in one property.
+function compatibilityList(props){
+  const label=/(?:^|[;\s])Совместимость\s*:\s*/iu.exec(props);
+  if(!label)return '';
+  const models=new Set();
+  for(const entry of props.slice(label.index+label[0].length).split(';')){
+    const value=entry.trim().replace(/^Совместимость\s*:\s*/iu,'');
+    if(value.includes(':'))break;
+    if(value)models.add(value);
+  }
+  return [...models].join('|');
+}
 const singlePrice=(prices,accepts)=>{
   const values=[...new Set(prices.filter(price=>accepts(price.label)&&price.amount!==null).map(price=>price.amount))];
   return values.length===1?values[0]:null;
@@ -32,7 +44,7 @@ export function parseLibertiHtml(input,{capturedAt=null}={}){
       :stockQuantity>0||/^(?:В наличии|более\s+\d+\s+шт)/iu.test(availabilityText)?'in_stock'
       :/под заказ/iu.test(availabilityText)?'on_order':'unknown';
     const props=plain(inner(card,'div','product-list-item__props'));
-    const compatibility=/Совместимость:\s*([^;]+)/iu.exec(props)?.[1]?.trim();
+    const compatibility=compatibilityList(props);
     const classified=classifyName(name);
     if(seen.has(id))continue;seen.add(id);
     parts.push({supplierId:'liberti',supplierProductId:id,sku,name,...classified,model:compatibility||classified.modelNames.join('|'),purchaseRub,retailRub:retail,availability,availabilityText,stockQuantity,productUrl,region,priceScope:wholesale===null?'public-retail':'public-wholesale',capturedAt});

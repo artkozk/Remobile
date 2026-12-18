@@ -9,7 +9,19 @@ export const SUPPLIERS={smart48:{name:'Smart-48',origin:'https://smart-48.ru'},l
 export const PUBLIC_SEARCH_TTL_MS=30000;
 const MAX_PAGES=20,contexts=new WeakMap();
 export class SupplierError extends Error{constructor(code,message,details={}){super(message);this.name='SupplierError';this.code=code;Object.assign(this,details);}}
-function sourceURL(supplierId,query,page=1){const url=new URL(supplierId==='smart48'?'/index.php':'/search/',SUPPLIERS[supplierId].origin);if(supplierId==='smart48'){url.searchParams.set('route','product/search');url.searchParams.set('search',query);if(page>1)url.searchParams.set('page',String(page));}else{url.searchParams.set('q',query);if(page>1)url.searchParams.set('PAGEN_2',String(page));}return url;}
+function sourceURL(supplierId,query,page=1){
+  const smart=supplierId==='smart48';
+  const url=new URL(smart?'/index.php':'/search/',SUPPLIERS[supplierId].origin);
+  if(smart){
+    url.searchParams.set('route','product/search');
+    url.searchParams.set('search',query);
+    // Smart48's public search offers 30, 60 and 90. Keep the same page size
+    // for the preview, all following pages and fresh checks before selection.
+    url.searchParams.set('limit','90');
+  }else url.searchParams.set('q',query);
+  if(page>1)url.searchParams.set(smart?'page':'PAGEN_2',String(page));
+  return url;
+}
 export async function fetchPublicHTML(url,{fetcher=fetch,timeoutMs=12000,lipetsk=false}={}){
   const allowed=new Set(Object.values(SUPPLIERS).map(s=>s.origin));
   let current=new URL(url);
@@ -48,29 +60,64 @@ function offerFromPart(part,at,session){return {
   stockScope:session?'Кабинет Smart48':part.region?'Публичный остаток · '+part.region:'Публичная витрина',orderSupported:false,
 };}
 async function searchOneUncached(supplierId,query,{fetcher=fetch,maxPages=MAX_PAGES,timeoutMs=12000,now=Date.now,session=null}={}){
-  const initialAt=new Date(now()).toISOString(),parts=new Map(),errors=[],checked=[];let fetchedPages=0,totalPages=null,totalItems=null,expectedUnique=null;
+  const initialAt=new Date(now()).toISOString(),parts=new Map(),errors=[],checked=[];let fetchedPages=0,totalPages=null,totalItems=null;
   async function page(number){try{const html=await fetchPublicHTML(sourceURL(supplierId,query,number),{fetcher,timeoutMs,lipetsk:supplierId==='liberti'}),at=new Date(now()).toISOString();session?.verify(html);return {number,at,parsed:parsePage(supplierId,html,at)};}catch(error){return {number,error:{code:error.code||'network_error',message:error instanceof SupplierError||error.code==='smart48_auth'?error.message:'Не удалось загрузить каталог поставщика.',...(Number.isSafeInteger(error.retrySeconds)?{retrySeconds:error.retrySeconds}:{})}};}}
+  let skippedItems=0;
   function collect(result){
-    if(result.error){errors.push(result.error);return false;}const {number,parsed,at}=result;
-    if(number===1){totalPages=parsed.pagination?.pageCount??null;totalItems=parsed.pagination?.total??null;expectedUnique=totalItems;}
-    if(number>1&&!parsed.parts.some(p=>!parts.has(p.supplierProductId))){errors.push({code:'pagination_not_advancing',message:'Следующая страница повторяет уже полученные товары.'});return false;}
-    checked.push(at);for(const part of parsed.parts)parts.set(part.supplierProductId,{...offerFromPart(part,at,session),sourcePage:number});fetchedPages++;
-    if(parsed.errors.length){const reasonCounts={};for(const item of parsed.errors)reasonCounts[item.reason]=(reasonCounts[item.reason]||0)+1;errors.push({code:'rows_skipped',message:'Не удалось проверить '+parsed.errors.length+' позиций на странице '+number+'.',reasonCounts,samples:parsed.errors.slice(0,3).map(item=>({productId:item.productId,reason:item.reason,...(item.priceFields?{priceFields:item.priceFields}:{})}))});}return true;
+    if(result.error){errors.push(result.error);return false;}
+    const {number,parsed,at}=result;
+    if(number===1){
+      totalItems=parsed.pagination?.total??null;
+    }
+    // Some lists expose a moving window of page links. Never reduce coverage
+    // because a later page has fewer links, or invent an unadvertised page.
+    const announced=parsed.pagination?.pageCount;
+    if(Number.isSafeInteger(announced)&&announced>0)totalPages=Math.max(totalPages||0,announced);
+    if(parsed.errors.length){
+      skippedItems+=parsed.errors.length;
+      const reasonCounts={};
+      for(const item of parsed.errors)reasonCounts[item.reason]=(reasonCounts[item.reason]||0)+1;
+      const samples=parsed.errors.slice(0,3).map(item=>({
+        productId:item.productId,reason:item.reason,...(item.priceFields?{priceFields:item.priceFields}:{})
+      }));
+      errors.push({code:'rows_skipped',message:'Не удалось проверить '+parsed.errors.length+' позиций на странице '+number+'.',reasonCounts,samples});
+    }
+    if(number>1&&!parsed.parts.some(p=>!parts.has(p.supplierProductId))&&!parsed.errors.length){
+      errors.push({code:'pagination_not_advancing',message:'Следующая страница повторяет уже полученные товары.'});
+      return false;
+    }
+    checked.push(at);
+    for(const part of parsed.parts)parts.set(part.supplierProductId,{...offerFromPart(part,at,session),sourcePage:number});
+    fetchedPages++;
+    return true;
   }
-  const first=await page(1);collect(first);
-  const limit=Math.min(MAX_PAGES,Math.max(1,maxPages),totalPages||1);
-  // Bounded batches load a full model without waiting for every page in series.
-  for(let start=2;start<=limit;start+=3){const results=await Promise.all(Array.from({length:Math.min(3,limit-start+1)},(_,index)=>page(start+index)));let advanced=false;for(const result of results)advanced=collect(result)||advanced;if(!advanced)break;}
+  collect(await page(1));
+  const limit=Math.min(MAX_PAGES,Math.max(1,Math.floor(maxPages)));
+  // Batches remain bounded even if the vendor sends a broken "next" link.
+  for(let start=2;start<=Math.min(limit,totalPages||1);){
+    const count=Math.min(3,limit-start+1,totalPages-start+1);
+    const results=await Promise.all(Array.from({length:count},(_,index)=>page(start+index)));
+    let advanced=false;
+    for(const result of results)advanced=collect(result)||advanced;
+    if(!advanced||errors.some(error=>error.code==='smart48_auth'))break;
+    start+=count;
+  }
   if(session&&errors.some(error=>error.code==='smart48_auth'))parts.clear();
-  const completeSearch=totalPages!==null&&fetchedPages>=totalPages&&!errors.length&&(expectedUnique===null||parts.size===expectedUnique);
+  const completeSearch=totalPages!==null&&fetchedPages>=totalPages&&!errors.length&&(totalItems===null||parts.size===totalItems);
   if(!parts.size&&errors.some(e=>e.reasonCounts?.missing_public_retail_price||e.reasonCounts?.ambiguous_public_retail_price))errors.unshift({code:'public_retail_price_unavailable',message:'Поставщик вернул товары, но опубликованную цену не удалось прочитать.'});
-  return {priceChannel:session?'account':'public',supplierId,supplier:SUPPLIERS[supplierId].name,status:!fetchedPages||!parts.size&&errors.length?'error':completeSearch?'ok':'partial',checkedAt:checked.sort()[0]||initialAt,fetchedPages,totalPages,totalItems,returnedItems:parts.size,completeSearch,completeCatalog:false,errors,offers:[...parts.values()]};
+  return {
+    priceChannel:session?'account':'public',supplierId,supplier:SUPPLIERS[supplierId].name,
+    status:!fetchedPages||!parts.size&&errors.length?'error':completeSearch?'ok':'partial',
+    checkedAt:checked.sort()[0]||initialAt,fetchedPages,totalPages,totalItems,
+    returnedItems:parts.size,skippedItems,completeSearch,completeCatalog:false,errors,offers:[...parts.values()]
+  };
 }
 export async function searchSupplier(supplierId,query,options={}){
   if(!Object.hasOwn(SUPPLIERS,supplierId))throw new SupplierError('unknown_supplier','Выберите Smart-48 или Либерти.');
   const session=supplierId==='smart48'?(options.session===undefined?smart48Session:options.session):null;
   const normalized=normalizeSupplierQuery(query),key=supplierId+':'+normalized+':'+(options.maxPages||MAX_PAGES),fetcher=session?.request||options.fetcher||fetch,now=options.now||Date.now;
-  let context=contexts.get(fetcher);if(!context){context={cache:new Map(),pending:new Map()};contexts.set(fetcher,context);}const {cache,pending}=context;
+  const cacheOwner=session||fetcher;
+  let context=contexts.get(cacheOwner);if(!context){context={cache:new Map(),pending:new Map()};contexts.set(cacheOwner,context);}const {cache,pending}=context;
   // A fresh in-flight request wins over an older cached result. Forced checks
   // can share live transport, but never reuse a completed cached quote.
   if(pending.has(key))return withFreshness(await pending.get(key),false,now());
@@ -82,8 +129,13 @@ export async function searchPublicCatalog({query,supplier='all',component='',det
   const search=composeSupplierQuery({query,component,detail});if(supplier!=='all'&&!Object.hasOwn(SUPPLIERS,supplier))throw new SupplierError('unknown_supplier','Выберите Smart-48 или Либерти.');
   const limits=preview?{maxPages:options.maxPages??1,timeoutMs:options.timeoutMs??4500}:{};
   const results=await Promise.all((supplier==='all'?Object.keys(SUPPLIERS):[supplier]).map(id=>searchSupplier(id,search.searchQuery,{...options,...limits,fresh:!!fresh||!!options.fresh})));
-  const offers=results.flatMap(r=>r.offers).filter(p=>(!component||component==='other'||p.serviceId===component)&&matchesQueryModel(search.normalizedQuery,p)).map(p=>({...p,query:search.searchQuery}));
-  return {query,...search,preview,checkedAt:results.map(r=>r.checkedAt).sort()[0],ageMs:Math.max(...results.map(r=>r.ageMs)),fromCache:results.every(r=>r.fromCache),expiresAt:results.map(r=>r.expiresAt).sort()[0],stale:results.some(r=>r.stale),forcedFresh:!!fresh||!!options.fresh,offers,suppliers:results.map(({offers,...meta})=>meta),warnings:[results.some(r=>r.priceChannel==='account')?'Smart48 проверяется через кабинет. Данные Либерти взяты из открытого каталога.':'Цены и наличие взяты из открытых каталогов поставщиков.']};
+  const suppliers=[],offers=[];
+  for(const {offers:all,...meta} of results){
+    const matches=all.filter(p=>(!component||component==='other'||p.serviceId===component)&&matchesQueryModel(search.normalizedQuery,p));
+    suppliers.push({...meta,matchedItems:matches.length});
+    for(const offer of matches)offers.push({...offer,query:search.searchQuery});
+  }
+  return {query,...search,preview,checkedAt:results.map(r=>r.checkedAt).sort()[0],ageMs:Math.max(...results.map(r=>r.ageMs)),fromCache:results.every(r=>r.fromCache),expiresAt:results.map(r=>r.expiresAt).sort()[0],stale:results.some(r=>r.stale),forcedFresh:!!fresh||!!options.fresh,offers,suppliers,warnings:[results.some(r=>r.priceChannel==='account')?'Smart48 проверяется через кабинет. Данные Либерти взяты из открытого каталога.':'Цены и наличие взяты из открытых каталогов поставщиков.']};
 }
 export async function resolveFreshPublicOffer({query,supplierId,offerId},options={}){
   if(typeof offerId!=='string'||offerId.length>100)throw new SupplierError('invalid_offer','Некорректное предложение поставщика.');

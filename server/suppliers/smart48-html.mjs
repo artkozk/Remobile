@@ -1,5 +1,6 @@
 /** Parse a user-provided Smart-48 HTML file. This module performs no network I/O. */
 import {samsungModelNames} from '../../public/remobile/device-model.js';
+import {iphoneModelNames} from './query.mjs';
 import {partGrade} from '../../public/remobile/pricing.js';
 
 const classHas = (value, name) => String(value || '').split(/\s+/).includes(name);
@@ -51,7 +52,7 @@ function priceFields(card) {
 }
 export function classifyName(name) {
   const normalized = name.toLowerCase().replace(/ё/g, 'е');
-  const modelNames = [...new Set([...name.matchAll(/\biphone\s*(\d{1,2})(?:\s*(pro\s*max|pro|plus|mini))?\b/gi)].map(m => `Apple iPhone ${m[1]}${m[2] ? ' ' + m[2].replace(/\s+/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : ''}`))];
+  const modelNames = iphoneModelNames(name);
   for(const model of samsungModelNames(name))modelNames.push(`Samsung Galaxy ${model.split(' ').map(word=>/^(?:[samf]\d|fe$)/i.test(word)?word.toUpperCase():word[0].toUpperCase()+word.slice(1)).join(' ')}`);
   for(const match of name.matchAll(/\bsamsung\s+(?:galaxy\s+)?(z\s*(?:fold|flip)\s*\d{1,2})\b/gi))modelNames.push(`Samsung Galaxy ${match[1].replace(/\w+/g,word=>word[0].toUpperCase()+word.slice(1).toLowerCase())}`);
   for(const match of name.matchAll(/\bhonor\s+((?:x\s*\d{1,3}[a-z]?|\d{1,3}[a-z]{0,2}|(?:magic|play)\s*\d{1,2})(?:\s*(?:pro|plus|lite|4g|5g))*)\b/gi)) {

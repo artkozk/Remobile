@@ -50,12 +50,25 @@ async function readSnapshot(db,model,component,supplier,at){
 
 async function saveSnapshot(db,model,component,supplier,data){
   const checked=Date.parse(data.checkedAt);
-  if(!Number.isFinite(checked)||!data.suppliers.some(item=>item.status==='ok'||item.status==='partial'&&data.offers.length))return false;
-  await db.prepare(`INSERT INTO remobile_supplier_snapshots(model,component,supplier_id,checked_at,data) VALUES(?,?,?,?,?)
+  const provider=data.suppliers.find(item=>item.supplierId===supplier);
+  if(!Number.isFinite(checked)||!(provider?.status==='ok'||provider?.status==='partial'&&data.offers.length))return false;
+  const scope=supplier==='smart48'?smart48Scope():'public';
+  // An automatic preview must not evict a still usable full result. Compare
+  // coverage inside the update so a concurrent refresh cannot lose its pages.
+  // Never merge rows from different timestamps or refresh their expiry.
+  const write=await db.prepare(`INSERT INTO remobile_supplier_snapshots(model,component,supplier_id,checked_at,data) VALUES(?,?,?,?,?)
     ON CONFLICT(model,component,supplier_id) DO UPDATE SET checked_at=excluded.checked_at,data=excluded.data
-    WHERE checked_at IS NULL OR checked_at<=excluded.checked_at`)
-    .bind(model,component,supplier,checked,JSON.stringify(supplier==='smart48'?{...data,credentialScope:smart48Scope()}:data)).run();
-  return true;
+    WHERE (checked_at IS NULL OR checked_at<=excluded.checked_at)
+      AND CASE
+        WHEN ?=0 OR checked_at IS NULL OR checked_at<=excluded.checked_at-? OR NOT json_valid(data) THEN 1
+        WHEN COALESCE(json_extract(data,'$.credentialScope'),'public')<>? THEN 1
+        WHEN json_extract(data,'$.suppliers[0].matchedItems') IS NULL THEN 1
+        WHEN json_extract(data,'$.suppliers[0].completeSearch') THEN 0
+        ELSE COALESCE(json_extract(data,'$.suppliers[0].returnedItems'),0)<=?
+      END`)
+    .bind(model,component,supplier,checked,JSON.stringify(supplier==='smart48'?{...data,credentialScope:scope}:data),
+      Number(provider.status==='partial'),snapshotTtl,scope,provider.returnedItems??data.offers.length).run();
+  return write.meta.changes>0?'updated':'retained';
 }
 
 export async function searchRememberedSuppliers(db,options,{search=searchPublicCatalog,now=Date.now}={}){
@@ -107,7 +120,9 @@ export async function refreshSupplierSnapshots(db,{limit=24,search=searchPublicC
       try{
         const data=await search({query:model,component,supplier,preview:true,fresh:true},{maxPages:3,timeoutMs:12000});
         if(supplier==='smart48')recordSmart48(db,data,{now});
-        if(await saveSnapshot(db,model,component,supplier,data))summary.updated++;
+        const outcome=await saveSnapshot(db,model,component,supplier,data);
+        if(outcome==='retained')summary.retained=(summary.retained||0)+1;
+        else if(outcome==='updated')summary.updated++;
         else summary.failed++;
       }catch{summary.failed++;}
     }));
