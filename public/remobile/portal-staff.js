@@ -1,5 +1,6 @@
 import {apiFetch} from './http-client.js';
 import {btn,e,icon} from './ui-utils.js';
+import {validCustomerId} from './print-values.js';
 
 export function canManagePortal(session,mode){
   return mode==='real'&&session?.portal===true&&session.scope==='all'&&['owner','admin','manager'].includes(session.role);
@@ -57,6 +58,15 @@ async function orderIdentity(order){
   const data=JSON.stringify([order.id,order.number,order.createdAt,order.customer,order.phone||'']);
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
   return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+}
+
+// Never look up an ID by name or telephone in the browser. The server checks
+// the order and resolves its customer. Reject an answer for a stale drawer.
+export async function ensurePrintCustomer(order,signal){
+  const data=await request('ensure-id',signal,{orderId:order.id});
+  if(data.identityDigest!==await orderIdentity(order))throw Object.assign(new Error(),{status:409});
+  if(!validCustomerId(data.customerId))throw new Error();
+  return data.customerId;
 }
 
 // Only create textareas on explicit opt-in. The draft can contain internal
@@ -132,7 +142,8 @@ function mountAccess(panel,order,signal){
       :stale?'Данные клиента изменились. Отзовите прежний доступ, чтобы выдать новый код.'
       :pending?`Код действует до ${when(expiresAt)} мск. Клиент может использовать его один раз.`
       :`Код откроет в кабинете клиента только заказ №${e(number)}. Срок действия — 30 минут.`;
-    content.innerHTML=`<p>${description}</p><div class="portal-buttons">
+    const customerId=state.customerId&&!stale?`<p class="portal-customer-id">Постоянный ID клиента <b>${state.customerId}</b></p>`:'';
+    content.innerHTML=`${customerId}<p>${description}</p><div class="portal-buttons">
       ${pending?control('replace','Новый код','action-link'):kind==='none'?control('invite','Выдать код','action-link'):''}
       ${kind!=='none'?control('revoke','Отозвать','danger-text'):''}${refresh()}</div>`;
     if(kind==='none')offerArchive(content,state.archiveDraft);
@@ -145,7 +156,7 @@ function mountAccess(panel,order,signal){
       <div class="portal-buttons"><input id="portal-code" readonly autocomplete="off" spellcheck="false">
         ${control('copy','Копировать','action-link')}${control('hide','Скрыть','ghost')}${control('revoke','Отозвать','danger-text')}</div>
       <p role="status">При закрытии код исчезнет. Передайте его только клиенту этого заказа.</p>
-      <p>В личном кабинете выберите «Добавить ремонт», введите код и нажмите «Подключить ремонт».</p>
+      <p>Для активации выберите «Первый вход». Если кабинет уже есть, войдите и выберите «Добавить ремонт».</p>
     </div>`);
     content.querySelector('#portal-code').value=code;
     content.querySelector('.portal-buttons').hidden=true;
@@ -182,7 +193,8 @@ function mountAccess(panel,order,signal){
       // The GET draft is bound to this order and revision. POST never returns
       // draft text. A new review always starts from the original, unchecked.
       const archiveDraft=order.legacy===true?(write?state.archiveDraft:data.archiveDraft):null;
-      state={state:data.state,expiresAt:data.expiresAt,linkedAt:data.linkedAt,revision:data.revision,archiveDraft};
+      const customerId=validCustomerId(data.customerId)?data.customerId:null;
+      state={state:data.state,expiresAt:data.expiresAt,linkedAt:data.linkedAt,revision:data.revision,archiveDraft,customerId};
       render();
       if(data.state==='pending'){
         const delay=Date.parse(data.expiresAt)-Date.now();

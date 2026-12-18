@@ -6,7 +6,7 @@ import {mountSmart48} from './smart48-status.js';
 import {installTransfer} from './transfer.js';
 import {prepareTables} from './table-labels.js';
 import {applyAccess,mountStaff,canPage} from './staff.js';
-import {canManagePortal,mountPortal} from './portal-staff.js';
+import {canManagePortal,mountPortal,ensurePrintCustomer} from './portal-staff.js';
 import {saleForm,readSaleDraft,salePayload,refreshSaleTotals,refreshSaleRefund,saleDetail,saleRefundForm,saleReceipt} from './sales-ui.js';
 import {canonicalDevice} from './device-model.js';
 import {serviceOptions} from './device-types.js';
@@ -25,7 +25,8 @@ import {reportDetail} from './report-links.js';
 import {periodFor} from './report-data.js';
 import {payrollForm,payrollPaymentForm,payrollPayload,payrollPaymentPayload,readPayrollDraft,refreshPayrollEditor,refreshPayrollPayment} from './payroll.js';
 import {archiveDetail,fetchArchive,importBundle} from './legacy-ui.js';
-import {printDocument,printMarkup,printTitles} from './print.js';
+import {printDocument,printMarkup,printTitles,issuePrintKinds,matchesPrintCustomer} from './print.js';
+import {cabinetAddress} from './print-values.js';
 import {setupSuggestions} from './order-suggest.js';
 import {applyColumnControl} from './order-columns.js';
 import {editSelection,loadSelection,markModified} from './order-presets.js';
@@ -179,7 +180,76 @@ function selectOrderTab(tab){
     ],{duration:parseFloat(timing.getPropertyValue('--motion-tab')),easing:timing.getPropertyValue('--motion-easing').trim()});
   }
 }
+// One portal lookup per preview, including the entire issue package. Never
+// retain the customer number in the order, a saved snapshot or browser storage.
+let printRequest;
+function previewStillCurrent(preview){
+  return preview.revision===revision&&preview.operator===ui.preferenceKey&&
+    (!preview.options.customerId||canManagePortal(ui.session,mode)&&preview.options.portalOrigin===ui.session.portalOrigin);
+}
+async function prepareOrderPrint(id,kind,immediate=false){
+  const order=state.orders.find(item=>item.id===id);
+  if(!order||!Object.hasOwn(printTitles,kind))return;
+  const operator=canManagePortal(ui.session,mode)&&!order.deletedAt;
+  const preview={type:'print-preview',id,kind,documents:[...issuePrintKinds],options:{},loading:operator,
+    revision,operator:ui.preferenceKey};
+  if(!immediate)show(preview);
+  if(operator){
+    const source=open,portalOrigin=ui.session.portalOrigin;
+    const controller=new AbortController();
+    printRequest=controller;
+    if(!matchesPrintCustomer(order,kind)){
+      preview.warning='Получатель сохранённого документа отличается. Печать без ID клиента.';
+    }else if(!cabinetAddress(portalOrigin)){
+      preview.warning='Адрес кабинета не настроен. Печать без ID клиента.';
+    }else{
+      try{
+        const customerId=await ensurePrintCustomer(order,controller.signal);
+        preview.options={customerId,portalOrigin};
+      }catch(error){
+        if(controller.signal.aborted||error.status===401)return;
+        if(error.status===409){
+          preview.blocked='Клиент изменился. Обновите заказы и сверьте получателя перед печатью.';
+        }else preview.warning='Не удалось подтвердить ID клиента. Документ можно распечатать без ID.';
+      }
+    }
+    if(printRequest!==controller||open!==source||controller.signal.aborted)return;
+    printRequest=null;
+    preview.loading=false;
+    if(!previewStillCurrent(preview)||!canManagePortal(ui.session,mode)||!state.orders.includes(order)){
+      preview.blocked='Заказ или права изменились. Обновите заказы и проверьте документ заново.';
+    }
+    if(!immediate)renderDrawer();
+    else if(preview.warning||preview.blocked)toast(preview.warning||preview.blocked,true);
+  }
+  if(immediate&&!preview.blocked)printDocument(state,order,kind,mode,undefined,preview.options);
+}
+function printPreview(o,preview){
+  if(!previewStillCurrent(preview))preview.blocked='Данные изменились. Откройте документ заново.';
+  const {kind,documents,options,warning,blocked,loading}=preview;
+  const choice=kind==='package'?issuePrintKinds.map(key=>
+    `<label class="check-line"><input type="checkbox" name="document" value="${key}" ${documents.includes(key)?'checked':''}>${printTitles[key]}</label>`).join(''):'';
+  const body=loading?'<p role="status">Проверяем ID клиента…</p>':blocked?`<p class="negative" role="alert">${e(blocked)}</p>`:
+    `${warning?`<p class="print-warning" role="status">${e(warning)}</p>`:''}
+      <div class="print-options" role="group" aria-label="Настройки печати">${choice}
+        <label class="check-line"><input type="checkbox" name="twoCopies" ${options.twoCopies?'checked':''}>Два экземпляра</label>
+      </div><div class="print-preview">${printMarkup(state,o,kind,mode,documents,options)}</div>`;
+  return frame(printTitles[kind],'Предпросмотр печати',body,{back:o.id,
+    footer:`<button type="button" class="btn primary" data-action="print-execute" ${loading||blocked?'disabled':''}>${icon('print')}Печать / PDF</button>`});
+}
+drawer.addEventListener('change',event=>{
+  const controls=event.target.closest('.print-options');
+  if(!controls||open?.type!=='print-preview')return;
+  if(!previewStillCurrent(open))return renderDrawer();
+  const order=state.orders.find(o=>o.id===open.id);
+  open.documents=[...controls.querySelectorAll('input[name=document]:checked')].map(element=>element.value);
+  open.options.twoCopies=controls.querySelector('input[name=twoCopies]').checked;
+  const html=printMarkup(state,order,open.kind,mode,open.documents,open.options);
+  drawer.querySelector('.print-preview').innerHTML=html||'<p role="status">Выберите хотя бы один документ.</p>';
+  drawer.querySelector('[data-action=print-execute]').disabled=!html;
+});
 function show(config){
+  printRequest?.abort();
   if(ui.mobile)toggleMobile(false);
   hideStageMenu();stopSupplierRequest();
   if(config.type==='order'){
@@ -204,8 +274,8 @@ function show(config){
   }
 }
 let disposePortal;
-window.addEventListener('pagehide',()=>disposePortal?.());
-function close(){if(busy||!dialog.open)return;stopSupplierRequest();disposePortal?.();disposePortal=null;dialog.close();open=null;navigation.leave();}
+window.addEventListener('pagehide',()=>{printRequest?.abort();disposePortal?.();});
+function close(){if(busy||!dialog.open)return;printRequest?.abort();if(open?.type==='print-preview')drawer.replaceChildren();stopSupplierRequest();disposePortal?.();disposePortal=null;dialog.close();open=null;navigation.leave();}
 function stopSupplierRequest(){clearTimeout(supplierTimer);stopIntakeRecommendations();supplierRequest++;supplierController?.abort();publicLoading=false;ui.publicLoading=false;}
 function refreshIntake(form){
   if(!form?.isConnected)return;
@@ -234,7 +304,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
       `<label class="field"><span>Закупочная цена, ₽</span><input name="unitCost" type="number" min="0" step="0.01" value="${part.unitCost/100}" required></label>`,
       {form:'order-part-receive-form',submit:'Отметить получение',back:o.id});
   }
-  if(open.type==='print-preview'&&o)html=frame(printTitles[open.kind], 'Предпросмотр печати', '<div class="print-preview">'+printMarkup(state,o,open.kind,mode,open.documents)+'</div>',{back:o.id,footer:'<button type="button" class="btn primary" data-action="print-execute">'+icon('print')+'Печать / PDF</button>'});
+  if(open.type==='print-preview'&&o)html=printPreview(o,open);
   if(open.type==='finance-reverse'){
     const tx=state.transactions.find(t=>t.id===open.id);
     if(reversible(tx))html=frame('Сторнировать операцию',e(tx.category)+' · '+rub(tx.amount),'<p class="receipt-note">В журнале появится обратная операция. Исходная запись сохранится.</p><label class="field"><span>Причина</span><input name="reason" required maxlength="240" autocomplete="off"></label>',{form:'finance-reverse-form',submit:'Провести сторно'});
@@ -587,8 +657,11 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='export-stock')csvDownload('Remobile-склад.csv',[['Артикул','Деталь','Модель','Остаток','Доступно','Закупка, ₽','Расположение'],...state.stock.map(p=>[p.sku,p.name,p.model,p.quantity,available(state,p),p.unitCost/100,p.location])]);
   else if(a==='export-finance')csvDownload('Remobile-финансы.csv',[['Дата','Назначение','Статья','Касса','Направление','Сумма, ₽'],...focusedTransactions(state,ui).map(t=>[t.at,t.description,t.category,t.account,t.direction,t.amount/100])]);
   else if(a==='export-report'&&ui.reportData)csvDownload('Remobile-статистика.csv',reportCsv(ui.reportData));
-  else if(a==='print')show({type:'print-preview',id,kind:el.dataset.kind||'intake'});
-  else if(a==='print-execute'&&open?.type==='print-preview')printDocument(state,state.orders.find(o=>o.id===open.id),open.kind,mode,open.documents);
+  else if(a==='print')await prepareOrderPrint(id,el.dataset.kind||'intake');
+  else if(a==='print-execute'&&open?.type==='print-preview'&&!open.loading&&!open.blocked){
+    if(!previewStillCurrent(open))return renderDrawer();
+    printDocument(state,state.orders.find(o=>o.id===open.id),open.kind,mode,open.documents,open.options);
+  }
 }
 document.addEventListener('click',event=>{const el=event.target.closest('[data-action]');if(!el)return;event.preventDefault();void action(el).catch(err=>toast(err.message,true));});
 function toggleMobile(visible){
@@ -688,7 +761,7 @@ async function submit(form){
     result=await mutate('order.issue',payload,'Устройство выдано');
     if(result){
       show({type:'order',id});
-      printDocument(state,state.orders.find(order=>order.id===id),'warranty',mode);
+      await prepareOrderPrint(id,'warranty',true);
     }
   }
   else if(form.id==='sale-refund-form'){
@@ -748,7 +821,7 @@ async function submit(form){
     const cancel=open.type==='return',refund=open.type==='refund'||cancel;
     const payload=refund?{orderId:id,amount:amount(d.amount),account:d.account}:{orderId:id,payments:paymentAmounts(form)};
     result=await mutate(cancel?'order.returnUnrepaired':refund?'order.refund':'order.payment',payload,cancel?'Устройство возвращено без ремонта':refund?'Возврат проведён':'Оплата сохранена в кассе');
-    if(result&&cancel){show({type:'print-preview',id,kind:'refusal'});return;}
+    if(result&&cancel){await prepareOrderPrint(id,'refusal');return;}
     if(result)show({type:'order',id});
   }
   else if(form.id==='note-form'){result=await mutate('order.note',{orderId:form.dataset.id,text:d.text},'Комментарий сохранён');if(result){drafts.saved(form.dataset.id,d.text);show({type:'order',id:form.dataset.id});}}

@@ -41,6 +41,13 @@
 }
 .portal-confirm, .portal-code { padding-block-end: 0; }
 .portal-controls p:not(.negative) { color: var(--text-secondary); }
+.portal-customer-id b {
+  margin-inline-start: var(--s1);
+  color: var(--heading);
+  letter-spacing: .04em;
+  white-space: nowrap;
+  user-select: all;
+}
 .portal-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .portal-code { margin-block-start: var(--s1); }
 .portal-code label { font-weight: 500; }

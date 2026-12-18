@@ -17,6 +17,15 @@ export function code128Bars(value) {
 }
 const numberFormat = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const printAmount = (amount) => numberFormat.format(amount);
+export const validCustomerId = value => typeof value === 'string' && /^[1-9]\d{7}$/.test(value);
+export function cabinetAddress(origin) {
+    try {
+        const url = new URL(origin);
+        if (url.protocol === 'https:' && (origin === url.origin || origin === url.origin + '/'))
+            return url.origin + '/cabinet/';
+    } catch { /* Missing or malformed portal configuration. */ }
+    return '';
+}
 const dates = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Moscow' });
 export const printDate = (value) => value && Number.isFinite(Date.parse(value)) ? dates.format(new Date(value)) : '';
 const small = ['', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять', 'десять', 'одиннадцать', 'двенадцать', 'тринадцать', 'четырнадцать', 'пятнадцать', 'шестнадцать', 'семнадцать', 'восемнадцать', 'девятнадцать'];
