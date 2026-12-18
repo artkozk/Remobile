@@ -56,6 +56,9 @@ function setOrderTotal(o,full){
   if(full<partsAmount(o)+addedWorkAmount(o))fail('Стоимость ремонта ниже суммы добавленных работ и запчастей.');
   o.agreedKopeks=full;o.laborKopeks=full-partsAmount(o);o.pricingMode='included';o.priceConfirmed=true;
 }
+function setDiagnosticFee(o,kept){
+  o.laborKopeks=kept;o.agreedKopeks=kept;o.workName=kept?'Диагностика':'';
+}
 function updateIntakeFields(order,payload){
   for(const [key,label,max] of [['orderType','тип заказа',40],['deviceType','тип устройства',60],['brand','марка',100],['deviceModel','модель',150],['color','цвет',60],['kit','комплектация',300],['appearance','внешний вид',400],['comment','комментарий',1000],['advertisingSource','рекламный источник',80],['inn','ИНН',20],['unlockCode','пароль устройства',80]]){
     if(payload[key]!==undefined)order[key]=text(payload[key],label,max,false);
@@ -181,7 +184,7 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     if(refund)transaction(s,{direction:'out',kind:'refund',amount:refund,account:p.account,orderId:o.id,category:'Возврат клиенту',description:reason||`Возврат по заказу #${o.number}`},now);
     for(const line of o.parts.filter(line=>['reserved','needs-stock'].includes(line.status)))line.status='released';
     o.returnedAt=now;o.cancelledAt=now;o.updatedAt=now;o.returnReason=reason;o.status='cancelled';
-    o.payrollLines=[];o.workLines=[];o.laborKopeks=already-refund;o.agreedKopeks=o.laborKopeks;o.priceConfirmed=true;o.workName=o.laborKopeks?'Диагностика':'';o.serviceId='';
+    o.payrollLines=[];o.workLines=[];setDiagnosticFee(o,already-refund);o.priceConfirmed=true;o.serviceId='';
     rememberDocument(s,o,'refusal');
     event(s,o.id,reason?`Возвращён без ремонта: ${reason}`:'Устройство возвращено без ремонта',actor,now);
   }else if(type==='order.payment'||type==='order.issue'||type==='order.refund'){
@@ -204,6 +207,8 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     if(value>0){const v=amount(value,isRefund?'возврат':'оплата');if(isRefund?v>paid(s,o.id):o.priceConfirmed!==false&&v>dueFor(s,o))fail(isRefund?'Возврат превышает оплаченную сумму.':'Оплата превышает остаток по заказу.');for(const line of payments.filter(x=>x.amount>0))transaction(s,{direction:isRefund?'out':'in',kind:isRefund?'refund':'payment',amount:line.amount,account:line.account,orderId:o.id,category:isRefund?'Возврат клиенту':'Оплата ремонта',description:reason||`${isRefund?'Возврат по заказу':'Оплата заказа'} #${o.number}`},now);event(s,o.id,isRefund?(reason?`Возвращена оплата: ${reason}`:'Оплата возвращена клиенту'):'Принята оплата',actor,now);}
     else if(type!=='order.issue')fail('Введите сумму операции.');
     if(isRefund&&o.status==='issued')o.refundedAfterIssue=(o.refundedAfterIssue||0)+value;
+    // Keep the original refusal document. Later refunds reduce the retained diagnostic fee.
+    else if(isRefund&&o.status==='cancelled'&&o.returnedAt)setDiagnosticFee(o,paid(s,o.id));
     if(type==='order.issue'){
       const debt=dueFor(s,o);
       if(debt>0&&p.paymentDeferred!==true)fail('Учтите оплату или подтвердите выдачу с остатком к оплате.');
