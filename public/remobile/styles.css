@@ -216,6 +216,13 @@ input:is([type=checkbox],[type=radio]) { accent-color: var(--accent); margin: 0;
 }
 .device-options { inset: calc(100% + 4px) 0 auto; max-block-size: 232px; overflow: auto; }
 .choice-menu, .stage-popover { position: fixed; overflow: auto; }
+@media (hover: hover) and (pointer: fine) {
+  .device-options [data-tab-choice]::after {
+    content: 'Tab'; float: right; margin-inline-start: 6px; padding-inline: 5px;
+    color: var(--text-secondary); font-size: 11px; line-height: 18px;
+    border: 1px solid var(--border); border-radius: 4px;
+  }
+}
 :is(.device-options,.choice-menu) [role=option] {
   display: block; inline-size: 100%; min-block-size: 32px; padding: 5px 8px;
   text-align: left; cursor: pointer; background: none; border: 0; border-radius: var(--radius-status);
