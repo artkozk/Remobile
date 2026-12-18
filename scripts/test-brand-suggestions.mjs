@@ -83,6 +83,8 @@ async function open(browser,width){
   page.on('pageerror',err=>errors.push(err.message));
   const pending=Promise.withResolvers();
   let state=emptyState(),revision=0;
+  state.clients=[{id:'one',name:'Тестов Антон',phone:'+7 (000) 100-20-30'},
+    {id:'two',name:'Тестова Инга',phone:'+7 (000) 100-20-31'}];
   await page.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url());
     try{
@@ -156,7 +158,15 @@ async function open(browser,width){
     await model.fill('SM-A525F');await model.press('Tab');
     assert.equal(await type.inputValue(),'Смартфон');
     assert.equal(await brand.inputValue(),'Samsung');
+    await field('customer').fill('ntcn');
+    await field('customer').press('Tab');
+    assert.equal(await field('phone').inputValue(),'');
+    await field('customer').fill('ntcnjdf');
+    await field('customer').press('Tab');
+    assert.equal(await field('customer').inputValue(),'Тестова Инга');
+    assert.equal(await field('phone').inputValue(),'+7 (000) 100-20-31');
     await field('customer').fill('Учебный клиент');
+    assert.equal(await field('phone').inputValue(),'');
     await field('fault').fill('Проверка');
     await page.click('[form=intake-form]');
     await page.locator('#order-tab-info').click();

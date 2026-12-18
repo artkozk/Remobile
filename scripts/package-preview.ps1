@@ -36,6 +36,7 @@ $groups = [ordered]@{
   'docs' = 'preview.md'
   'drizzle' = '0000_new_sharon_ventura.sql 0001_lush_obadiah_stane.sql 0002_tired_marvel_apes.sql 0003_supplier_snapshots.sql 0004_staff.sql 0005_supplier_status.sql 0006_staff_invitations.sql'
   'server' = 'bridge-crypto.mjs domain.mjs http.mjs launch.mjs legacy.mjs legacy-import.mjs payroll.mjs pricing-history.mjs procurement.mjs sales.mjs workspace.mjs'
+  'server/portal' = 'customer-identifiers.mjs customer-orders.mjs customer-store.mjs customer.mjs storage.mjs'
   'server/self-host' = 'access.mjs auth.mjs bridge.mjs database.mjs index.mjs invitations.mjs login-page.mjs staff.mjs'
   'server/suppliers' = 'catalog.mjs liberti-html.mjs query.mjs smart48-html.mjs smart48-session.mjs smart48-status.mjs snapshots.mjs'
   'public/fonts' = 'inter-cyrillic.woff2 inter-latin-ext.woff2 inter-latin.woff2 inter-OFL.txt pt-root-medium.woff pt-root-regular.woff pt-root-bold.woff pt-root-OFL.txt'
@@ -47,7 +48,9 @@ order-suggest.js order-suggest.css order-columns.js order-columns.css report-lin
 reference.css reference-drawers.css reference-stock.css
 order-filter.js order-presets.js order-return.js order-sample.css orders-desk.css orders-list.js panels.css payroll.js pricing.js
 print-values.js print.css print.js procurement-ui.js purchases-ui.js repair-flow.js repair-quotes.js report-data.js
-reports.js sale-refund.js sales-ui.js sections.css shared.js smart48-status.js stability.css staff.css staff.js
+reports.js sale-refund.js sale-suggest.js sale-suggest.css sales-ui.js sections.css shared.js smart48-status.js stability.css staff.css staff.js
+finance-history.js finance-history.css part-comparison.js part-comparison.css
+model-codes.js model-codes.apple.js model-codes.android.json model-codes.pixel.js
 portal-staff.js portal-staff.css styles.css supplier-ui.js table-labels.js transfer-data.js transfer.css transfer.js ui-utils.js views.js workspace-layout.js workspace.css
 "@
 }
