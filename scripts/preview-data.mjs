@@ -1,5 +1,5 @@
 import {emptyState,executeCommand} from '../server/domain.mjs';
-import {today} from '../public/remobile/ui-utils.js';
+import {reportDay} from '../public/remobile/report-data.js';
 
 export const previewStaff=[
   {username:'preview-admin',name:'Ольга Тестова',role:'admin'},
@@ -9,15 +9,18 @@ export const previewStaff=[
 
 // Mirrors visual-fixture.mjs, but generates linked documents and movements through
 // the workshop engine. Never copy a database, stored login or file from a user.
-export function previewData(){
+export function previewData(now=Date.now()){
   let state=emptyState();
   const names=['Анна Иванова','Сергей','Валерий Кузнецов','Елена Викторовна','Дарья Фролова','Олег Антонов'];
   const devices=['iPhone 13 Pro Max','Samsung Galaxy S24','Xiaomi Redmi Note 13','Infinix Note 60','iPhone 13 Pro','Samsung Galaxy S25 Ultra 5G 512 ГБ'];
   const faults=['Разбит экран, не работает сенсор','Не заряжается','Не включается после попадания влаги','Замена аккумулятора'];
-  const now=Date.now();
-  const moment=offset=>new Date(now-offset*60000).toISOString();
-  const date=today();
+  const date=reportDay(new Date(now).toISOString());
   const day=offset=>new Date(Date.parse(date)+offset*86400000).toISOString().slice(0,10);
+  // The newest intake is already overdue. Seed the whole numbered queue
+  // in the previous Moscow shift, with four minutes per event step. Only
+  // the retail sale (step zero) takes place at the actual preview start.
+  const shiftEnd=Date.parse(day(-1)+'T18:00:00+03:00');
+  const moment=step=>new Date(step?shiftEnd-step*4*60000:now).toISOString();
   const act=(type,payload,offset=0)=>{
     const result=executeCommand(state,{type,payload},'preview-front',moment(offset));
     state=result.state;
