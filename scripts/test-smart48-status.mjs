@@ -60,10 +60,12 @@ try{
   assert.equal((await request(path,owner,{},'https://cross-origin.invalid')).status,403);
   assert.equal((await request(path+'?mode=demo',owner,{})).status,400);
   assert.equal((await request(path,owner,{query:'another'})).status,400);
+  const staff=[];
   for(const role of ['admin','technician','manager']){
     const add=await request('/api/staff',owner,{action:'create',name:role,username:role,role,password});
     assert.equal(add.status,200);
     const user=await login(role);
+    staff.push(user);
     assert.equal((await request(path,user)).status,403);
     assert.equal((await request(path,user,{})).status,403);
     const session=await (await request('/api/session',user)).json();
@@ -98,6 +100,16 @@ try{
   assert.equal(cached.snapshot,true);
   safe(cached);
   assert.deepEqual(status(),confirmed);
+  const lookup='/api/suppliers?supplier=smart48&q=iphone%2011&preview=1';
+  for(const user of staff){
+    const data=await (await request(lookup,user)).json();
+    safe(data);
+    assert.equal(data.offers[0].price,172000);
+    assert.equal(data.offers[0].priceScope,'Цена кабинета Smart48');
+    assert.equal(data.offers[0].stock,null);
+    assert.equal(data.offers[0].availability,'in_stock');
+    assert.equal(data.suppliers[0].priceChannel,undefined);
+  }
   fail=true;
   const rejected=await searchRememberedSuppliers(db,options);
   assert.equal(rejected.suppliers[0].status,'error');
@@ -105,6 +117,15 @@ try{
   assert.equal(blocked.status,'auth_error');
   assert.equal(blocked.lastSuccessAt,confirmed.lastSuccessAt);
   safe(blocked);
+  for(const user of staff){
+    const data=await (await request(lookup,user)).json();
+    safe(data);
+    assert.deepEqual(data.offers,[]);
+    assert.equal(data.suppliers[0].errors[0].code,'supplier_check_failed');
+    assert.doesNotMatch(JSON.stringify(data),/smart48_auth|priceChannel|кабинет|вход|lastSuccessAt/i);
+  }
+  const ownerError=await (await request(lookup,owner)).json();
+  assert.equal(ownerError.suppliers[0].errors[0].code,'smart48_auth');
   assert.match(smart48Summary(blocked),/Вход не подтверждён/);
   const fake={suppliers:[{supplierId:'smart48',priceChannel:'public',status:'ok'}],offers:[]};
   const guest={session:null,now:()=>fresh+2000};

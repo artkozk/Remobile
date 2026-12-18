@@ -30,6 +30,8 @@ export function recordSmart48(db,data,{session=smart48Session,now=Date.now,probe
   // A normal search with no matching model says nothing about connectivity.
   if(!probe&&!authError&&!success&&provider.status!=='error')return;
   const outcome=authError?'auth_error':provider.status==='error'?'unavailable':success?'verified':'no_prices';
+  // A local retry pause isn't another request to the supplier.
+  if(provider.errors?.some(row=>row.retrySeconds)&&smart48Status(db,{session,now}).status===outcome)return;
   const checked=Date.parse(provider.checkedAt);
   const at=Number.isFinite(checked)?Math.min(checked,now()):now();
   db.sqlite.prepare(`INSERT INTO remobile_smart48_status(scope,checked_at,success_at,outcome) VALUES(?,?,?,?)
@@ -58,7 +60,8 @@ export async function checkSmart48(db,{session=smart48Session,now=Date.now,searc
       data={suppliers:[{supplierId:'smart48',status:'error'}]};
     }
     recordSmart48(db,data,{...options,probe:true});
-    return smart48Status(db,options);
+    const retrySeconds=data.suppliers?.find(item=>item.supplierId==='smart48')?.errors?.find(row=>row.retrySeconds)?.retrySeconds;
+    return {...smart48Status(db,options),...(retrySeconds?{retrySeconds}:{})};
   })().finally(()=>{check.pending=null;check.until=now()+probeDelay;});
   return check.pending;
 }

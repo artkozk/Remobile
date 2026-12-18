@@ -6,12 +6,19 @@ const login=origin+'/login';
 const hasAccount=html=>/<a\b[^>]*\bhref=["'](?:https:\/\/smart-48\.ru)?\/my-account\/?["']/i.test(html)
   &&!/<a\b[^>]*\bhref=["'](?:https:\/\/smart-48\.ru)?\/login\/?["']/i.test(html);
 const sessionError=()=>Object.assign(new Error('Smart48 не подтвердил вход. Цены кабинета недоступны.'),{code:'smart48_auth'});
+const networkError=()=>Object.assign(new Error('Нет ответа от каталога Smart48.'),{code:'network_error'});
 const waitMs=5*60*1000;
 
 export function createSmart48Session({email,password,fetcher=fetch,now=Date.now}={}){
   if(!email&&!password)return null;
   const scope='account-'+createHash('sha256').update(String(email||'').trim().toLowerCase()).digest('hex').slice(0,20);
-  let cookies=null,pending=null,retryAfter=0;
+  let cookies=null,pending=null,retryAfter=0,retryError=sessionError,authFailed=false;
+  function invalidate(){
+    cookies=null;
+    authFailed=true;
+    retryError=sessionError;
+    retryAfter=now()+waitMs;
+  }
   function collect(jar,response){
     for(const entry of response.headers.getSetCookie()){
       const [pair]=entry.split(';'),index=pair.indexOf('=');
@@ -36,14 +43,16 @@ export function createSmart48Session({email,password,fetcher=fetch,now=Date.now}
     return Buffer.concat(chunks).toString('utf8');
   }
   async function connect(){
-    if(!email||!password||now()<retryAfter)throw sessionError();
+    if(!email||!password)throw sessionError();
     const jar=new Map(),signal=AbortSignal.timeout(12000);
     const options={redirect:'manual',signal,cache:'no-store',credentials:'omit'};
     const form=await fetcher(login,{...options,headers:headers(jar)});
+    if(form.status>=500||form.status===429)throw networkError();
     collect(jar,form);
     if(!form.ok||!jar.has('OCSESSID')||!/<form\b[^>]*action=["']https:\/\/smart-48\.ru\/login["'][^>]*method=["']post["']/i.test(await readLogin(form)))throw sessionError();
     const response=await fetcher(login,{...options,method:'POST',headers:{...headers(jar),Origin:origin,Referer:login},
       body:new URLSearchParams({email,password})});
+    if(response.status>=500||response.status===429)throw networkError();
     collect(jar,response);
     if([302,303].includes(response.status)){
       const target=new URL(response.headers.get('location')||'',login);
@@ -55,7 +64,12 @@ export function createSmart48Session({email,password,fetcher=fetch,now=Date.now}
   }
   async function getJar(){
     if(cookies)return cookies;
-    if(!pending)pending=connect().catch(()=>{retryAfter=now()+waitMs;throw sessionError();}).finally(()=>{pending=null;});
+    if(now()<retryAfter)throw Object.assign(retryError(),{retrySeconds:Math.ceil((retryAfter-now())/1000)});
+    if(!pending)pending=connect().catch(error=>{
+      if(error?.code==='smart48_auth')invalidate();
+      else {retryAfter=now()+30000;retryError=networkError;}
+      throw retryError();
+    }).finally(()=>{pending=null;});
     return pending;
   }
   async function request(url,options){
@@ -65,14 +79,20 @@ export function createSmart48Session({email,password,fetcher=fetch,now=Date.now}
     const jar=await getJar();
     const response=await fetcher(target.href,{...options,redirect:'manual',headers:{...options.headers,...headers(jar)}});
     collect(jar,response);
+    const redirect=response.status>=300&&response.status<400&&response.headers.get('location');
+    if(response.status===401||response.status===403||redirect&&/^\/login\/?$/.test(new URL(redirect,target).pathname)){
+      if(jar===cookies)invalidate();
+      await response.body?.cancel();
+      throw sessionError();
+    }
     return response;
   }
   function verify(html){
-    if(cookies&&hasAccount(html))return;
-    if(cookies){cookies=null;retryAfter=now()+waitMs;}
+    if(cookies&&hasAccount(html)){authFailed=false;return;}
+    if(cookies)invalidate();
     throw sessionError();
   }
-  return {scope,request,verify,configured:Boolean(email&&password)};
+  return {scope,request,verify,configured:Boolean(email&&password),get cacheAllowed(){return Boolean(email&&password)&&!authFailed;}};
 }
 
 export const smart48Session=createSmart48Session({email:process.env.REMOBILE_SMART48_EMAIL,password:process.env.REMOBILE_SMART48_PASSWORD});

@@ -1,5 +1,5 @@
-import {smart48Scope} from './smart48-session.mjs';
-import {recordSmart48,snapshotTtl} from './smart48-status.mjs';
+import {smart48Scope,smart48Session} from './smart48-session.mjs';
+import {recordSmart48,snapshotTtl,smart48Status} from './smart48-status.mjs';
 import {ACTIVE,SERVICE_TYPES} from '../../public/remobile/shared.js';
 import {canonicalDevice,composeSupplierQuery} from './query.mjs';
 import {searchPublicCatalog,SupplierError,SUPPLIERS} from './catalog.mjs';
@@ -9,6 +9,22 @@ const rememberFor=30*24*60*60*1000;
 const providers=Object.keys(SUPPLIERS);
 const trackedModel=value=>/\d|\bdual(?:sense|shock)\b/iu.test(value);
 const keyFor=({model,component})=>JSON.stringify([model,component]);
+
+// Keep prices needed for quoting, but reserve account diagnostics for the owner.
+// Always project a copy so a staff request cannot alter the shared cache.
+export function supplierSearchView(result,user){
+  if(user?.role==='owner')return result;
+  const {credentialScope,warnings,...search}=result;
+  const suppliers=result.suppliers.map(item=>{
+    if(item.supplierId!=='smart48')return item;
+    const {priceChannel,errors,...meta}=item;
+    return {...meta,errors:errors?.length?[{
+      code:'supplier_check_failed',
+      message:item.status==='partial'?'Часть предложений не удалось проверить.':'Не удалось проверить предложения поставщика.',
+    }]:[]};
+  });
+  return {...search,suppliers,warnings:[]};
+}
 
 async function noteSearch(db,model,component,supplier,at){
   await db.prepare(`INSERT INTO remobile_supplier_snapshots(model,component,supplier_id,last_requested_at) VALUES(?,?,?,?)
@@ -20,8 +36,11 @@ async function noteSearch(db,model,component,supplier,at){
 async function readSnapshot(db,model,component,supplier,at){
   const row=await db.prepare('SELECT checked_at,data FROM remobile_supplier_snapshots WHERE model=? AND component=? AND supplier_id=?')
     .bind(model,component,supplier).first();
-  if(!row?.data||at-row.checked_at>=snapshotTtl)return null;
-  const data=JSON.parse(row.data);
+  if(!row?.data||at<row.checked_at||at-row.checked_at>=snapshotTtl)return null;
+  if(supplier==='smart48'&&smart48Session&&(smart48Session.cacheAllowed===false||smart48Status(db).status==='auth_error'))return null;
+  let data;
+  try{data=JSON.parse(row.data);}catch{return null;}
+  if(!Array.isArray(data?.offers)||!Array.isArray(data.suppliers))return null;
   if(supplier==='smart48'&&(data.credentialScope||'public')!==smart48Scope())return null;
   delete data.credentialScope;
   const ageMs=Math.max(0,at-row.checked_at),expiresAt=new Date(row.checked_at+snapshotTtl).toISOString();

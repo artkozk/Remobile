@@ -49,7 +49,7 @@ function offerFromPart(part,at,session){return {
 };}
 async function searchOneUncached(supplierId,query,{fetcher=fetch,maxPages=MAX_PAGES,timeoutMs=12000,now=Date.now,session=null}={}){
   const initialAt=new Date(now()).toISOString(),parts=new Map(),errors=[],checked=[];let fetchedPages=0,totalPages=null,totalItems=null,expectedUnique=null;
-  async function page(number){try{const html=await fetchPublicHTML(sourceURL(supplierId,query,number),{fetcher,timeoutMs,lipetsk:supplierId==='liberti'}),at=new Date(now()).toISOString();session?.verify(html);return {number,at,parsed:parsePage(supplierId,html,at)};}catch(error){return {number,error:{code:error.code||'network_error',message:error instanceof SupplierError||error.code==='smart48_auth'?error.message:'Не удалось загрузить каталог поставщика.'}};}}
+  async function page(number){try{const html=await fetchPublicHTML(sourceURL(supplierId,query,number),{fetcher,timeoutMs,lipetsk:supplierId==='liberti'}),at=new Date(now()).toISOString();session?.verify(html);return {number,at,parsed:parsePage(supplierId,html,at)};}catch(error){return {number,error:{code:error.code||'network_error',message:error instanceof SupplierError||error.code==='smart48_auth'?error.message:'Не удалось загрузить каталог поставщика.',...(Number.isSafeInteger(error.retrySeconds)?{retrySeconds:error.retrySeconds}:{})}};}}
   function collect(result){
     if(result.error){errors.push(result.error);return false;}const {number,parsed,at}=result;
     if(number===1){totalPages=parsed.pagination?.pageCount??null;totalItems=parsed.pagination?.total??null;expectedUnique=totalItems;}
@@ -74,7 +74,7 @@ export async function searchSupplier(supplierId,query,options={}){
   // A fresh in-flight request wins over an older cached result. Forced checks
   // can share live transport, but never reuse a completed cached quote.
   if(pending.has(key))return withFreshness(await pending.get(key),false,now());
-  const old=cache.get(key);if(!options.fresh&&old&&now()-Date.parse(old.checkedAt)<PUBLIC_SEARCH_TTL_MS)return withFreshness(old,true,now());
+  const old=cache.get(key);if(session?.cacheAllowed!==false&&!options.fresh&&old&&now()-Date.parse(old.checkedAt)<PUBLIC_SEARCH_TTL_MS)return withFreshness(old,true,now());
   const task=searchOneUncached(supplierId,normalized,{...options,session,fetcher,now}).then(value=>{if(value.status!=='error'){if(cache.size>=40&&!cache.has(key))cache.delete(cache.keys().next().value);cache.set(key,value);}else cache.delete(key);return value;}).finally(()=>pending.delete(key));pending.set(key,task);return withFreshness(await task,false,now());
 }
 function withFreshness(value,fromCache,now){const checked=Date.parse(value.checkedAt),ageMs=Math.max(0,now-checked),expiresAt=new Date(checked+PUBLIC_SEARCH_TTL_MS).toISOString(),stale=ageMs>=PUBLIC_SEARCH_TTL_MS||value.status==='error';return {...value,fromCache,ageMs,expiresAt,stale,offers:value.offers.map(offer=>({...offer,checkedAt:offer.updatedAt||value.checkedAt,fromCache,ageMs,expiresAt,stale}))};}
