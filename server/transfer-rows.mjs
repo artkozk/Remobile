@@ -11,12 +11,17 @@ const clean=value=>String(value??'').trim();
 const fold=value=>clean(value).normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
 const price=value=>(Number(value||0)/100).toFixed(2).replace('.',',');
 const formula=/^[\s\u0000-\u001f]*[=+\-@＝＋－＠]/u;
-function csvCell(value){
+// Quoting alone does not stop automatic number/date recognition. Keep
+// numerical-looking identifiers as text without changing monetary columns.
+const identifiers=new Set(['externalId','phone','number','serial','sku','model','deviceModel']);
+const implicitNumber=/^(?:0\d|\d{11,}$|\d+[.,]\d+|\d+(?:[.,]\d+)?[eE][+-]?\d+$|\d{1,4}[-/]\d{1,2}|true$|false$)/iu;
+const protectedText=(text,key)=>formula.test(text)||(identifiers.has(key)&&implicitNumber.test(text));
+function csvCell(value,key){
   const text=String(value??'');
   // Double leading apostrophes as well, so escaping is reversible for literal text.
-  return '"'+((formula.test(text)||text.startsWith("'"))?"'":'')+text.replace(/"/g,'""')+'"';
+  return '"'+((protectedText(text,key)||text.startsWith("'"))?"'":'')+text.replace(/"/g,'""')+'"';
 }
-const unescapeCell=v=>v.startsWith("'")&&(v[1]==="'"||formula.test(v.slice(1)))?v.slice(1):v;
+const unescapeCell=(v,key)=>v.startsWith("'")&&(v[1]==="'"||protectedText(v.slice(1),key))?v.slice(1):v;
 
 function orderedFields(kind,record){
   return Object.fromEntries(Object.keys(transfers[kind].fields).map(key=>[key,clean(record[key])]));
@@ -42,8 +47,9 @@ function records(kind,state){
 
 export function exportCSV(kind,state){
   const rows=state?records(kind,state):[];
+  const keys=Object.keys(transfers[kind].fields);
   const result=[Object.values(transfers[kind].fields),...rows.map(row=>Object.values(row))];
-  return {count:rows.length,csv:'\uFEFF'+result.map(row=>row.map(csvCell).join(';')).join('\r\n')+'\r\n'};
+  return {count:rows.length,csv:'\uFEFF'+result.map(row=>row.map((cell,i)=>csvCell(cell,keys[i])).join(';')).join('\r\n')+'\r\n'};
 }
 
 // Strict quoting, real line numbers (also after multiline cells), bounded field and row sizes.
@@ -64,7 +70,7 @@ function* readRows(csv){
         if(c==='\n'||(c==='\r'&&csv[i+1]!=='\n'))line++;
       }
     }else if(c===delimiter||c==='\r'||c==='\n'){
-      row.push(unescapeCell(value).trim());value='';closed=false;
+      row.push(value.trim());value='';closed=false;
       if(c===delimiter)continue;
       if(row.some(Boolean))yield {line:start,row};
       row=[];
@@ -237,7 +243,7 @@ export function prepareRows(kind,state,csv,now){
     if(++count>maxRows)fail('Разделите файл на части по 30 000 строк.');
     try{
       if(row.length!==keys.length)fail('Число полей не совпадает с заголовком.');
-      const entry=orderedFields(kind,Object.fromEntries(keys.map((key,i)=>[key,row[i]])));
+      const entry=orderedFields(kind,Object.fromEntries(keys.map((key,i)=>[key,unescapeCell(row[i],key)])));
       const message=duplicate(entry,line);
       if(message){duplicates++;if(warnings.length<100)warnings.push({line,message});continue;}
       added.push(parseRecord(kind,entry,now));

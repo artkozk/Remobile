@@ -163,6 +163,18 @@ try{
   assert.equal(issued.paymentDeferred,false);
   assert.equal(issued.agreedKopeks,12250);
   assert.equal((await preview('orders',custom)).duplicates,1);
+  // A quoted CSV value may still be inferred as a number, date or boolean.
+  // Leave money numeric and protect only text identifiers that need it.
+  for(const sku of ['000012','12E04','1234567890123456789012','15-03','2.3','TRUE',"'0012"]){
+    const sample={...emptyState(),stock:[{id:'000001',name:'Деталь',quantity:1,unitCost:105,saleKopeks:1599,sku}]};
+    const exported=exportCSV('stock',sample).csv;
+    assert(exported.includes('"\'000001"'));
+    assert(exported.includes('"'+("'"+sku)+'"'));
+    assert(exported.includes('"1,05";"15,99"'));
+    const read=prepareRows('stock',emptyState(),exported,new Date().toISOString());
+    assert.equal(read.added[0].sku,sku);
+    assert.equal(read.added[0].externalId,'000001');
+  }
   const parser=csv=>prepareRows('clients',emptyState(),csv,new Date().toISOString());
   assert.equal(parser('externalId;name\n1;Тёзка\n2;Тёзка').summary.inserted,2);
   assert.throws(()=>parser('externalId;name\n'+Array.from({length:30001},(_,i)=>i+';A').join('\n')),/30 000/);
