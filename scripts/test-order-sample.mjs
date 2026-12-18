@@ -45,7 +45,7 @@ await testPreview(async origin=>{
   await page.selectOption('#order-stage-filter','repair',{force:true});
   await wait(seed.orders.filter(o=>o.status==='repair').length);
   assert.ok((await page.locator('td[data-column=status]').allTextContents()).every(t=>t.includes('В работе')));
-  await hit('[data-action=save-order-filter]');await page.reload();await page.waitForSelector('.order-link');
+  await hit('[data-action=edit-order-filter]');await hit('[data-action=save-order-filter]');await page.reload();await page.waitForSelector('.order-link');
   assert.equal(await page.inputValue('#order-stage-filter'),'repair');
   await hit('[data-action=reset-order-filter]');await wait(25);
   await page.check('#order-overdue');await wait(2);

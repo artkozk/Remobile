@@ -169,3 +169,36 @@
 }
 #drawer .intake-date-hint { color:var(--text-secondary); font-size:13px; }
 #drawer .intake-date-hint:empty { display:none; }
+
+.order-desk .orders-extra-filters .filter-explain { flex:1 0 100%; color:var(--text-muted); }
+@media (min-width:761px) {
+  .order-desk .orders-extra-filters > label:not(.check-line) { min-inline-size:116px; flex:1 1 116px; max-inline-size:180px; }
+  .order-desk .orders-extra-filters > label :is(select,.choice-trigger) { inline-size:100%; min-inline-size:0; }
+}
+.order-desk .orders-extra-filters .order-presets:not([hidden]) { display:flex; flex:1 0 100%; gap:8px 12px; align-items:end; flex-wrap:wrap; min-inline-size:0; }
+.order-desk .order-presets label { min-inline-size:0; inline-size:212px; }
+.order-desk .order-presets input { inline-size:100%; min-inline-size:0; }
+.order-desk .preset-actions { display:flex; align-items:center; gap:4px; }
+.order-desk .order-quick,.order-desk .order-quick > div,.order-desk .preset-arrows { display:flex; gap:4px; min-inline-size:0; align-items:center; }
+.order-desk .order-quick { margin-block:-4px 12px; flex:none; }
+.order-desk .order-quick > div { overflow-x:auto; padding:2px; }
+.order-desk .order-quick .btn.ghost { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; flex:none; max-inline-size:100%; color:var(--link); min-block-size:32px; }
+.order-desk .order-quick .btn.ghost[aria-pressed="true"] { background:#e4edff; }
+.order-desk .preset-arrows .btn.ghost { min-inline-size:36px; font-size:17px; }
+.order-desk .preset-actions .btn.ghost { padding-inline:6px; min-inline-size:74px; }
+.order-desk .order-presets .btn.ghost:disabled { color:var(--text-muted); }
+.order-desk .order-presets [data-action=delete-order-filter]:enabled,.order-desk .orders-extra-filters .preset-error { color:var(--danger); }
+@media (min-width:801px) and (max-height:590px) {
+  .order-desk .orders-extra-filters { max-block-size:40dvh; overflow-y:auto; flex:none; padding:2px; }
+}
+@media (max-width:760px) {
+  .order-desk .order-quick .btn.ghost,.order-desk .preset-arrows .btn.ghost { min-inline-size:44px; min-block-size:44px; }
+  .order-desk .orders-extra-filters,.order-desk .orders-extra-filters .order-presets:not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .order-desk .orders-extra-filters :is(.order-presets,.filter-hint,.filter-explain) { grid-column:1/-1; }
+  .order-desk .orders-extra-filters :is(select,label,.choice-trigger,input[type=text]) { inline-size:100%; min-inline-size:0; }
+  .order-desk .orders-extra-filters label.check-line { gap:3px; flex-wrap:nowrap; }
+  .order-desk .orders-extra-filters :is(.choice-trigger,input[type=text]) { min-block-size:44px; }
+  .order-desk .preset-actions { justify-content:space-between; }
+  .order-desk .preset-actions .btn.ghost { min-inline-size:0; padding-inline:2px; }
+  .order-desk .order-presets .btn.ghost { min-inline-size:0; white-space:normal; padding-inline:4px; }
+}

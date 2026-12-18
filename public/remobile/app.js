@@ -19,11 +19,14 @@ import {e,icon,download,csvDownload,today,options} from './ui-utils.js';
 import {renderPage,filteredOrders,syncSettings} from './views.js';
 import {layout,syncLayout} from './workspace-layout.js';
 import {focusedTransactions,reportCsv,reversible} from './reports.js';
+import {reportDetail} from './report-links.js';
 import {periodFor} from './report-data.js';
 import {payrollForm,payrollPaymentForm,payrollPayload,payrollPaymentPayload,readPayrollDraft,refreshPayrollEditor,refreshPayrollPayment} from './payroll.js';
 import {archiveDetail,fetchArchive,importBundle} from './legacy-ui.js';
 import {printDocument,printMarkup,printTitles} from './print.js';
-import {resetSelection,saveSelection,loadSelection} from './order-filter.js';
+import {setupSuggestions} from './order-suggest.js';
+import {applyColumnControl} from './order-columns.js';
+import {editSelection,loadSelection,markModified} from './order-presets.js';
 import {stageMenu,loadOrderColumns,changeOrderColumns,moveOrderColumn} from './orders-list.js';
 import {paymentForm,stockIntake,stockDetail,writeoffForm,purchaseForm,financeForm,importForm,clientDetail,activityDetail,helpDetail,frame} from './forms.js';
 import {orderDetail,orderWorkForm} from './order-card.js';
@@ -42,7 +45,7 @@ function userPreferences(){
   const key=[mode,ui.session?.id,ui.session?.role,ui.session?.scope].join('.');
   if(key===ui.preferenceKey)return;
   drafts.clear();ui.preferenceKey=key;
-  ui.orderColumns=loadOrderColumns(key);loadSelection(ui);
+  ui.orderColumns=loadOrderColumns(key);loadSelection(ui,state);
 }
 const stagePopover=document.createElement('div');stagePopover.id='status-popover';stagePopover.className='stage-popover desk-stage-popover';stagePopover.setAttribute('role','menu');stagePopover.hidden=true;document.body.append(stagePopover);
 let stageAnchor=null,stageOrderId=null;
@@ -153,7 +156,7 @@ function selectOrderTab(tab){
   const from=previous?.getBoundingClientRect();
   previous?.classList.remove('selected');previous?.setAttribute('aria-selected','false');
   tab.classList.add('selected');tab.setAttribute('aria-selected','true');
-  ui.status=tab.dataset.status;ui.orderOffset=0;
+  ui.status=tab.dataset.status;ui.orderOffset=0;markModified(root,ui);
   hideStageMenu();closeChoices();
   renderRegion('.orders-panel');
   const scroller=root.querySelector('.orders-scroll');if(scroller)scroller.scrollTop=0;
@@ -244,7 +247,8 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   if(open.type==='stock-intake')html=stockIntake();if(open.type==='stock')html=stockDetail(state,p);if(open.type==='writeoff')html=writeoffForm(state,p);
   if(['purchase-confirm','purchase-receive','purchase-pay'].includes(open.type))html=purchaseForm(state,b,open.type.slice(9));
   if(open.type.startsWith('finance-')&&open.type!=='finance-reverse')html=financeForm(state,open.type.slice(8));
-  if(open.type==='import')html=importForm();if(open.type==='client')html=clientDetail(state,open.key);if(open.type==='activity')html=activityDetail(state);if(open.type==='help')html=helpDetail(ui.session);
+  if(open.type==='report-detail')html=reportDetail(state,ui,open,frame);
+  if(open.type==='import')html=importForm();if(open.type==='client')html=clientDetail(state,open.key);if(open.type==='activity')html=activityDetail(state,ui.session);if(open.type==='help')html=helpDetail(ui.session);
   const preserveScroll=drawer.dataset.view===open.type?drawer.querySelector('.drawer-content')?.scrollTop:0;
   closeChoices();drawer.innerHTML=html;
   applyAccess(drawer,ui.session);
@@ -361,6 +365,24 @@ function showMutationError(error){
 }
 const acceptModel=installDeviceSuggestions(()=>state);
 const attrs=el=>({id:el.dataset.id,source:el.dataset.source,orderId:el.dataset.order,lineId:el.dataset.line});
+function applyPreset(action,id){
+  clearTimeout(searchTimer);
+  const {cancelled,error,message}=editSelection(ui,state,action,id);
+  if(cancelled)return;
+  const moving=action.startsWith('move-preset-');
+  if(error){ui.presetError=error;ui.showFilters=true;}
+  else if(!moving)ui.presetEditor=false;
+  render(true);
+  if(!error&&message)toast(message);
+  const quick=root.querySelector('.order-quick [aria-pressed="true"]');
+  const arrow=moving&&(root.querySelector('[data-action="'+action+'"]:enabled')||root.querySelector('.preset-arrows button:enabled'));
+  const target=arrow||quick||root.querySelector(error&&ui.presetEditor?'#order-preset-name':action==='reset-order-filter'?'#orders-filter-toggle':'#order-preset');
+  (target?.closest('label')?.querySelector('.choice-trigger')||target)?.focus({preventScroll:true});
+  if(quick)quick.scrollIntoView({block:'nearest',inline:'nearest'});
+  if(!error&&['apply-order-filter','reset-order-filter'].includes(action)){
+    const scroller=root.querySelector('.orders-scroll');if(scroller)scroller.scrollTop=0;
+  }
+}
 async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=attrs(el);if(busy)return;
   if(a==='intake-part-choose'){
     chooseIntakePart(el.closest('form'),id);
@@ -380,19 +402,25 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
     else if(status==='repair'&&order?.status==='ready'&&order.parts.some(line=>line.status==='consumed'))show({type:'order-reopen',id});
     else await mutate('order.status',{orderId:id,status},'Статус обновлён: '+STATUS[status].label);
   }
-  else if(a==='order-filters'){ui.showFilters=!ui.showFilters;render(true);}
+  else if(a==='order-filters'){
+    ui.showFilters=!ui.showFilters;render(true);
+    root.querySelector('.order-quick [aria-pressed=true]')?.scrollIntoView({inline:'nearest',block:'nearest'});
+  }
+  else if(a==='quick-order-filter')applyPreset('apply-order-filter',el.dataset.presetId);
+  else if(a==='move-preset-left'||a==='move-preset-right')applyPreset(a);
   else if(a==='clear-order-search'){
     const field=document.getElementById('main-search');
-    ui.q='';ui.orderOffset=0;field.value='';clearTimeout(searchTimer);
+    ui.lookup=null;ui.q='';ui.orderOffset=0;field.value='';clearTimeout(searchTimer);
     renderRegion('.orders-panel');field.focus();
   }
-  else if(a==='save-order-filter'){
-    const saved=saveSelection(ui);
-    toast(saved?(ui.stage||ui.overdue?'Статус и срок сохранены для этого браузера':'Сохранённый отбор убран'):'Не удалось запомнить отбор',!saved);
+  else if(a==='edit-order-filter'){
+    ui.presetEditor=!ui.presetEditor;ui.presetError='';
+    render(true);
+    const target=root.querySelector(ui.presetEditor?'#order-preset-name':'[data-action=edit-order-filter]');
+    target?.focus({preventScroll:true});
+    if(ui.presetEditor)target?.scrollIntoView({block:'nearest'});
   }
-  else if(a==='reset-order-filter'){
-    resetSelection(ui);saveSelection(ui);render(true);root.querySelector('#orders-filter-toggle')?.focus();
-  }
+  else if(['save-order-filter','update-order-filter','delete-order-filter','reset-order-filter'].includes(a))applyPreset(a);
   else if(a==='move-order-column'){
     const key=el.dataset.columnKey;
     ui.orderColumns=moveOrderColumn(ui.orderColumns,key,Number(el.dataset.step));
@@ -409,11 +437,11 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   }
   else if(a==='archive-page'){ui.archiveOffset=Number(el.dataset.offset);await refreshArchive();}
   else if(a==='archive-record'){const d=await apiFetch('/api/migration?id='+encodeURIComponent(id)).then(r=>r.json());if(d.record)show({type:'archive-record',record:d.record});}
-  else if(a==='nav'){if(!canPage(ui.session,el.dataset.page))return;close();archiveFetch?.abort();reportFetch?.abort();ui={...ui,page:el.dataset.page,q:'',mobile:false};if(ui.page==='orders'&&['repair','waiting','ready','due'].includes(el.dataset.orderStatus)){clearTimeout(searchTimer);Object.assign(ui,{status:el.dataset.orderStatus,master:'',location:'',stage:'',overdue:false,showFilters:false,orderOffset:0,selectedOrderId:null,q:''});}if(el.dataset.reportRange==='month')Object.assign(ui,{reportRange:'month',reportFrom:'',reportTo:'',reportData:null});
+  else if(a==='nav'){if(!canPage(ui.session,el.dataset.page))return;close();archiveFetch?.abort();reportFetch?.abort();ui={...ui,page:el.dataset.page,q:'',lookup:null,mobile:false};if(ui.page==='orders'&&['repair','waiting','ready','due'].includes(el.dataset.orderStatus)){clearTimeout(searchTimer);Object.assign(ui,{status:el.dataset.orderStatus,presetId:'',presetName:'',presetError:'',presetEditor:false,master:'',location:'',stage:'',overdue:false,showFilters:false,orderOffset:0,selectedOrderId:null,q:''});}if(el.dataset.reportRange==='month')Object.assign(ui,{reportRange:'month',reportFrom:'',reportTo:'',reportData:null});
     if(ui.page==='purchases'&&el.dataset.purchaseStatus==='due')ui.purchaseStatus='due';
     if(ui.page==='finance')ui.financeTab='cash';render();window.scrollTo(0,0);if(ui.page==='archive')await refreshArchive();if(ui.page==='reports')await refreshReport();if(ui.page==='overview')await refreshOverview();}
   else if(a==='finance-section'){close();reportFetch?.abort();archiveFetch?.abort();const tab=el.dataset.tab;ui={...ui,page:tab==='payroll'?'payroll':'finance',financeTab:tab,q:'',mobile:false};render();window.scrollTo(0,0);}
-  else if(a==='mode'){if(el.dataset.mode===mode)return;close();mode=el.dataset.mode;archiveFetch?.abort();reportFetch?.abort();historyFetch?.abort();ui.archive=null;ui.reportData=null;ui.overviewData=null;try{localStorage.setItem('remobile.mode',mode);}catch{}state=null;ui.q='';root.innerHTML='<div class="boot"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24">Открываем '+(mode==='demo'?'учебную':'рабочую')+' базу…</div>';await load();}
+  else if(a==='mode'){if(el.dataset.mode===mode)return;close();mode=el.dataset.mode;archiveFetch?.abort();reportFetch?.abort();historyFetch?.abort();ui.archive=null;ui.reportData=null;ui.overviewData=null;try{localStorage.setItem('remobile.mode',mode);}catch{}state=null;ui.lookup=null;ui.q='';root.innerHTML='<div class="boot"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24">Открываем '+(mode==='demo'?'учебную':'рабочую')+' базу…</div>';await load();}
   else if(a==='refresh'){await load();if(open)renderDrawer();if(!loadError)toast('Общая база обновлена');}
   else if(a==='mobile'||a==='mobile-close')toggleMobile(a==='mobile'&&!ui.mobile);
   else if(a==='close')close();
@@ -483,6 +511,14 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(['purchase-confirm','purchase-receive','purchase-pay'].includes(a))show({type:a,id});
   else if(a==='purchase-copy'){const b=state.purchases.find(b=>b.id===id);csvDownload(`Remobile-закупка-З${b.number}.csv`,[['Поставщик','Артикул','Наименование','Количество','Закупка, ₽'],...b.lines.map(l=>[b.supplier,l.sku,l.name,l.quantity,l.unitCost/100])]);toast('Список закупки скачан. Поставщику не отправлен.');}
   else if(a==='finance-page'){ui.financePage=Number(el.dataset.page);renderRegion('#transaction-list');}
+  else if(a==='report-detail'&&canPage(ui.session,ui.page==='finance'?'finance':'reports')){
+    show({type:'report-detail',metric:el.dataset.metric,month:el.dataset.month,page:0});
+  }
+  else if(a==='report-page'&&open?.type==='report-detail'){
+    open.page=Number(el.dataset.page);renderDrawer();
+    drawer.querySelector('.drawer-content').scrollTop=0;
+    drawer.querySelector('.report-link,[data-action=report-page]')?.focus({preventScroll:true});
+  }
   else if(a==='finance-reverse')show({type:a,id});
   else if(a.startsWith('finance-'))show({type:a});else if(a==='catalog-import')show({type:'import'});else if(a==='catalog-template'){download('remobile-price-template.csv','\uFEFFsupplier;sku;name;model;quality;price;stock;updated_at;price_scope\r\n','text/csv;charset=utf-8');}
   else if(a==='client')show({type:'client',key:el.dataset.key});else if(a==='activity')show({type:'activity'});else if(a==='help')show({type:'help'});
@@ -537,13 +573,19 @@ document.addEventListener('pointerdown',event=>{if(!event.target.closest('#statu
 document.addEventListener('scroll',event=>{if(event.target!==stagePopover)hideStageMenu();},true);window.addEventListener('resize',()=>{hideStageMenu();const finance=root.querySelector('.desk-compact-finance[open]');if(finance)finance.open=false;});
 dialog.addEventListener('cancel',event=>{event.preventDefault();close();});dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left)close();}});
 let searchTimer,intakeTimer;
+setupSuggestions(root,()=>state,()=>ui,lookup=>{
+  clearTimeout(searchTimer);
+  Object.assign(ui,{lookup,q:lookup.label,orderOffset:0});
+  renderRegion('.orders-panel');
+  const scroller=root.querySelector('.orders-scroll');if(scroller)scroller.scrollTop=0;
+},filteredOrders);
 document.addEventListener('input',event=>{const target=event.target;if(target.form?.id==='order-payment-form'&&['cash','bank'].includes(target.name)){target.dataset.manual='1';updatePaymentTotals(target.form);}if(['intake-form','edit-order-form'].includes(target.form?.id)){
   if(['device','brand'].includes(target.name)){
     clearTimeout(intakeTimer);intakeTimer=setTimeout(()=>refreshIntake(target.form),100);
   }
   if(target.name==='repairTotalKopeks')target.dataset.manual=target.value!==''?'true':'false';
   if(target.name==='deposit')target.form.querySelector('[data-deposit-account]').hidden=!amount(target.value);
-}if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.closest('#payroll-payment-form'))refreshPayrollPayment(target.closest('form'));if(target.id==='main-search'){ui.q=target.value;ui.orderOffset=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(ui.page==='orders')renderRegion('.orders-panel');else if(ui.page==='finance'){ui.financePage=0;renderRegion('#transaction-list');}else if(ui.page==='archive'){ui.archiveOffset=0;void refreshArchive();}else if(ui.page==='parts')renderRegion('#parts-model');else render(true);},100);}if(open?.type==='intake'&&target.name==='customer')refreshIntakeClients(target.form,state);if(open?.type==='intake'&&target.name==='phone')delete target.dataset.autofill;});
+}if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.closest('#payroll-payment-form'))refreshPayrollPayment(target.closest('form'));if(target.id==='order-preset-name'){ui.presetName=target.value;return;}if(target.id==='main-search'){ui.lookup=null;ui.q=target.value;ui.orderOffset=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(ui.page==='orders')renderRegion('.orders-panel');else if(ui.page==='finance'){ui.financePage=0;renderRegion('#transaction-list');}else if(ui.page==='archive'){ui.archiveOffset=0;void refreshArchive();}else if(ui.page==='parts')renderRegion('#parts-model');else render(true);},100);}if(open?.type==='intake'&&target.name==='customer')refreshIntakeClients(target.form,state);if(open?.type==='intake'&&target.name==='phone')delete target.dataset.autofill;});
 document.addEventListener('change',async event=>{const target=event.target;if(['intake-form','edit-order-form'].includes(target.form?.id)&&target.name==='deviceType'){
   const work=target.form.elements.namedItem('serviceId'),previous=work.value;
   work.innerHTML='<option value="">Выбрать работу</option>'+options(serviceOptions(target.value),previous);
@@ -553,30 +595,16 @@ if(target.hasAttribute('data-file-picker')){
   const name=target.closest('.file-picker').querySelector('.file-name');
   name.textContent=target.files?.[0]?.name||'Файл не выбран';
 }
+if(target.id==='order-preset'){applyPreset('apply-order-filter',target.value);return;}
 if(target.id==='order-stage-filter'||target.id==='order-overdue'){
   if(target.id==='order-overdue')ui.overdue=target.checked;else ui.stage=target.value;
-  ui.status='all';ui.orderOffset=0;render(true);
+  if(target.id==='order-stage-filter')ui.status='all';
+  ui.orderOffset=0;render(true);
   const control=document.getElementById(target.id);
   (control.closest('label').querySelector('.choice-trigger')||control).focus({preventScroll:true});
   return;
 }
-if(target.dataset.orderGroup){
-  ui.orderColumns=changeOrderColumns(ui.orderColumns,target.dataset.orderGroup,{group:target.checked});
-  renderRegion('.orders-panel');return;
-}
-if(target.dataset.orderDetail){
-  ui.orderColumns=changeOrderColumns(ui.orderColumns,target.dataset.orderDetail,{detail:target.checked});
-  renderRegion('.orders-panel');return;
-}
-if(target.dataset.orderColumn||target.dataset.orderWidth){
-  const key=target.dataset.orderColumn||target.dataset.orderWidth;
-  ui.orderColumns=changeOrderColumns(ui.orderColumns,key,target.dataset.orderColumn?{shown:target.checked}:{width:target.valueAsNumber});
-  const width=target.closest('.column-setting').querySelector('[data-order-width]');
-  width.disabled=!ui.orderColumns[key].shown;
-  width.value=ui.orderColumns[key].width;
-  renderRegion('.orders-panel');
-  return;
-}
+if(applyColumnControl(target,ui)){renderRegion('.orders-panel');return;}
 if(target.id==='order-card-master'){
   const id=target.dataset.id,order=state.orders.find(item=>item.id===id)||open?.record;
   if(!order||target.value===(order.master||'Не назначен'))return;
