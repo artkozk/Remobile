@@ -17,7 +17,7 @@ export const loginPage=`<!doctype html>
       </div>
       <noscript>Для входа и регистрации включите JavaScript.</noscript>
       <form id="login-form" method="post" action="/api/login" aria-label="Вход">
-        <p class="login-hint">У Remobile отдельный логин и пароль. Данные от других сервисов сюда не подходят.</p>
+        <p class="login-hint">Введите логин и пароль Remobile. При переносе из «Лайвсклада» данные для входа не копируются.</p>
         <p id="login-success" role="status"></p>
         <label class="field"><span>Логин Remobile</span>
           <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
@@ -29,7 +29,8 @@ export const loginPage=`<!doctype html>
         <button class="btn primary" type="submit">Войти</button>
         <details class="login-recovery">
           <summary>Не помните логин или пароль?</summary>
-          <p>Сотруднику поможет владелец сервиса. Если вы владелец, откройте Remobile-owner.cmd из архива доступа. Пункт 1 покажет логин, пункт 2 позволит задать новый пароль.</p>
+          <p><strong>Сотруднику</strong> поможет владелец сервиса.<br>
+            <strong>Владельцу</strong> нужен доверенный компьютер с Windows. Откройте Remobile-owner.cmd из архива доступа. Пункт 1 покажет логин, пункт 2 позволит задать новый пароль.</p>
         </details>
       </form>
       <form id="register-form" method="post" action="/api/register" aria-label="Регистрация" hidden>
