@@ -14,7 +14,7 @@ import {createStaff,privileged,StaffError} from './staff.mjs';
 import {checkRoute,checkCommand,checkOrder,userSession,workspaceResponse} from './access.mjs';
 import {loadWorkspace,mutateWorkspace} from '../workspace.mjs';
 import {DomainError} from '../domain.mjs';
-import {readLegacy,readLegacyTransactions,importBatch} from '../legacy.mjs';
+import {readLegacy,readLegacyTransactions,financeHistory,importBatch} from '../legacy.mjs';
 import {createBackupResponse} from '../launch.mjs';
 import {resolveFreshPublicOffer} from '../suppliers/catalog.mjs';
 import {searchRememberedSuppliers,supplierSearchView} from '../suppliers/snapshots.mjs';
@@ -149,6 +149,12 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
           });
           return json(workspaceResponse(result,sessionForPage()),result.conflict?409:200);
         }
+      }
+      if(path==='/api/finance/history'&&request.method==='GET'){
+        if(!privileged(user)||mode!=='real')return json({error:'История доступна только в рабочих финансах.'},403);
+        const records=await financeHistory(db);
+        beforeCommit();
+        return json({records});
       }
       if(path==='/api/reports'&&request.method==='GET'){
         const preset=url.searchParams.get('period')||'month';

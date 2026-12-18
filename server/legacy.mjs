@@ -53,6 +53,18 @@ export async function readLegacyTransactions(db,{from='',to=''}={}){
   const rows=await db.prepare('SELECT data,sort_at FROM remobile_legacy WHERE '+filters.join(' AND ')).bind(...values).all();
   return rows.results.map(r=>{const t=JSON.parse(r.data);return {at:t.at||r.sort_at,category:t.category,signedKopeks:t.signedKopeks};});
 }
+// Separate projection for financial readers only. Never hydrate the writable
+// workspace with these rows, or an import would post the same payments again.
+export async function financeHistory(db){
+  const rows=await db.prepare(`SELECT id,sort_at,data FROM remobile_legacy
+    WHERE kind='transactions' AND run_id IN (SELECT id FROM remobile_imports WHERE completed=1)
+    ORDER BY sort_at DESC,id`).all();
+  return rows.results.map(({id,sort_at,data})=>{
+    const {at,method,cashbox,document,category,description,recipient,signedKopeks}=JSON.parse(data);
+    if(!Number.isSafeInteger(signedKopeks))throw new DomainError('Проверьте суммы в архиве операций.');
+    return {id,at:at||sort_at,method,cashbox,document,category,description,recipient,signedKopeks};
+  });
+}
 export async function editableLegacyOrder(db,id,action){
   const row=await db.prepare("SELECT data,location FROM remobile_legacy WHERE id=? AND kind='orders' AND run_id IN (SELECT id FROM remobile_imports WHERE completed=1)").bind(id).first();
   if(!row)return null;

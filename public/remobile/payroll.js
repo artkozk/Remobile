@@ -1,4 +1,6 @@
 import {frame} from './forms.js';
+import {searchText} from './adaptive-search.js';
+import {previousWages} from './finance-history.js';
 import {workAmount,rub,STATUS,norm,balance} from './shared.js';
 import {e,field,input,options,notice,btn,pageHeading,empty,date,accountSelect,search} from './ui-utils.js';
 
@@ -94,19 +96,30 @@ export function payrollPaymentPayload(form){const allocations=[...form.querySele
 export function refreshPayrollPayment(form){if(form?.querySelector('[data-payroll-payment-total]'))form.querySelector('[data-payroll-payment-total]').textContent=rub(payrollPaymentPayload(form).amount);}
 
 export function payrollView(s,u={}){
-  const all=payrollProjection(s),query=norm(u.q||''),rows=all.rows.filter(r=>norm([r.number,r.device,r.employee,r.workName].join(' ')).includes(query));
+  const all=payrollProjection(s),query=norm(u.q||''),matches=searchText(u.q,{devices:true});
+  const rows=all.rows.filter(r=>matches([r.number,r.device,r.employee,r.workName].join(' ')));
   const sum=(predicate,key='amountKopeks')=>rows.filter(predicate).reduce((n,r)=>n+r[key],0);
-  const unconfigured=s.orders.filter(o=>!o.legacy&&!payrollLines(o).length&&!['cancelled','lost'].includes(o.status)&&norm([o.number,o.device,o.master,o.workName].join(' ')).includes(query));
-  const payments=(s.transactions||[]).filter(t=>t.kind==='salary'&&!t.legacy&&norm([t.employee,t.description,...(t.payrollAllocations||[]).flatMap(a=>{const o=s.orders.find(o=>o.id===a.orderId);return [o?.number,o?.device,payrollLines(o).find(l=>l.id===a.lineId)?.workName];})].join(' ')).includes(query));
+  const pending=s.orders.filter(o=>!o.legacy&&!payrollLines(o).length&&!['cancelled','lost'].includes(o.status));
+  const unconfigured=pending.filter(o=>matches([o.number,o.device,o.master,o.workName].join(' ')));
+  const paid=(s.transactions||[]).filter(t=>t.kind==='salary'&&!t.legacy);
+  const payments=paid.filter(t=>matches([t.employee,t.description,...(t.payrollAllocations||[]).flatMap(a=>{const o=s.orders.find(o=>o.id===a.orderId);return [o?.number,o?.device,payrollLines(o).find(l=>l.id===a.lineId)?.workName];})].join(' ')));
   const employees=[...new Set(rows.map(r=>r.employee))];
+  if(!all.rows.length&&!pending.length&&!paid.length){
+    return '<div class="payroll-layout">'+pageHeading('Зарплата','')+
+      `<div class="table-toolbar">${btn('payroll-pay','Учесть выплату')}${search(u.q||'','Сотрудник, заказ или работа')}</div>
+      <section class="salary-start"><strong>Пока нет начислений Remobile</strong>
+        <p>Откройте заказ и согласуйте работы сотрудника. После выдачи устройства здесь появится сумма к выплате.</p>
+        ${btn('nav','К заказам','data-page="orders"','primary')}
+      </section>${previousWages(u,u.q)}</div>`;
+  }
   return `<div class="payroll-layout">`+pageHeading('Зарплата','')+`
     <div class="table-toolbar">${btn('payroll-pay','Учесть выплату','','primary')}${search(u.q||'','Сотрудник, заказ или работа')}<span class="small muted">Работ в расчёте · ${rows.length}</span></div>
     <section class="panel"><div class="panel-body surface-card payroll-summary"><div class="summary-row"><span>Завершённые работы</span><strong>${rub(sum(r=>r.completed&&!r.stale))}</strong></div><div class="summary-row"><span>Ожидают выдачи</span><strong>${rub(sum(r=>r.status==='ready'&&!r.stale))}</strong></div><div class="summary-row"><span>Начисления по выданным</span><strong>${rub(sum(r=>r.eligible))}</strong></div><div class="summary-row"><span>Уже выплачено</span><strong>${rub(sum(()=>true,'paidKopeks'))}</strong></div><div class="summary-row total"><span>К выплате по выданным</span><strong>${rub(sum(r=>r.eligible,'remainingKopeks'))}</strong></div><p class="analytics-note">В расчёте только согласованные работы Remobile. К выплате — после выдачи устройства.${query?' Суммы ограничены поиском.':''}${all.staleCount?` Требуют пересогласования после изменений: ${all.staleCount}.`:''}</p></div></section>
     ${employees.length?`<section class="panel spaced"><div class="panel-heading"><h2>По сотрудникам</h2></div><div class="panel-body">${employees.map(employee=>{const employeeRows=rows.filter(r=>r.employee===employee),due=employeeRows.reduce((n,r)=>n+r.payableKopeks,0);return `<div class="picker-row"><div><h4>${e(employee)}</h4><p>По выданным осталось ${rub(due)}</p></div>${due>0?btn('payroll-pay','Учесть выплату',`data-employee="${e(employee)}"`,'sm'):''}</div>`;}).join('')}</div></section>`:''}
     <section class="panel spaced">${rows.length?`<div class="table-scroll"><table><thead><tr><th>Заказ / устройство</th><th>Сотрудник / работа</th><th>Основание</th><th>Начислено</th><th>Выплачено</th><th>Осталось по выданным</th><th>Статус</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td><strong>#${e(r.number)}</strong><div class="cell-sub">${e(r.device)}</div></td><td>${e(r.employee)}<div class="cell-sub" title="${e(r.workName)}">${e(r.workName)}</div></td><td>${r.method==='percent'?`${rub(r.baseKopeks)} × ${e(r.rate)}%`:`Ручная сумма<div class="cell-sub">Стоимость работы ${rub(r.baseKopeks)}</div>`}</td><td class="money">${rub(r.amountKopeks)}</td><td class="money">${rub(r.paidKopeks)}</td><td class="money">${r.eligible?rub(r.remainingKopeks):'—'}</td><td>${r.stale?'<strong class="negative">Проверить после изменений</strong>':r.eligible?`Выдан ${date(r.issuedAt,true)}`:r.status==='ready'?'Ожидает выдачи':'Ремонт ещё не завершён'}<div class="cell-sub">${e(STATUS[r.status]?.label||r.status)}</div></td><td>${btn('order-payroll','Работы',`data-id="${e(r.orderId)}"`,'sm action-link')}</td></tr>`).join('')}</tbody></table></div>`:(unconfigured.length?'':empty('Нет согласованных работ',query?'Уточните поиск.':'Начисления появятся после согласования работ в заказе.'))}</section>
-    <section class="panel spaced payroll-pending"><div class="panel-heading"><h2>На согласовании</h2><span class="small muted">${unconfigured.length} заказов</span></div>
-      ${unconfigured.length?`<div class="table-scroll"><table><thead><tr><th>Заказ</th><th>Устройство</th><th>Работа</th><th class="money">Стоимость работ</th><th><span class="sr-only">Действие</span></th></tr></thead>
-      <tbody>${unconfigured.slice(0,25).map(o=>`<tr><td>#${e(o.number)}</td><td>${e(o.device)}</td><td>${e(o.workName||'Работа не заполнена')}</td><td class="money">${rub(workAmount(o))}</td><td>${btn('order-payroll','Согласовать',`data-id="${e(o.id)}"`,'sm action-link')}</td></tr>`).join('')}</tbody></table></div>`:empty('Нет заказов без согласованного начисления','')}
-      ${unconfigured.length>25?'<p class="analytics-note">Остальные доступны из карточки заказа.</p>':''}</section>
-    <section class="panel spaced"><div class="panel-heading"><h2>Журнал выплат</h2></div>${payments.length?`<div class="table-scroll"><table><thead><tr><th>Дата</th><th>Сотрудник</th><th>Работы / заказы</th><th>Касса</th><th>Выплачено</th></tr></thead><tbody>${payments.slice(0,200).map(t=>`<tr><td>${date(t.at,true)}</td><td>${e(t.employee)}</td><td>${(t.payrollAllocations||[]).map(a=>{const o=s.orders.find(o=>o.id===a.orderId),line=payrollLines(o).find(l=>l.id===a.lineId);return `#${e(o?.number||'—')} · ${e(line?.workName||'Работа')} — ${rub(a.amount)}`;}).join('<br>')}</td><td>${t.account==='cash'?'Наличные':'Счёт / карта'}</td><td class="money">${rub(t.amount)}</td></tr>`).join('')}</tbody></table></div>`:empty('Выплат пока нет','После фактической передачи денег сотруднику учтите выплату с привязкой к работам.')}</section></div>`;
+    ${unconfigured.length?`<section class="panel spaced payroll-pending"><div class="panel-heading"><h2>На согласовании</h2><span class="small muted">${unconfigured.length} заказов</span></div>
+      <div class="table-scroll"><table><thead><tr><th>Заказ</th><th>Устройство</th><th>Работа</th><th class="money">Стоимость работ</th><th><span class="sr-only">Действие</span></th></tr></thead>
+      <tbody>${unconfigured.slice(0,25).map(o=>`<tr><td>#${e(o.number)}</td><td>${e(o.device)}</td><td>${e(o.workName||'Работа не заполнена')}</td><td class="money">${rub(workAmount(o))}</td><td>${btn('order-payroll','Согласовать',`data-id="${e(o.id)}"`,'sm action-link')}</td></tr>`).join('')}</tbody></table></div>
+      ${unconfigured.length>25?'<p class="analytics-note">Остальные доступны из карточки заказа.</p>':''}</section>`:''}
+    ${payments.length?`<section class="panel spaced"><div class="panel-heading"><h2>Журнал выплат</h2></div><div class="table-scroll"><table><thead><tr><th>Дата</th><th>Сотрудник</th><th>Работы / заказы</th><th>Касса</th><th>Выплачено</th></tr></thead><tbody>${payments.slice(0,200).map(t=>`<tr><td>${date(t.at,true)}</td><td>${e(t.employee)}</td><td>${(t.payrollAllocations||[]).map(a=>{const o=s.orders.find(o=>o.id===a.orderId),line=payrollLines(o).find(l=>l.id===a.lineId);return `#${e(o?.number||'—')} · ${e(line?.workName||'Работа')} — ${rub(a.amount)}`;}).join('<br>')}</td><td>${t.account==='cash'?'Наличные':'Счёт / карта'}</td><td class="money">${rub(t.amount)}</td></tr>`).join('')}</tbody></table></div></section>`:''}${previousWages(u,u.q)}</div>`;
 }

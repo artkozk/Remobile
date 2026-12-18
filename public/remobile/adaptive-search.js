@@ -1,5 +1,16 @@
 // Model-aware matching: aliases, keyboard layout and bounded spelling mistakes.
-import {normalizeDeviceBrandWord,deviceSearchVariants} from './device-model.js';
+import {normalizeDeviceBrandWord,deviceSearchVariants,keyboardVariants} from './device-model.js';
+import {norm} from './shared.js';
+
+// Compile query variants once per list, without rewriting stored names, document IDs or phones.
+export function searchText(query,{devices=false}={}){
+  const words=[...new Set((devices?deviceSearchVariants:keyboardVariants)(query).map(norm).filter(Boolean))];
+  return text=>{
+    if(!words.length)return true;
+    const target=norm(text);
+    return words.some(word=>target.includes(word));
+  };
+}
 const aliases={айфон:'iphone',айфоне:'iphone',ифон:'iphone',iphon:'iphone',iphnoe:'iphone',самсунг:'samsung',самсун:'samsung',галакси:'galaxy',сяоми:'xiaomi',ксяоми:'xiaomi',ксиаоми:'xiaomi',сяйоми:'xiaomi',редми:'redmi',поко:'poco',хуавей:'huawei',хуавэй:'huawei',хонор:'honor',онор:'honor',реалми:'realme',реалме:'realme',текно:'tecno',инфиникс:'infinix',виво:'vivo',оппо:'oppo',пиксель:'pixel',гугл:'google',про:'pro',макс:'max',мини:'mini',плюс:'plus',ультра:'ultra',лайт:'lite',дисплей:'display',дисплея:'display',экран:'display',экрана:'display',аккумулятор:'battery',аккумулятора:'battery',батарея:'battery',батареи:'battery',акб:'battery',разъем:'connector',разъема:'connector',корпус:'housing',корпуса:'housing',стекло:'glass',стекла:'glass'};
 const translit={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'i',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'ts',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'};
 const words=value=>String(value||'').toLowerCase().replace(/ё/g,'е').replace(/samsung\s*galaxy/gu,'samsung ').replace(/iphone\s*se/gu,'iphone se ').replace(/pro\s*max/gu,'pro max').replace(/([a-zа-я])([0-9])/g,'$1 $2').replace(/([0-9])([a-zа-я])/g,'$1 $2').match(/[\p{L}\p{N}]+/gu)||[];
