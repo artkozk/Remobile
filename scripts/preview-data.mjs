@@ -44,6 +44,13 @@ export function previewData(now=Date.now()){
     {id:'training-battery',model:devices[3],sku:'LOCAL-BAT',name:'Аккумулятор для '+devices[3]},
     {id:'training-charging',model:devices[2],sku:'LOCAL-USB',name:'Разъём зарядки для '+devices[2]},
   ].map(item=>({...item,supplier:'Учебный прайс',source:'manual',priceScope:'Условная цена',price:95000,stock:1,updatedAt:moment(120)}));
+  // Two file rows only. Neither offer is a warehouse lot or a live shop.
+  const display={model:devices[0],serviceId:'display',source:'manual',supplier:'Учебный прайс дисплеев',
+    priceScope:'Учебная цена',updatedAt:moment(120)};
+  state.catalog.push(
+    {...display,id:'training-display-available',sku:'TRAIN-13PM-S',name:'Дисплей iPhone 13 Pro Max Soft OLED с рамкой',price:510000,stock:2},
+    {...display,id:'training-display-empty',sku:'TRAIN-13PM-H',name:'Дисплей iPhone 13 Pro Max Hard OLED без рамки',price:460000,stock:0},
+  );
   const statuses=['approval','new','waiting','repair','ready','issued','cancelled','lost',
     'approval','new','repair','repair','ready','new','waiting','diagnostics',
     'approval','new','waiting','repair','approval','new','waiting','repair','new'];

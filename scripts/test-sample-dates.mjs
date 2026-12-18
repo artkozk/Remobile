@@ -3,6 +3,7 @@ import {previewData} from './preview-data.mjs';
 import {executeCommand} from '../server/domain.mjs';
 import {ACTIVE,WORKING,balance} from '../public/remobile/shared.js';
 import {periodFor,reportDay,summarizePeriods} from '../public/remobile/report-data.js';
+import {matchingParts,modelCatalog} from '../public/remobile/repair-flow.js';
 
 const snapshots=[
   ['2026-12-18T10:00:00Z','2026-12-18','2026-12-17'],
@@ -67,6 +68,21 @@ console.log('Sample dates: 6 Moscow instants, 25 orders, 20 working, two overdue
 // Edit through the normal command on a detached synthetic workspace. The
 // preview must never override a stored deadline each time it is rendered.
 const now='2026-12-18T10:00:00Z',s=previewData(now),order=s.orders[0];
+const {stock,offers}=matchingParts(s,order,'display');
+assert.equal(stock[0].sku,'TEST-001');
+assert.equal(s.stock.length,30);
+assert.deepEqual(offers.map(o=>[o.sku,o.stock]),[['TRAIN-13PM-S',2],['TRAIN-13PM-H',0]]);
+assert.ok(offers.every(o=>o.source==='manual'&&o.supplier.includes('Учебный')&&!o.productUrl&&!o.supplierId));
+for(const config of [{},{order}]){
+  const html=modelCatalog(s,order.device,'',{...config,component:'display'});
+  const rows=html.match(/<tr [^>]*class="quote-row[^>]*>.*?<\/tr>/gs)||[];
+  assert.ok(rows[0]?.includes('TEST-001'));
+  const available=rows.find(row=>row.includes('TRAIN-13PM-S'));
+  const empty=rows.find(row=>row.includes('TRAIN-13PM-H'));
+  assert.ok(available?.includes('Из файла')&&!available.includes('disabled'));
+  assert.ok(empty?.includes('Недоступно')&&empty.includes('disabled'));
+}
+console.log('Two synthetic file offers checked in the price list and order 12560. TEST-001 remains first.');
 const edit=(state,fields)=>executeCommand(state,{type:'order.edit',payload:{orderId:order.id,...fields}},'test',now).state;
 const saved=edit(s,{dueAt:'2026-12-19'});
 assert.equal(saved.orders[0].createdAt,order.createdAt);
