@@ -97,7 +97,7 @@ function homeBody(){
     ${tiles(categories,'categories')}
     <section class="popular"><h2>Популярные модели</h2>${tiles(entries(home.popular),'models')}</section></section>
     <section class="band"><div class="wrap account-call"><div>${icon('shield')}<div><h2>Как продвигается ремонт?</h2>
-    <p>Добавьте код из сервиса, чтобы видеть статус заказа, заменённые детали и историю обслуживания.</p></div></div>
+    <p>При первом входе укажите ID клиента с квитанции и код от сотрудника, чтобы открыть свой ремонт.</p></div></div>
     <a class="btn light" href="/cabinet/">Мои устройства${icon('arrow')}</a></div></section>`+gallery()+steps()+reach()+feedback();
 }
 function steps(){
@@ -193,28 +193,71 @@ function information(page){
       ${sections(page)}
       ${page.kind==='privacy'?`<section><h2>Кабинет клиента и заявки</h2>
       <p>В заявке можно оставить телефон или адрес электронной почты для ответа. Сотрудники видят заявку в рабочей системе сервиса.</p>
-      <p>В кабинете хранятся логин, защищённый хеш пароля и связи с ремонтами, которые вы подключили по коду. Для входа используется необходимый файл cookie. При выходе с этого устройства сеанс завершается.</p>
+      <p>В кабинете хранятся ID клиента или логин, защищённый хеш пароля и связи с ремонтами, которые вы подключили по коду. Для входа используется необходимый файл cookie. При выходе с этого устройства сеанс завершается.</p>
       <p>После привязки доступны модель, история обслуживания, сумма и статус ремонта. По вопросам доступа и удаления данных обратитесь в <a href="/kontakty/">сервисный центр</a>.</p></section>`:''}
       </article></div>`;
 }
-function account(){
+function account(staffLogin){
+  const loginAttributes='autocomplete="section-customer username" autocapitalize="off" spellcheck="false" required';
+  const createPassword=`<label>Придумайте пароль<input type="password" name="password" autocomplete="section-customer new-password" minlength="10" maxlength="128" required>
+    <small>От 10 до 128 символов.</small></label>
+    <label>Повторите пароль<input type="password" name="confirm" autocomplete="section-customer new-password" minlength="10" maxlength="128" required></label>
+    <label class="agree"><input type="checkbox" name="accept" required><span>Соглашаюсь на обработку <a href="/politika-konfidencialnosti/" target="_blank" rel="noopener">персональных данных</a></span></label>`;
+  const returnToLogin='<button type="button" class="auth-link" data-tab="login">У меня уже есть пароль</button>';
   return `<div class="wrap account-page"><div id="account" aria-busy="true">
-    <h1>Мои устройства</h1><p role="status">Проверяем вход…</p>
+    <h1>${staffLogin?'Вход в Remobile':'Кабинет клиента'}</h1><p role="status">Проверяем вход…</p>
     <noscript>Для входа в кабинет включите JavaScript. Каталог и цены открыты без входа.</noscript></div>
     <template id="auth-view"><div class="sign-layout">
-      <section><h1>Мои устройства</h1><p class="lead">Статус ремонта, выполненные работы и детали, которые установили в сервисе.</p>
-      <div class="tabs" role="group" aria-label="Доступ к кабинету"><button type="button" data-tab="login" aria-pressed="true">Вход</button>
-      <button type="button" data-tab="register" aria-pressed="false">Регистрация</button></div>
-      <form id="auth" method="post" action="/api/customer/login">
-        <label>Логин<input name="login" required minlength="3" maxlength="64" autocomplete="username" autocapitalize="off" spellcheck="false"><small id="login-hint" hidden>Придумайте логин от 3 до 64 символов без пробелов.</small></label>
-        <label>Пароль<input type="password" name="password" autocomplete="current-password" maxlength="128" required><small id="password-hint" hidden>От 10 до 128 символов. Сохраните пароль в надёжном месте.</small></label>
-        <label id="repeat" hidden>Повторите пароль<input type="password" autocomplete="new-password" name="confirm" maxlength="128" disabled></label>
-        <label id="terms" class="agree" hidden><input type="checkbox" name="accept" disabled><span>Соглашаюсь на обработку <a href="/politika-konfidencialnosti/" target="_blank" rel="noopener">персональных данных</a></span></label>
-        <p role="alert"></p><button class="btn" type="submit">Войти</button>
-      </form><p class="footnote">Код из сервисного центра понадобится после входа, чтобы добавить ремонт.</p></section>
-      <aside>${img('/portal/media/service-reception.webp','Приёмная Remobile','',false)}<h2>Где получить код?</h2>
-      <p>Попросите сотрудника выдать код для вашего заказа. Для каждого ремонта нужен свой одноразовый код.</p>
-      ${href('/kontakty/','Связаться с сервисом'+icon('arrow'))}</aside></div></template>
+      <section><h1 id="auth-title">${staffLogin?'Вход в Remobile':'Кабинет клиента'}</h1>
+      ${staffLogin?`<div class="tabs" role="group" aria-label="Кто входит">
+        <button type="button" data-tab="customer" aria-pressed="true" aria-controls="auth-body">Клиент</button>
+        <button type="button" data-tab="staff" aria-pressed="false" aria-controls="auth-body">Сотрудник</button></div>`:''}
+      <div id="auth-body"></div></section>
+      <aside>${img('/portal/media/service-reception.webp','Приёмная Remobile','',false)}
+        <div id="customer-help"><h2>Где взять ID и код?</h2>
+        <p>Ваш ID клиента указан в квитанции. Одноразовый код для подключения ремонта выдаёт сотрудник сервиса.</p>
+        ${href('/kontakty/','Связаться с сервисом'+icon('arrow'))}</div>
+        ${staffLogin?`<div id="staff-help" hidden><h2>Как получить доступ?</h2>
+        <p>Для регистрации попросите у владельца приглашение. Если забыли пароль, он поможет восстановить доступ.</p>
+        <p>На доверенном компьютере владелец может открыть <span class="recovery-file">Remobile-owner.cmd</span> из архива доступа.</p></div>`:''}
+      </aside></div></template>
+    <template id="login-fields">
+      <p class="lead">Проверьте статус ремонта и историю обслуживания ваших устройств.</p>
+      <form id="auth" method="post" action="/api/customer/login" data-kind="login">
+        <label>ID клиента или прежний логин<input name="login" ${loginAttributes} minlength="3" maxlength="64" placeholder="8 цифр с квитанции"></label>
+        <label>Пароль<input type="password" name="password" autocomplete="section-customer current-password" maxlength="128" required></label>
+        <p role="alert"></p>
+        <div class="sign-actions"><button class="btn" type="submit">Войти</button>
+          <button type="button" class="btn light" data-tab="activate">Первый вход</button></div>
+      </form>
+      <p class="sign-extra">Нет ID клиента? <button type="button" class="auth-link" data-tab="register">Регистрация</button></p>
+    </template>
+    <template id="activate-fields">
+      <p class="lead">Введите ID с квитанции и код от сотрудника, чтобы открыть свой ремонт.</p>
+      <form id="auth" action="/api/customer/activate" method="post" data-kind="activate">
+        <label>ID клиента<input name="customerId" ${loginAttributes} inputmode="numeric" pattern="[1-9][0-9]{7}" placeholder="8 цифр" title="Введите все 8 цифр ID с квитанции"></label>
+        <label>Одноразовый код<input name="code" type="password" maxlength="120" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" required></label>
+        ${createPassword}
+        <p role="alert"></p><button class="btn" type="submit">Открыть ремонт</button>
+      </form>${returnToLogin}
+    </template>
+    <template id="register-fields">
+      <p class="lead">Создайте кабинет без квитанции. Позже вы сможете добавить ремонт по коду из сервиса.</p>
+      <form id="auth" method="post" action="/api/customer/register" data-kind="register">
+        <label>Придумайте логин<input name="login" ${loginAttributes} minlength="3" maxlength="64"><small>От 3 до 64 символов без пробелов. ID из 8 цифр выдаёт сервис.</small></label>
+        ${createPassword}
+        <p role="alert"></p><button class="btn" type="submit">Зарегистрироваться</button>
+      </form>${returnToLogin}
+    </template>
+    ${staffLogin?`<template id="staff-fields">
+      <p class="lead">Введите данные для входа в CRM Remobile.</p>
+      <form id="auth" action="/api/login" method="post" data-kind="staff">
+        <label>Логин сотрудника<input name="username" autocomplete="section-staff username" autocapitalize="off" spellcheck="false" required></label>
+        <label>Пароль<input name="password" type="password" autocomplete="section-staff current-password" maxlength="200" required></label>
+        <p role="alert"></p><button class="btn" type="submit">Войти в CRM</button>
+      </form>
+      <p class="sign-extra">${href('/login#register','Принять приглашение'+icon('arrow'),'auth-link')}</p>
+    </template>`:''}
     <template id="profile-view"><div class="profile-top"><h1>Мои устройства</h1>
       <div><button type="button" data-action="refresh">Обновить</button><button type="button" data-action="logout">Выйти</button></div></div>
       <p id="identity" class="muted"></p><p id="update" role="status"></p>
@@ -230,15 +273,16 @@ function account(){
           <label>Повторите пароль<input name="confirm" type="password" autocomplete="new-password" required></label>
           <p role="alert"></p><button class="btn" type="submit">Сохранить пароль</button></form></details>
         <p class="footnote">Вопрос по ремонту? ${href('/kontakty/','Написать мастеру')}</p>
+        ${staffLogin?'<a class="staff-switch" href="/cabinet/#staff">Вход для сотрудников</a>':''}
       </div></div></template></div>`;
 }
 
 const cabinet={name:'Мои устройства',path:'/cabinet/',title:'Мои устройства | Remobile',kind:'account',description:'Состояние и история ваших ремонтов в Remobile.'};
 export const oldMedia=new Map(catalog.media.map(({source,path})=>[source,path]));
-export function render(path,origin){
+export function render(path,origin,{staffLogin=false}={}){
   const page=path===cabinet.path?cabinet:pages.get(path);
   const body=!page?'<div class="wrap inner"><h1>Страница не найдена</h1><a href="/">Вернуться на главную</a></div>'
-    :page===cabinet?account():page===home?homeBody():page.kind==='model'?detailsPage(page)
+    :page===cabinet?account(staffLogin===true):page===home?homeBody():page.kind==='model'?detailsPage(page)
     :['category','brand'].includes(page.kind)?catalogPage(page):information(page);
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${e(page?.title||'Страница не найдена | Remobile')}</title>

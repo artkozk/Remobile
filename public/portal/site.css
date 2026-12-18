@@ -180,15 +180,27 @@ details[open] summary .icon{transform:rotate(90deg)}
 details>a{padding-block:18px}
 /* Customer authentication and history */
 .account-page{padding:60px 0 84px;min-height:calc(100vh - 180px)}
-.sign-layout{grid-template-columns:1fr 1fr;gap:clamp(40px,7vw,100px);max-width:980px;margin-inline:auto}
-.sign-layout .lead{margin:14px 0 26px;font-size:16px}
+.sign-layout{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(40px,7vw,100px);max-width:980px;margin-inline:auto}
+.sign-layout .lead{margin:14px 0 22px;font-size:16px}
 .sign-layout aside{border-radius:16px;overflow:hidden;background:var(--soft);padding:0 28px 28px}
 .sign-layout aside img{display:block;width:calc(100% + 56px);aspect-ratio:1.55;object-fit:cover;margin:0 -28px 25px}
 .sign-layout aside h2,.device h2,#devices>h2{font-size:23px}
 .sign-layout aside p,#devices>p{margin:12px 0 16px}
-.tabs{display:flex;gap:28px;border-bottom:1px solid var(--line);margin-bottom:20px}
-.tabs button{font-weight:580;min-height:46px;color:var(--muted);border-bottom:2px solid transparent}
-.tabs button[aria-pressed=true]{color:var(--blue);border-color:var(--blue)}
+.tabs{display:flex;gap:4px;padding:4px;background:var(--soft);border-radius:12px;margin:20px 0 18px}
+.tabs button{flex:1;min-height:44px;font-size:15px;font-weight:580;color:var(--muted);border:1px solid transparent;border-radius:var(--r)}
+.tabs button[aria-pressed=true]{background:white;color:var(--blue);border-color:#bfceeb}
+.tabs button:hover:not(:disabled){color:var(--dark)}
+.sign-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.retry-access{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
+.recovery-file{white-space:nowrap}
+.sign-actions .btn{padding-inline:10px}
+.sign-extra,.auth-link,.staff-switch{font-size:15px;margin-top:12px}
+.sign-extra,.sign-layout label small{color:var(--muted)}
+.sign-extra .auth-link{margin-top:0}
+.auth-link,.staff-switch,.sign-layout aside a{display:inline-flex;align-items:center;font-weight:550;min-height:44px}
+.sign-layout .agree{min-height:30px}
+input[name=customerId]{font-variant-numeric:tabular-nums}
+.sign-layout form[data-kind=activate],.sign-layout form[data-kind=register]{gap:14px}
 .footnote{font-size:14px;margin-top:18px}
 label small{font-size:13px;font-weight:400}
 .profile-top{display:flex;justify-content:space-between;gap:16px}
@@ -323,6 +335,10 @@ section.repair{border-top:1px solid var(--line);margin-top:22px;padding-top:20px
   .profile-top>div{gap:14px}
   .profile-top button{padding-inline:0;color:var(--blue);background:transparent}
   .account-page{padding-block:30px 56px}
+  .sign-layout .lead{margin:12px 0 18px;font-size:15px}
+  .sign-layout .tabs{margin:16px 0}
+  .sign-actions{gap:9px}
+  .sign-layout aside img{max-height:215px}
   .profile-grid{margin-top:18px}
   .manage{order:-1;padding:2px 18px 16px}
   .device{padding:17px;font-size:15px}
@@ -351,6 +367,8 @@ section.repair{border-top:1px solid var(--line);margin-top:22px;padding-top:20px
 }
 @media(max-width:395px){
   :root{--pad:14px}
+  .sign-actions .btn{font-size:14px;padding-inline:5px}
+  .sign-extra,.auth-link{font-size:14px}
   .head .login{padding-inline:8px;gap:5px;font-size:13px}
   .categories .icon{display:none}
   .categories h3{max-width:100%}

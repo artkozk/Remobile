@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer as reserveSocket} from 'node:net';
-import {existsSync,mkdirSync,mkdtempSync,rmdirSync,unlinkSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmdirSync,unlinkSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {chromium} from 'playwright-core';
@@ -11,21 +11,24 @@ import {openDatabase} from '../server/self-host/database.mjs';
 import {passwordHash} from '../server/self-host/auth.mjs';
 import {startServer} from '../server/self-host/index.mjs';
 import {startPortal} from '../server/portal/index.mjs';
+import {render} from '../server/portal/site.mjs';
 
 // The two ports, both databases, actor credentials and browser profile are disposable.
 // Do not use any workshop settings inherited from a development shell.
 process.env.REMOBILE_LOCAL_ONLY='1';
 const host='127.0.0.1',base='http://'+host+':';
-const temp=mkdtempSync(join(tmpdir(),'remobile-portal-http-'));
+const staticMode=process.argv[2]==='--static';
+const temp=staticMode?'':mkdtempSync(join(tmpdir(),'remobile-portal-http-'));
 const dbPath=join(temp,'workshop.sqlite'),portalDbPath=join(temp,'accounts.sqlite');
-const shots=process.argv[2]?resolve(process.argv[2]):null;
+const shotPath=process.argv[staticMode?3:2];
+const shots=shotPath?resolve(shotPath):null;
 const staffLogin='operator-'+randomUUID(),staffPassword=randomUUID(),login='demo.client';
 const password=randomUUID(),nextPassword=randomUUID(),hidden=randomUUID();
 const enquiry={name:'Проверка',contact:'demo-service@example.invalid',message:'На дисплее появились полосы'};
 const serial='DEMO-13-001',tabletSerial='DEMO-TAB-02';
 const sensitive=[staffLogin,staffPassword,login,password,nextPassword,hidden,enquiry.contact,enquiry.message,serial,tabletSerial];
 const model='iPhone 13 Pro Max',tablet='iPad Air 5';
-const currentId=randomUUID(),historyId=randomUUID(),tabletId=randomUUID();
+const currentId=randomUUID(),historyId=randomUUID(),tabletId=randomUUID(),activationId=randomUUID();
 let portal,crm,browser,origin,office,stage='setup';
 const privateHeaders={};
 let blocked=0,observed=0,leaked=false,jsErrors=0,badHttp=0;
@@ -53,7 +56,8 @@ function seed(){
       parts:[{name:'Аккумулятор',status:'consumed',quantity:1,saleKopeks:240000,unitCost:131980,supplier:hidden}]};
     const checking={...common,device:tablet,serial:tabletSerial,id:tabletId,number:12203,status:'diagnostics',
       createdAt:'2026-12-15T11:00:00Z',priceConfirmed:false,agreedKopeks:null,laborKopeks:0};
-    state.orders=[active,checking,{...checking,id:randomUUID(),number:11996,device:hidden}];
+    state.orders=[active,checking,{...checking,id:randomUUID(),number:11996,device:hidden},
+      {...checking,id:activationId,number:11834,device:'Контрольный планшет',serial:'DEMO-NEW-02'}];
     state.stock=[{id:'test-part',name:active.parts[0].name,quantity:1,unitCost:357891,saleKopeks:440000}];
     state.nextOrder=12561;
     db.sqlite.prepare("INSERT INTO remobile_workspaces(id,data,updated_at) VALUES ('real',?,?)")
@@ -302,6 +306,28 @@ async function exercise(){
   await action(page,'session','[data-action=refresh]');
   await history.first().waitFor({state:'detached'});
   assert.equal(await page.locator('section.repair').count(),1);
+  stage='first visit with receipt and single-use code';
+  await action(page,'logout','[data-action=logout]');
+  const activationCode=await changeAccess(activationId,'invite');
+  const {customerId}=await operator('portal/order?orderId='+activationId);
+  assert.ok(/^[1-9]\d{7}$/.test(customerId));
+  sensitive.push(customerId);
+  await page.click('[data-tab=activate]');
+  for(const [name,value] of Object.entries({customerId,code:activationCode,password,confirm:password})){
+    await page.fill('#auth [name='+name+']',value);
+  }
+  await page.check('#auth [name=accept]');
+  await action(page,'activate','#auth [type=submit]');
+  await page.locator('.repair h3',{hasText:'11834'}).waitFor();
+  assert.equal(await page.locator('.repair').count(),1);
+  assert.ok((await page.locator('#identity').textContent()).includes(customerId));
+  await attach(page,activationCode,400);
+  await action(page,'logout','[data-action=logout]');
+  await page.fill('#auth [name=login]',customerId);
+  await page.fill('#auth [name=password]',password);
+  await action(page,'login','#auth [type=submit]');
+  await page.locator('.repair h3',{hasText:'11834'}).waitFor();
+  assert.equal(await page.locator('.repair').count(),1);
   stage='network and diagnostics';
   assert.ok(observed>10);
   assert.equal(blocked,0);
@@ -310,19 +336,210 @@ async function exercise(){
   assert.equal(leaked,false);
 }
 try{
-  await exercise();
-  console.log('Portal HTTP UI passed. Local search, feedback, registration, three repairs, status, password and revocation. No observed external requests or sensitive URL/console values.');
+  if(staticMode){
+    await staticSignIn();
+    console.log('Portal static UI passed. Role switching, activation, return login, staff entry, isolation and narrow screens.');
+  }else{
+    await exercise();
+    console.log('Portal HTTP UI passed. Local search, feedback, registration, three repairs, status, password and revocation. No observed external requests or sensitive URL/console values.');
+  }
   for(const file of outputs)console.log(file);
 }catch(error){
   // Do not echo Playwright's raw form data, URLs or response bodies on failure.
-  console.error('Portal HTTP UI failed at '+stage+' ('+error.name+', line '+(error.stack?.match(/test-portal-ui\.mjs:(\d+):/)?.[1]||'?')+').');
+  console.error('Portal UI failed at '+stage+' ('+error.name+', line '+(error.stack?.match(/test-portal-ui\.mjs:(\d+):/)?.[1]||'?')+').');
   process.exitCode=1;
 }finally{
   await browser?.close();
   if(portal?.listening)await new Promise(resolve=>portal.close(resolve));
   if(crm?.listening)await new Promise(resolve=>crm.remobileShutdown(resolve));
-  for(const file of [dbPath,portalDbPath])for(const suffix of ['','-wal','-shm']){
-    if(existsSync(file+suffix))unlinkSync(file+suffix);
+  if(!staticMode){
+    for(const file of [dbPath,portalDbPath])for(const suffix of ['','-wal','-shm']){
+      if(existsSync(file+suffix))unlinkSync(file+suffix);
+    }
+    rmdirSync(temp);
   }
-  rmdirSync(temp);
+}
+
+// Render the actual templates and modules but intercept every request in Chromium.
+// No server, listener, database, saved browser profile or external URL is used in this mode.
+async function staticSignIn(){
+  const url='https://portal.example.invalid',cabinet=url+'/cabinet/';
+  const customerId='73519624',code=randomUUID().slice(0,24),client=randomUUID();
+  sensitive.push(customerId,code,client);
+  const guest={user:null,devices:[]};
+  const known={user:{customerId,login:customerId},devices:[{device:model,orders:[
+    {number:12560,status:'approval',statusLabel:'На согласовании',works:[],parts:[],totalKopeks:650000}
+  ]}]};
+  let staff=false,account=guest,loginOK=false,withClient=false,sessions=0,customerOffline=false;
+  const posts=[];
+  browser=await chromium.launch({headless:true,args:['--disable-background-networking','--no-proxy-server',
+    '--host-resolver-rules=MAP * ~NOTFOUND']});
+  const context=await browser.newContext({locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
+  context.on('console',message=>audit(message.text()));
+  context.on('weberror',()=>jsErrors++);
+  await context.route('**/*',route=>{
+    const request=route.request(),target=new URL(request.url()),path=target.pathname;
+    audit(target.href);
+    if(target.origin!==url||target.search){blocked++;return route.abort();}
+    if(path==='/cabinet/')return route.fulfill({contentType:'text/html; charset=utf-8',body:render(path,url,{staffLogin:staff})});
+    if(path==='/office/')return route.fulfill({contentType:'text/html',body:'<main>CRM</main>'});
+    if(path==='/api/customer/session'){
+      sessions++;
+      if(customerOffline)return route.fulfill({status:503,json:{error:'Временно недоступно.'}});
+      return route.fulfill({json:account});
+    }
+    if(path.startsWith('/api/')&&request.method()==='POST'){
+      posts.push({path,body:request.postDataJSON()});
+      if(path==='/api/login')return route.fulfill(loginOK
+        ?{json:{ok:true,...(withClient?{client}:{})}}:{status:401,json:{ok:false,error:'Неверные данные.'}});
+      if(path==='/api/customer/logout')account=guest;
+      else if(path==='/api/customer/activate'||path==='/api/customer/login')account=known;
+      else if(path==='/api/customer/register')account={user:{login},devices:[]};
+      else {blocked++;return route.abort();}
+      return route.fulfill({json:account});
+    }
+    if(/^\/(?:portal\/(?:account\.js|site\.js|site\.css|media\/(?:service-reception\.webp|favicon\.png))|fonts\/inter-(?:latin|cyrillic)\.woff2|remobile\/http-client\.js)$/.test(path)){
+      const type={js:'text/javascript',css:'text/css',woff2:'font/woff2',webp:'image/webp',png:'image/png'}[path.split('.').pop()];
+      return route.fulfill({body:readFileSync(new URL('../public'+path,import.meta.url)),contentType:type});
+    }
+    blocked++;
+    return route.abort();
+  });
+  const page=await context.newPage();
+  page.setDefaultTimeout(4500);
+  page.on('framenavigated',frame=>audit(frame.url()));
+  const mode=kind=>page.locator('#auth[data-kind='+kind+']').waitFor();
+  const fill=async values=>{
+    for(const [name,value] of Object.entries(values))await page.fill('#auth [name='+name+']',value);
+  };
+  const submit=()=>page.click('#auth [type=submit]');
+  const checkPost=(path,body)=>{
+    const call=posts.shift();
+    assert.ok(call?.path===path&&Object.keys(call.body).length===Object.keys(body).length&&
+      Object.entries(body).every(([key,value])=>call.body[key]===value));
+    assert.equal(posts.length,0);
+  };
+  async function layouts(kind){
+    await mode(kind);
+    if(kind==='login'||kind==='staff'){
+      assert.equal(await page.title(),(kind==='staff'?'Вход сотрудника':'Вход клиента')+' | Remobile');
+    }
+    for(const [width,height] of [[1366,920],[320,640],[390,844]]){
+      await page.setViewportSize({width,height});
+      await page.evaluate(async()=>{
+        window.scrollTo(0,0);
+        await document.fonts.ready;
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      });
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&
+        [...document.querySelectorAll('#account button,#account input,#account a,#auth label')].every(el=>{
+          const rect=el.getBoundingClientRect();
+          return !rect.width||rect.left>=0&&rect.right<=innerWidth&&el.scrollWidth<=el.clientWidth+1;
+        })));
+      if(shots&&width!==320){
+        assert.ok(await page.locator('#auth input').evaluateAll(nodes=>nodes.every(n=>n.type==='checkbox'?!n.checked:!n.value)));
+        mkdirSync(shots,{recursive:true});
+        const file=join(shots,'entry-'+kind+'-'+width+'.png');
+        await page.screenshot({path:file,animations:'disabled'});
+        outputs.push(file);
+      }
+    }
+  }
+  stage='customer only and legacy registration';
+  const publicHTML=render('/cabinet/',url);
+  assert(!publicHTML.includes('/api/login')&&!publicHTML.includes('staff-fields')&&!publicHTML.includes('/login#register'));
+  await page.goto(cabinet+'#staff');
+  await mode('login');
+  assert.equal(await page.locator('[data-tab=staff]').count(),0);
+  await page.click('[data-tab=register]');
+  await layouts('register');
+  await fill({login,password,confirm:password});
+  await page.check('#auth [name=accept]');
+  await submit();
+  await page.locator('#claim-box[open]').waitFor();
+  checkPost('/api/customer/register',{login,password,consent:true});
+  await page.click('[data-action=logout]');
+  await mode('login');
+  checkPost('/api/customer/logout',{});
+  stage='staff entry independent of customer availability';
+  staff=true;
+  customerOffline=true;
+  await page.goto(cabinet);
+  await page.click('.retry-access [data-tab=staff]');
+  await mode('staff');
+  customerOffline=false;
+  stage='staff enabled and separate forms';
+  await page.goto(cabinet);
+  await page.reload();
+  await layouts('login');
+  await fill({login,password});
+  await page.click('[data-tab=staff]');
+  await layouts('staff');
+  assert.equal(await page.getByText('Принять приглашение').getAttribute('href'),'/login#register');
+  await fill({username:staffLogin,password:staffPassword});
+  await page.click('[data-tab=customer]');
+  await mode('login');
+  assert.equal(await page.inputValue('[name=login]'),'');
+  assert.equal(await page.inputValue('[name=password]'),'');
+  assert.equal(posts.length,0);
+  stage='activate and validate fields';
+  await page.click('[data-tab=activate]');
+  await layouts('activate');
+  await fill({customerId:'1234',code,password,confirm:nextPassword});
+  await submit();
+  assert.ok(await page.locator('[name=customerId]').evaluate(input=>!input.validity.valid));
+  await fill({customerId});
+  await submit();
+  assert.ok(await page.locator('[name=accept]').evaluate(input=>!input.validity.valid));
+  await page.check('[name=accept]');
+  await submit();
+  await page.locator('#auth [role=alert]',{hasText:'Пароли не совпадают'}).waitFor();
+  assert.equal(posts.length,0);
+  await fill({confirm:password});
+  await submit();
+  await page.locator('.repair .status').waitFor();
+  assert.equal(await page.title(),'Мои устройства | Remobile');
+  checkPost('/api/customer/activate',{customerId,code,password,consent:true});
+  assert.ok((await page.locator('#identity').textContent()).includes(customerId));
+  await page.click('[data-action=logout]');
+  await mode('login');
+  checkPost('/api/customer/logout',{});
+  stage='returning client and role change with customer session';
+  await fill({login:customerId,password});
+  await submit();
+  await page.locator('.repair').waitFor();
+  checkPost('/api/customer/login',{login:customerId,password});
+  await page.click('.staff-switch');
+  await mode('staff');
+  assert.equal(await page.locator('#devices').count(),0);
+  await page.click('[data-tab=customer]');
+  await page.locator('.repair').waitFor();
+  const before=sessions;
+  await page.goto(cabinet+'#staff');
+  await page.reload();
+  await mode('staff');
+  assert.equal(sessions,before);
+  stage='staff failure and session variants';
+  await fill({username:staffLogin,password:staffPassword});
+  await submit();
+  await page.locator('#auth [role=alert]',{hasText:'Проверьте'}).waitFor();
+  checkPost('/api/login',{username:staffLogin,password:staffPassword});
+  assert.equal(await page.inputValue('[name=password]'),'');
+  loginOK=true;
+  for(const marker of [false,true]){
+    withClient=marker;
+    if(marker)await page.goto(cabinet+'#staff');
+    await mode('staff');
+    await fill({username:staffLogin,password:staffPassword});
+    await submit();
+    await page.waitForURL(url+'/office/');
+    checkPost('/api/login',{username:staffLogin,password:staffPassword});
+    const state=await page.evaluate(()=>({marker:localStorage.getItem('remobile.client'),count:localStorage.length,
+      browser:JSON.stringify([location.href,history.state,sessionStorage])}));
+    assert.ok(state.marker===(marker?client:null)&&state.count===Number(marker));
+    audit(state.browser);
+  }
+  assert.equal(blocked,0);
+  assert.equal(jsErrors,0);
+  assert.equal(leaked,false);
 }
