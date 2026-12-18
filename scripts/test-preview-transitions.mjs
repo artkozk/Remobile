@@ -94,6 +94,22 @@ await testPreview(async origin=>{
     await dialog.locator('[data-action=order]').first().click();
     assert.match(await dialog.locator('.order-heading').innerText(),/12546/);
     console.log('E05: 950 ₽ due maps to З-0120 and order 12546. З-0121 is only a draft.');
+    await dialog.locator('[data-action=close]').first().click();
+    await nav('parts');
+    await page.fill('#main-search','iPhone 13 Pro Max');
+    await page.waitForSelector('#picker-component');
+    await page.selectOption('#picker-component','display',{force:true});
+    const quote=page.locator('#repair-results tr').filter({hasText:'TEST-001'}).first();
+    await quote.waitFor();
+    assert.match(await quote.innerText(),/Замена дисплейного модуля/);
+    await nav('orders');
+    await page.getByRole('button',{name:'Открыть заказ 12560',exact:true}).click();
+    const lines=await dialog.locator('.order-items-table').innerText();
+    assert.match(lines,/Замена дисплейного модуля/);
+    assert.ok(lines.includes('TEST-001'));
+    assert.match(lines,/4\s*400/);assert.match(lines,/2\s*100/);
+    assert.ok(!lines.replace(/\s/g,'').includes('3750₽'));
+    console.log('E05: same display service and TEST-001 in price list and repair, client line 4400, work 2100');
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 });

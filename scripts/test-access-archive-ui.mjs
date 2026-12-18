@@ -11,6 +11,7 @@ import {openDatabase} from '../server/self-host/database.mjs';
 import {createApplication} from '../server/self-host/index.mjs';
 import {passwordHash} from '../server/self-host/auth.mjs';
 import {loadWorkspace,mutateWorkspace} from '../server/workspace.mjs';
+import {printMarkup} from '../public/remobile/print.js';
 import {balance} from '../public/remobile/shared.js';
 
 const dir=process.argv[2]||process.env.VISUAL_DIR;
@@ -112,6 +113,9 @@ try{
   await nav('settings');
   await tab('service');
   assert.equal(await warranty.inputValue(),term);
+  const loaded=(await current()).state;
+  const sample={id:'warranty-preview',number:51001,device:'Контрольный телефон',customer:'Учебный клиент',createdAt:new Date().toISOString(),parts:[],workLines:[],agreedKopeks:0};
+  assert.ok(printMarkup(loaded,sample,'warranty').includes(term));
   await click('[data-shift-help]');
   const guidance=await page.locator('#drawer').innerText();
   for(const label of ['Создать','Выдать','Сотрудники','Подключения','Импорт и экспорт'])assert(guidance.includes(label),label);
