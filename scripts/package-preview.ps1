@@ -43,7 +43,8 @@ $groups = [ordered]@{
 adaptive-search.js advertising-sources.json app.js choices.js device-catalog.js device-fields.js device-model.js
 device-suggestions.js device-types.js forms.js index.html intake-validation.js intake.js issue.css issue.js
 launch.js legacy-ui.js linked-stock.js logo.svg management.css mobile-orders.css mobile-orders.js order-card.js
-order-filter.js order-return.js order-sample.css orders-desk.css orders-list.js panels.css payroll.js pricing.js
+order-suggest.js order-suggest.css order-columns.js order-columns.css report-links.js report-links.css
+order-filter.js order-presets.js order-return.js order-sample.css orders-desk.css orders-list.js panels.css payroll.js pricing.js
 print-values.js print.css print.js procurement-ui.js purchases-ui.js repair-flow.js repair-quotes.js report-data.js
 reports.js sale-refund.js sales-ui.js sections.css shared.js smart48-status.js stability.css staff.css staff.js
 styles.css supplier-ui.js table-labels.js transfer-data.js transfer.css transfer.js ui-utils.js views.js workspace-layout.js workspace.css
