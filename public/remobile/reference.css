@@ -20,7 +20,10 @@
 :is(.stage-amber,.badge.order-status.amber) { --tone-bg:#ffcb86; }
 .order-desk .orders-tab-name { font:inherit; color:inherit; }
 .orders-controls { display:contents; }
-.queue-location { display:none; }
+/* The mobile summary has its own date. Keep the 44 px status target free. */
+@container order-queue (width < 680px) {
+  .order-desk .orders-table .order-deadline { display:none; }
+}
 .orders-footer .desk-stage-totals, .orders-footer .orders-pages:empty { display:none; }
 @media (width < 704px) {
   .desk-main .page-heading h1 { font:500 20px/32px var(--font); }
@@ -38,11 +41,6 @@
     font:700 24px/30px var(--font); letter-spacing:0;
   }
   .order-desk .orders-titlebar { column-gap:9px; }
-  .order-desk .queue-location:not(:empty) {
-    display:block; font:500 24px/29px var(--font); color:#3656c9; background:#e5e9fb;
-    border-inline-start:2px solid #435eff; border-radius:4px; padding-inline:6px 8px;
-    white-space:nowrap; text-overflow:ellipsis; overflow:hidden; max-inline-size:min(32%,400px);
-  }
   .desk-main :is(.page-heading,.orders-titlebar) .btn,
   .desk-main .table-toolbar > .btn,
   .desk-main .orders-tools > .btn {
@@ -164,6 +162,8 @@
   .order-desk .orders-table .money .order-cell-meta { font-weight:400; }
   .order-desk .orders-table .order-cell-meta.order-balance { font-weight:500; }
   .order-desk .orders-table .client-cell .order-cell-meta { font-size:13px; line-height:18px; margin-block-start:2px; }
+  .order-desk .orders-table .order-deadline { margin-block-start:3px; line-height:16px; }
+  .order-desk .orders-table .order-deadline:has(.today) { font-variant-numeric:proportional-nums; }
   .order-desk .orders-table .order-deadline:has(.overdue,.today) { display:block; width:fit-content; max-width:100%; padding:2px 4px; border-radius:3px; font-weight:500; }
   .order-desk .orders-table .order-deadline:has(.overdue) { background:#ffeef0; color:#af263a; }
   .order-desk .orders-table .order-deadline:has(.today) { background:var(--warning-bg); }

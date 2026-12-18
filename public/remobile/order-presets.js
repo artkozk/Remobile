@@ -14,7 +14,7 @@ const valid=item=>item&&typeof item.id==='string'&&item.id&&typeof item.name==='
   &&typeof item.master==='string'&&typeof item.location==='string';
 const current=u=>u.presets?.find(item=>item.id===u.presetId);
 const same=(item,u)=>Object.entries(values(u)).every(([key,v])=>item[key]===v);
-const defaultName=u=>[STATUS[u.stage]?.label,u.overdue?'Просроченные':''].filter(Boolean).join(' · ')||'Мой фильтр';
+const defaultName=u=>[STATUS[u.stage]?.label,u.overdue?'Истёк срок ремонта':''].filter(Boolean).join(' · ')||'Мой фильтр';
 const missing=(item,s)=>item.master&&item.master!=='Не назначен'&&!s.settings.employees.includes(item.master)
   ||item.location&&!s.orders.some(o=>o.location===item.location)
   ||item.status==='deleted'&&!s.deletedOrders?.length;

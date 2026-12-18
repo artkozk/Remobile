@@ -1,5 +1,5 @@
 import {STATUS,TRANSITIONS,STAGE_OPTIONS,canEditOrder,dueFor,isClosed,paid,rub,total,orderWorkItems} from './shared.js';
-import {badge,btn,e,empty,field,icon,input,options,statusBadge,dueView,date,today} from './ui-utils.js';
+import {badge,btn,e,empty,field,icon,input,options,statusBadge,dueView,date} from './ui-utils.js';
 import {frame} from './forms.js';
 import {orderDeviceFields} from './device-fields.js';
 
@@ -140,7 +140,7 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
     <div class="drawer-content"><div class="order-card-tabs" role="tablist" aria-label="Разделы заказа">
     ${tabs.map(([key,label])=>`<button type="button" role="tab" id="order-tab-${key}" aria-controls="order-${key}" aria-selected="${tab===key}" data-action="order-tab" data-tab="${key}">${label}</button>`).join('')}
     </div><div class="order-stage-row"><div class="order-stage stage-${STATUS[o.status].tone}">${status}</div>
-    ${o.dueAt?'<span class="small" title="Срок готовности">К '+date(o.dueAt)+(open&&o.dueAt<=today()?' · '+dueView(o):'')+'</span>':''}
+    ${o.dueAt?'<span class="small" title="Срок готовности">'+(dueView(o)||'Плановый срок ремонта · '+date(o.dueAt))+'</span>':''}
     ${oldInstallation?btn('order-reopen','Вернуть в работу',attrs,'sm ghost'):''}</div>
     ${tab==='info'?orderInformation(o,editingDevice):orderItems(s,o,open)}</div>
     <footer class="drawer-footer order-card-footer"><div class="form-error" role="alert"></div>${footer}</footer>

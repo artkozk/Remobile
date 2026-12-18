@@ -11,7 +11,7 @@ import {adaptiveMatch} from './adaptive-search.js';
 import {archiveView} from './legacy-ui.js';
 import {ordersView,filteredOrders,activeOrderDue} from './orders-list.js';
 import {ACTIVE,paid,available,reserved,norm,purchaseTotal,purchasePaid,rub,dueFor} from './shared.js';
-import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input,countLabel,today,statusBadge} from './ui-utils.js';
+import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input,countLabel,today,statusBadge,repairDeadline} from './ui-utils.js';
 
 export {ordersView,filteredOrders};
 export const orderAttrs=id=>`data-id="${e(id)}"`;
@@ -236,18 +236,16 @@ function orderMetric(status,label,value,detail=''){
 function queueRow(s,order,day){
   const ready=order.status==='ready';
   const due=order.dueAt;
-  const late=due&&due<day;
-  const label=late?'Просрочен':due===day?'Сегодня':'';
-  const deadline=due?due.split('-').reverse().join('.'):'';
+  const deadline=repairDeadline(order,day);
   const balance=ready&&order.priceConfirmed!==false?dueFor(s,order):null;
   const payment=balance===null?'Цена не согласована':balance<0?'Переплата '+rub(-balance):balance?'К оплате '+rub(balance):'Оплачен';
   return `<li><button type="button" data-action="order" ${orderAttrs(order.id)} class="queue-order">
     <span class="queue-number">№${e(order.number)}${order.urgent?'<small>Срочно</small>':''}</span>
     <span class="queue-device">${e(order.device)}<small>${e(order.customer)}</small></span>
     <span class="queue-stage">${statusBadge(order)}</span>
-    <span class="queue-detail ${late?'is-late':label?'is-urgent':''}">
-      ${label?`<strong>${label}</strong>`:''}
-      ${ready?`<span>${e(payment)}</span>`:due?`<time datetime="${e(due)}">${e(deadline)}</time>`:'Без срока'}
+    <span class="queue-detail ${deadline?.tone==='overdue'?'is-late':deadline?.tone==='today'?'is-urgent':''}">
+      ${deadline?`<strong>${deadline.label}</strong>`:''}
+      ${ready?`<span>${e(payment)}</span>`:deadline?`<time datetime="${e(due)}">${e(deadline.date)}</time>`:'Без срока'}
     </span>${icon('chevron')}
   </button></li>`;
 }

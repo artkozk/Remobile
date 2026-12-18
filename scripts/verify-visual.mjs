@@ -172,8 +172,8 @@ async function check(browser, base, width, height) {
     await snap('all');
     const order = id => page.locator('.orders-table tr[data-id="' + id + '"]');
     assert.equal(await order('o0').locator('.order-deadline time').textContent(), '15.01.2024');
-    assert.equal(await order('o0').locator('.order-deadline .overdue').textContent(), 'Просрочен');
-    assert.equal(await order('o1').locator('.order-deadline .today').textContent(), 'Сегодня');
+    assert.equal(await order('o0').locator('.order-deadline .overdue').textContent(), 'Срок ремонта истёк');
+    assert.equal(await order('o1').locator('.order-deadline .today').textContent(), 'Срок сегодня');
     assert.equal(await order('o5').locator('.order-deadline').count(), 0);
     assert.equal(await order('o0').locator('.order-paid').textContent(), 'Оплачено 1 500');
     assert.equal(await order('o1').locator('.order-paid').count(), 0);

@@ -1,15 +1,11 @@
 import {STATUS,dueFor,isClosed,paid,rub,total} from './shared.js';
-import {e,today} from './ui-utils.js';
+import {e,today,repairDeadline} from './ui-utils.js';
 import {emphasize} from './order-filter.js';
 
-const deadlineDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeZone:'Europe/Moscow'});
-
 function deadline(o,day){
-  if(o.deletedAt||isClosed(o))return '';
-  const date=Date.parse(o.dueAt);
-  if(!Number.isFinite(date))return '<span class="mobile-order-due">Без срока</span>';
-  const late=o.dueAt<day,now=o.dueAt===day;
-  return `<span class="mobile-order-due${late?' due overdue':now?' due today':''}">${late?'Просрочен':now?'Сегодня':'Срок'} <time datetime="${e(o.dueAt)}">${deadlineDate.format(date)}</time></span>`;
+  const due=repairDeadline(o,day);
+  if(!due)return '';
+  return `<span class="mobile-order-due due ${due.tone}">${due.label} <time datetime="${e(o.dueAt)}">${due.date}</time></span>`;
 }
 
 function details(o,u){

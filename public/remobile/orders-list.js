@@ -3,13 +3,12 @@ import {columns,normalizeColumns,ordered,columnMenu,nestedFields,additionalField
 export {loadOrderColumns,changeOrderColumns,moveOrderColumn} from './order-columns.js';
 import {matchOrder,emphasize,orderFilters,groupName} from './order-filter.js';
 import {STATUS,ACTIVE,WORKING,STAGE_OPTIONS,TRANSITIONS,total,paid,isClosed,dueFor} from './shared.js';
-import {e,btn,empty,icon,dueView,today} from './ui-utils.js';
+import {e,btn,empty,icon,dueView} from './ui-utils.js';
 const deskIcon=name=>icon(name,'desk-icon');
 
 const withoutRepair=o=>['cancelled','lost'].includes(o.status);
 const cellClasses={date:'desk-order-date',fault:'fault-cell',customer:'client-cell',master:'desk-order-master',amount:'money'};
 const deskDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'});
-const deadlineDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeZone:'Europe/Moscow'});
 const deskMoney=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2,trailingZeroDisplay:'stripIfInteger'});
 const dash='<span class="desk-empty-value">—</span>';
 
@@ -21,10 +20,8 @@ function formatDate(value){
 const formatAmount=kopecks=>deskMoney.format(kopecks/100).replace(/[\u00a0\u202f]/g,' ');
 
 function deadline(o){
-  if(!o.dueAt||o.deletedAt||isClosed(o))return '';
-  const date=new Date(o.dueAt);
-  if(!Number.isFinite(date.getTime()))return '';
-  return `<small class="order-cell-meta order-deadline">${o.dueAt<=today()?dueView(o):"Срок"} <time datetime="${e(o.dueAt)}">${deadlineDate.format(date)}</time></small>`;
+  const text=dueView(o);
+  return text?`<small class="order-cell-meta order-deadline">${text}</small>`:'';
 }
 
 export const activeOrderDue=(s,o)=>ACTIVE.includes(o.status)&&o.priceConfirmed!==false?Math.max(0,dueFor(s,o)):0;
@@ -64,7 +61,7 @@ function orderRow(s,o,shownColumns,u,mobile='',nested={}){
   const cell={
     number:`<div class="desk-order-number"><button class="order-link" data-action="order" data-id="${e(o.id)}" aria-label="Открыть заказ ${e(o.number)}">${highlight(o.number)}</button>${o.urgent?'<span class="urgent" aria-label="Срочный" title="Срочный заказ">!</span>':''}${contact}</div>`,
     status:o.deletedAt?'<span class="stage-label stage-gray">Удалён</span>':isClosed(o)?`<span class="stage-label stage-${STATUS[o.status].tone}">${e(STATUS[o.status].label)}</span>`:stageButton(o),
-    date:formatDate(o.createdAt)+deadline(o),
+    date:formatDate(o.createdAt),
     kind:e(o.orderType)||dash,
     deviceType:e(o.deviceType)||dash,
     device:highlight(device)||dash,
@@ -75,6 +72,9 @@ function orderRow(s,o,shownColumns,u,mobile='',nested={}){
       (amountPaid&&preferences?.amount?.detail!==false?`<small class="order-cell-meta order-paid">${confirmed?'Оплачено':'Аванс'} <span>${formatAmount(amountPaid)}</span></small>`:'')+
       (balance?`<small class="order-cell-meta order-balance">${balance}</small>`:''),
   };
+  // The promise belongs to the repair, never to the time of intake. The
+  // order number is always visible even when the status column is hidden.
+  cell[preferences?.status?.shown===false?'number':'status']+=deadline(o);
   if(preferences?.kind?.shown&&preferences.kind.group)cell.number+='<small class="order-cell-meta order-nested">'+cell.kind+'</small>';
   if(preferences?.deviceType?.shown&&preferences.deviceType.group&&preferences?.device?.shown){
     cell.device=(device?cell.device:'')+'<small class="order-cell-meta order-nested">'+cell.deviceType+'</small>'+(device?'':'<span class="order-full-placeholder">'+dash+'</span>');
@@ -101,15 +101,6 @@ function stageTotals(rows){
   return items.length>1?`<div class="desk-stage-totals" role="group" aria-label="По статусам в этом списке">${items.join('')}</div>`:'';
 }
 
-// Never infer a branch from a single search hit or an incomplete history.
-// Only use a location visible to this session or the current explicit filter.
-function orderLocation(s,u){
-  if(u.location)return s.orders.some(o=>o.location===u.location)?u.location:'';
-  const first=s.orders[0]?.location;
-  if(!u.archiveReady||u.status==='deleted'||!first||s.orders.some(o=>o.location!==first))return '';
-  return first;
-}
-
 export function ordersView(s,u){
   const baseRows=filteredOrders(s,{...u,status:'all'});
   const rows=u.status==='deleted'?filteredOrders(s,u):filteredOrders({...s,orders:baseRows},{status:u.status}),offset=Math.min(Number(u.orderOffset||0),Math.max(0,Math.ceil(rows.length/100)-1)*100);
@@ -132,9 +123,8 @@ export function ordersView(s,u){
   if(filter==='due')tabs.push(['due','К получению',0]);
   if(s.deletedOrders?.length)tabs.push(['deleted','Удалённые',s.deletedOrders.length]);
   const archiveStatus=u.archiveReady?'':u.archiveError||'Загружаем историю заказов…';
-  const location=orderLocation(s,u);
   const header=`<div class="orders-titlebar">
-    <h1>Заказы</h1><span class="queue-location" title="${e(location)}">${e(location)}</span><p class="order-archive-status" role="status">${e(archiveStatus)}</p>${btn('export-orders',deskIcon('export')+'Экспорт','','ghost')}</div>`;
+    <h1>Заказы</h1><p class="order-archive-status" role="status">${e(archiveStatus)}</p>${btn('export-orders',deskIcon('export')+'Экспорт','','ghost')}</div>`;
   const toolbar=`<div class="orders-tools">${btn('intake',deskIcon('plus')+'Создать','','primary')}
     <div class="search-field desk-search"${u.lookup?' data-lookup="true"':''}>${deskIcon('search')}<input id="main-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Поиск" value="${e(u.q)}" placeholder="Поиск..." title="Номер, клиент, телефон, устройство, серийный номер, работа или деталь" autocomplete="off">
       <button type="button" class="icon-button ghost desk-icon-button desk-search-clear" data-action="clear-order-search" aria-label="Очистить поле поиска">${deskIcon('close')}</button></div>

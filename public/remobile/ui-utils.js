@@ -1,4 +1,4 @@
-import {STATUS,isClosed} from './shared.js';
+import {STATUS,WORKING} from './shared.js';
 export const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
   orders:'m12 2.8 9.5 4.7v2L12 14.2 2.5 9.5v-2z M2.5 12.1l9.5 4.7 9.5-4.7v2L12 18.8l-9.5-4.7z M2.5 16.7l9.5 4.7 9.5-4.7v2L12 23.4l-9.5-4.7z',
@@ -47,7 +47,23 @@ export const statusBadge=o=>badge(STATUS[o.status].label,'order-status '+STATUS[
 export const initials=v=>String(v||'?').split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
 export const date=(v,withTime=false)=>v?new Date(v.length===10?v+'T12:00:00+03:00':v).toLocaleString('ru-RU',{day:'numeric',month:'short',...(withTime?{hour:'2-digit',minute:'2-digit'}:{}),timeZone:'Europe/Moscow'}):'Не указан';
 export const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-export function dueView(o){if(!o.dueAt)return '<span class="muted">Без срока</span>';if(isClosed(o))return `<span class="muted">${date(o.dueAt)}</span>`;const t=today();return `<span class="due ${o.dueAt<t?'overdue':o.dueAt===t?'today':''}">${o.dueAt<t?'Просрочен':o.dueAt===t?'Сегодня':date(o.dueAt)}</span>`;}
+const deadlineDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeZone:'Europe/Moscow'});
+export function repairDeadline(o,day=today()){
+  if(o.deletedAt||!WORKING.includes(o.status)||!o.dueAt)return null;
+  const timestamp=Date.parse(o.dueAt);
+  if(!Number.isFinite(timestamp))return null;
+  const late=o.dueAt<day,now=o.dueAt===day;
+  return {
+    tone:late?'overdue':now?'today':'',
+    label:late?'Срок ремонта истёк':now?'Срок сегодня':'Ремонт до',
+    date:deadlineDate.format(timestamp),
+  };
+}
+export function dueView(o){
+  const due=repairDeadline(o);
+  if(!due)return '';
+  return `<span class="due ${due.tone}">${due.label}</span> <time datetime="${e(o.dueAt)}">${due.date}</time>`;
+}
 export const search=(q,placeholder='Поиск…',model=false)=>`<div class="search-field">${icon('search')}${model?deviceField('main-search',q,placeholder,{label:'Модель устройства'}):`<input id="main-search" aria-label="Поиск" placeholder="${e(placeholder)}" value="${e(q)}" autocomplete="off">`}<kbd>/</kbd></div>`;
 export const empty=(title,description,action='')=>`<div class="empty"><h3>${e(title)}</h3>${description?`<p>${e(description)}</p>`:''}${action}</div>`;
 export const field=(label,html,wide=false)=>`<label class="field ${wide?'wide':''}"><span>${e(label)}</span>${html}</label>`;

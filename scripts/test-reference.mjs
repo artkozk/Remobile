@@ -5,17 +5,26 @@ import {join} from 'node:path';
 import {testPreview} from './test-preview-host.mjs';
 import {ordersView} from '../public/remobile/orders-list.js';
 import {previewData} from './preview-data.mjs';
+import {repairDeadline,today} from '../public/remobile/ui-utils.js';
+import {matchOrder} from '../public/remobile/order-filter.js';
 
 {
   const sample=previewData();
   const html=(filters={})=>ordersView(sample,{status:'all',archiveReady:true,...filters});
-  const location=(filters={})=>html(filters).match(/class="queue-location"[^>]*>([^<]*)</)[1];
-  assert.equal(location({archiveReady:false}),'');
-  assert.equal(location(),'Мастерская');
-  sample.orders[1].location='Филиал "2"';
-  assert.equal(location({q:'12560'}),'');
-  assert.equal(location({location:'Филиал "2"'}),'Филиал &quot;2&quot;');
-  assert.equal(location({location:'Скрытый офис'}),'');
+  const first=sample.orders[0];
+  assert.equal(first.number,12560);
+  assert.equal(repairDeadline(first).tone,'overdue');
+  for(const status of ['ready','issued','cancelled','lost']){
+    const finished={...first,status};
+    assert.equal(repairDeadline(finished),null);
+    assert.equal(matchOrder(finished,{overdue:true}),false);
+  }
+  for(const dueAt of ['',null,'not-a-day',today(),'2099-12-31']){
+    assert.equal(matchOrder({...first,dueAt},{overdue:true}),false);
+  }
+  assert.equal(matchOrder(first,{overdue:true}),true);
+  assert(!html().includes('queue-location'));
+  assert(!html({location:'Мастерская'}).includes('queue-location'));
   sample.orders=Array.from({length:5},()=>sample.orders).flat();
   const last=html({orderOffset:100});
   assert.match(last,/101–125<\/b> из 125/);
@@ -58,7 +67,7 @@ await testPreview(async origin=>{
       assert.equal(snap.overflow,false,size);
       assert.match(snap.font,/PT Root UI/);
       if(width>=1101){
-        assert.equal(await page.locator('.queue-location:visible').innerText(),'Мастерская');
+        assert.equal(await page.locator('.queue-location').count(),0);
         assert.equal(snap.menu[2],190);
         assert.deepEqual(snap.title.slice(0,2),[215,20]);
         assert.deepEqual(snap.tools,[215,65,width-235,30]);
@@ -76,6 +85,7 @@ await testPreview(async origin=>{
           assert.match((await money.innerText()).replaceAll('\u00a0',' '),/45 678,90/);
           const spacing=await page.evaluate(()=>{
             const due=document.querySelector('.order-deadline:has(.overdue)');
+            if(!due.closest('[data-column=status]')||document.querySelector('[data-column=date] .order-deadline'))return false;
             const label=due.querySelector('.overdue').getBoundingClientRect();
             const date=due.querySelector('time').getBoundingClientRect();
             return date.top>label.top+5||date.left>label.right;
@@ -92,6 +102,9 @@ await testPreview(async origin=>{
         }
       };
       await totals(20);
+      assert.equal(await page.locator('tbody .desk-order-date .order-deadline').count(),0);
+      assert.equal(await page.locator('tbody tr:first-child .order-deadline:visible,tbody tr:first-child .mobile-order-due:visible').count(),1);
+      assert.match(await page.locator('tbody tr:first-child .order-deadline:visible,tbody tr:first-child .mobile-order-due:visible').innerText(),/Срок ремонта истёк/);
       if(width>=1101)assert.equal(await page.locator('.desk-stage-total.stage-violet').innerText(),'В ремонте 5');
       await shot('orders');
       await page.getByRole('tab',{name:'Все заказы',exact:true}).click();

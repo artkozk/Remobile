@@ -1,5 +1,5 @@
-import {STATUS,STAGE_OPTIONS,ACTIVE} from './shared.js';
-import {e,btn,options,today} from './ui-utils.js';
+import {STATUS,STAGE_OPTIONS} from './shared.js';
+import {e,btn,options,repairDeadline} from './ui-utils.js';
 import {lookupMatches} from './order-suggest.js';
 import {adaptiveMatch} from './adaptive-search.js';
 import {presetsView,quickPresets} from './order-presets.js';
@@ -8,7 +8,7 @@ const stages=[...STAGE_OPTIONS,'issued'];
 const groupName='Новые, на согласовании, в работе и ожидающие запчасть';
 export function matchOrder(o,u){
   if(u.stage&&(o.status==='diagnostics'?'new':o.status)!==u.stage)return false;
-  if(u.overdue&&(!o.dueAt||o.dueAt>=today()||!ACTIVE.includes(o.status)))return false;
+  if(u.overdue&&repairDeadline(o)?.tone!=='overdue')return false;
   if(u.lookup)return lookupMatches(o,u);
   const q=(u.q||'').trim();
   if(!q)return true;
@@ -34,7 +34,7 @@ export function orderFilters(s,u){
     ${pick('Точный статус','order-stage',[['','Любой'],...stages.map(key=>[key,STATUS[key].label])],u.stage)}
     ${pick('Мастер','master',[['','Все мастера'],...staff],u.master)}
     ${pick('Локация','location',[['','Все локации'],...places],u.location)}
-    <label class="check-line"><input id="order-overdue" type="checkbox" ${u.overdue?'checked':''}>Просроченные</label>
+    <label class="check-line"><input id="order-overdue" type="checkbox" ${u.overdue?'checked':''}>Истёк срок ремонта</label>
     ${presetsView(u)}
     <span class="filter-explain">Группа «В работе» · ${e(groupName)}</span>
   </div>`;

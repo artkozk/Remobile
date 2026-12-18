@@ -96,8 +96,8 @@ async function queue(width,height,minimum){
     assert.equal(metrics.tabLines,width<476?2:1);
     assert.equal(metrics.captions,0);
     assert.equal(await value(first.locator('.mobile-order-device')),'iPhone 13 Pro Max');
-    assert.equal(await value(first.locator('.mobile-order-due')),'Просрочен 15.01.2024');
-    assert.match(await value(row(page,'o1').locator('.mobile-order-due')),/^Сегодня /);
+    assert.equal(await value(first.locator('.mobile-order-due')),'Срок ремонта истёк 15.01.2024');
+    assert.match(await value(row(page,'o1').locator('.mobile-order-due')),/^Срок сегодня /);
     assert.equal(await value(first.locator('.mobile-order-total')),'Всего 6 500 ₽');
     assert.equal(await value(first.locator('.mobile-order-paid')),'Внесено 1 500 ₽');
     assert.equal(await value(first.locator('.mobile-order-balance')),'К оплате 5 000 ₽');
@@ -158,7 +158,7 @@ async function roleCases(){
       assert.equal(await value(first.locator('.mobile-order-stage')),'На согласовании');
       assert.equal(await first.locator('.stage-trigger').count(),0);
       assert.equal(await value(row(page,'o8').locator('.mobile-order-balance')),'Бесплатно 0 ₽');
-      assert.equal(await value(row(page,'o8').locator('.mobile-order-due')),'Срок 31.12.2099');
+      assert.equal(await value(row(page,'o8').locator('.mobile-order-due')),'Ремонт до 31.12.2099');
       assert.equal(await value(row(page,'o9').locator('.mobile-order-money')),'Внесено 350 ₽ Цена не указана');
       await page.locator('#main-search').fill('iPhone 13 Pro Max');
       await page.waitForFunction(()=>document.querySelectorAll('.orders-table tbody tr').length===2);
