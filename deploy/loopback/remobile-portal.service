@@ -1,0 +1,32 @@
+[Unit]
+Description=Remobile customer site and repair tracking on loopback
+After=remobile.service
+RequiresMountsFor=/var/lib/remobile/portal
+
+[Service]
+User=remobile
+Group=remobile
+WorkingDirectory=/opt/remobile/current
+ExecStart=/opt/remobile/runtime/node server/portal/index.mjs
+Environment=REMOBILE_DB=/var/lib/remobile/remobile.sqlite
+Environment=REMOBILE_PORTAL_DB=/var/lib/remobile/portal/customer.sqlite
+Environment=REMOBILE_PORTAL_ORIGIN=http://127.0.0.4:12162
+Environment=PORTAL_PORT=2165
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectProc=invisible
+ReadWritePaths=/var/lib/remobile/portal
+InaccessiblePaths=/opt/remobile/app.env /var/lib/remobile/backups
+RestrictAddressFamilies=AF_UNIX AF_INET
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

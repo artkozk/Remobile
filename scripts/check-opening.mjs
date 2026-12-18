@@ -18,7 +18,7 @@ const cases=[
   'test-catalog-coverage','test-catalog-file','test-catalog-file-ui','test-parts-selection',
   'test-smart48-account','test-smart48-status','test-supplier-snapshots',
   'test-transfer','verify-transfer','test-access-archive-ui','test-legacy-import','test-backups',
-  'test-owner-access.py',
+  'test-owner-access.py','test-customer-api','test-portal-release','test-portal-staff-ui','test-portal-ui',
 ];
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>
   /^(path|systemroot|windir|systemdrive|home|userprofile|localappdata|appdata|temp|tmp|tmpdir|lang|lc_all|comspec|pathext|playwright_browsers_path|browser_path|pythonpath|jspreadsheet_modules)$/i.test(k)));
