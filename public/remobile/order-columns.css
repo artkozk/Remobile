@@ -1,0 +1,59 @@
+/* The editor is desktop-specific. Keep manual fields out of the phone's
+   independent summary, including extra lines inside the order number. */
+.order-desk .orders-table .order-column-secondary {
+  display:block;
+  margin-block-start:2px;
+  color:var(--text-secondary);
+  font-size:12px;
+  line-height:17px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.order-desk .order-column-secondary .column-caption { color:var(--text-muted); }
+.order-desk .order-column-secondary .column-caption:not(.sr-only)::after { content:" ·"; }
+.order-desk [data-order-field=fault] { white-space:pre-line; }
+.order-desk .order-column-secondary time { font-variant-numeric:tabular-nums; }
+@container order-queue (width < 680px) {
+  .order-desk .orders-table .order-column-secondary { display:none; }
+}
+
+.order-desk .columns-editor .column-hint,
+.order-desk .column-setting .column-placement {
+  color:var(--text-muted);
+  font-size:12px;
+  line-height:17px;
+}
+.order-desk .columns-editor .column-hint { margin:0 0 6px; }
+.order-desk .column-setting .column-placement { grid-column:1/-1; margin:0 0 4px 20px; }
+.order-desk .column-setting .column-placement:empty { display:none; }
+.order-desk .column-setting .column-children {
+  grid-column:1/-1;
+  display:flex;
+  flex-wrap:wrap;
+  gap:0 12px;
+  margin:2px 0 6px 6px;
+  padding:0 0 0 12px;
+  min-inline-size:0;
+  border:0;
+  border-inline-start:1px solid var(--rule);
+}
+.order-desk .column-children legend { padding:0; color:var(--text-secondary); font-size:12px; }
+.order-desk .column-children .check-line { min-block-size:28px; }
+.order-desk .columns-editor .column-setting .check-line {
+  min-inline-size:0;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.order-desk .columns-editor .check-line:has(:disabled):not(:has([data-order-column=number])) { color:var(--text-muted); }
+
+@media (max-width: 430px) {
+  .order-desk .desk-column-menu .columns-editor {
+    max-inline-size: calc(100vw - 48px);
+    max-block-size: min(60dvh,100dvh - 128px);
+  }
+  .order-desk .columns-editor .column-setting { grid-template-columns: minmax(0,1fr) 60px 44px 44px; gap:0 2px; }
+}
+.order-desk .column-setting input[type=number] {
+  padding-inline:5px;
+  font-variant-numeric:tabular-nums;
+}
