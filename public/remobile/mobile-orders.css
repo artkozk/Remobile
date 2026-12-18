@@ -2,6 +2,9 @@
 .order-desk .orders-scroll { container-name: order-queue; }
 .order-desk .orders-table td.mobile-order { display: none; }
 
+/* The underline animates across other tabs. Keep their bottom pixels tappable. */
+.order-desk .orders-tabs .desk-tab-indicator { pointer-events: none; }
+
 @container order-queue (width < 680px) {
   .order-desk .orders-table tbody tr {
     grid-template-columns: fit-content(36%) minmax(0,1fr) min(48%,132px);
