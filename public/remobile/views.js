@@ -9,8 +9,8 @@ import {launchSection} from './launch.js';
 import {adaptiveMatch} from './adaptive-search.js';
 import {archiveView} from './legacy-ui.js';
 import {ordersView,filteredOrders,activeOrderDue} from './orders-list.js';
-import {ACTIVE,paid,available,reserved,norm,purchaseTotal,purchasePaid,rub} from './shared.js';
-import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input,countLabel} from './ui-utils.js';
+import {ACTIVE,paid,available,reserved,norm,purchaseTotal,purchasePaid,rub,dueFor} from './shared.js';
+import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input,countLabel,today,statusBadge} from './ui-utils.js';
 
 export {ordersView,filteredOrders};
 export const orderAttrs=id=>`data-id="${e(id)}"`;
@@ -93,36 +93,103 @@ function integrations(session,mode){
     ['Liberty Parts','Публичный поиск и корзина закупок','Личный кабинет'],
     ['LiveSklad','История из выгрузок XLSX','Синхронизация'],
   ];
-  return `<div class="table-scroll"><table><thead><tr><th>Источник</th><th>Доступно</th><th>Требует подключения</th></tr></thead>
-    <tbody>${rows.map(([name,available,requires])=>`<tr><td>${e(name)}</td>
-      <td>${owner&&name==='Smart48'?`<div id="smart48-status">
+  return `<section class="settings-section"><h2>Подключения</h2>
+    <div class="table-scroll"><table><thead><tr><th>Источник</th><th>Доступно</th><th>Требует подключения</th></tr></thead>
+    <tbody>${rows.map(([name,available,requires])=>`<tr><td><strong>${e(name)}</strong></td>
+      <td>${e(available)}${owner&&name==='Smart48'?`<div id="smart48-status">
         <div role="status" aria-live="polite">Загружаем статус…</div>
         <button type="button" class="btn sm" disabled>Проверить Smart48</button>
-      </div>`:e(available)}</td><td>${e(requires)}</td></tr>`).join('')}</tbody></table></div>`;
+      </div>`:''}</td><td>${e(requires)}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+
+function serviceSettings(cfg){
+  return `<form id="settings-form" class="settings-layout">
+    <section class="settings-section"><h2>Сервисный центр</h2><div class="form-grid">
+      ${field('Название',input('name',cfg.name,'text','required maxlength="100"'))}
+      ${field('Город',input('city',cfg.city,'text','required maxlength="100"'))}
+      ${field('Адрес для печатной квитанции',input('address',cfg.address))}
+      ${field('Телефон сервиса',input('phone',cfg.phone,'tel'))}</div></section>
+    <section class="settings-section"><h2>Рабочий процесс</h2><div class="form-grid">
+      ${field('Мастера через запятую',input('employees',(cfg.manualEmployees||cfg.employees).join(', '),'text','required')+
+        '<small>Имена для назначения заказов. Доступ в систему выдаётся отдельно в разделе «Сотрудники».</small>')}
+      ${field('Работы по умолчанию, ₽',input('defaultLabor',cfg.defaultLabor/100,'number','required min="0" step="0.01"'))}</div></section>
+    <section class="settings-section"><h2>Документы</h2><div class="form-grid">
+      ${field('Срок гарантии',input('warrantyText',cfg.warrantyText||'','text','maxlength="200"'),true)}
+      ${field('Условия гарантии',`<textarea name="warrantyTerms" maxlength="4000">${e(cfg.warrantyTerms||'')}</textarea>`)}
+      ${field('Условия приёма',`<textarea name="intakeTerms" maxlength="4000">${e(cfg.intakeTerms||'')}</textarea>`)}</div></section>
+    <div class="settings-footer"><div class="form-error" role="alert"></div><button class="btn primary" type="submit">Сохранить настройки</button></div>
+  </form>`;
+}
+
+function exchangeSettings(){
+  return `<div class="exchange-layout">${transferSection()}
+    <aside class="exchange-help">
+      <h3>Как загрузить данные</h3>
+      <p>Выберите раздел и нажмите «Импорт». Скачайте шаблон, заполните его и проверьте файл. До подтверждения записи не добавляются.</p>
+      <h3>Что попадёт в выгрузку</h3>
+      <p>«Экспорт» скачает CSV выбранного раздела. Копия рабочих данных в формате JSON доступна в разделе «Кассы и копия».</p>
+    </aside></div>`;
 }
 
 export function settingsView(s,u={}){
-  const cfg=s.settings;
-  const management=!u.session||['owner','admin'].includes(u.session.role);
-  return pageHeading('Настройки','',btn('help',icon('help','sm')+'Как провести смену','data-shift-help'))+`
-    ${management?transferSection()+'<div id="staff-panel"></div>':''}
-    <form id="settings-form" class="settings-layout">
-    <section class="settings-section"><h2>Документы</h2><div class="form-grid">${field('Срок гарантии',input('warrantyText',cfg.warrantyText||'','text','maxlength="200"'))}
-      ${field('Условия гарантии',`<textarea name="warrantyTerms" maxlength="4000">${e(cfg.warrantyTerms||'')}</textarea>`)}
-      ${field('Условия приёма',`<textarea name="intakeTerms" maxlength="4000">${e(cfg.intakeTerms||'')}</textarea>`,true)}</div></section>
-    <section class="settings-section"><h2>Сервисный центр</h2><div class="form-grid">${field('Название',input('name',cfg.name,'text','required maxlength="100"'))}
-      ${field('Город',input('city',cfg.city,'text','required maxlength="100"'))}
-      ${field('Адрес для печатной квитанции',input('address',cfg.address),true)}${field('Телефон сервиса',input('phone',cfg.phone),true)}</div></section>
-    <section class="settings-section"><h2>Рабочий процесс</h2><div class="form-grid">${field('Мастера через запятую',input('employees',(cfg.manualEmployees||cfg.employees).join(', '),'text','required'),true)}
-      ${field('Работы по умолчанию, ₽',input('defaultLabor',cfg.defaultLabor/100,'number','required min="0" step="0.01"'))}</div></section>
-    <div class="settings-footer"><div class="form-error" role="alert"></div><button class="btn primary" type="submit">Сохранить настройки</button></div></form>
-    <section class="panel settings-layout spaced"><div class="panel-heading"><h2>Подключения</h2></div>${integrations(u.session,u.mode||'real')}</section>${launchSection(s,u.mode||'real')}`;
+  if(u.session&&!['owner','admin'].includes(u.session.role))return '';
+  const mode=u.mode||'real';
+  const sections=[
+    ['transfer','Импорт и экспорт',exchangeSettings()],
+    ...(u.session?[['staff','Сотрудники','<div id="staff-panel"></div>']]:[]),
+    ['service','Сервис и документы',serviceSettings(s.settings)],
+    ['integrations','Подключения',integrations(u.session,mode)],
+    ['launch','Кассы и копия',launchSection(s,mode)],
+  ];
+  const selected=sections.some(([key])=>key===u.settingsTab)?u.settingsTab:'transfer';
+  return `<div class="management-settings">
+    ${pageHeading('Настройки','',btn('help',icon('help','sm')+'Как провести смену','data-shift-help'))}
+    <div class="settings-tabs" role="tablist" aria-label="Разделы настроек">
+      ${sections.map(([key,label])=>`<button type="button" role="tab" id="settings-tab-${key}" data-settings-tab="${key}"
+        aria-controls="settings-panel-${key}" aria-selected="${key===selected}" tabindex="${key===selected?'0':'-1'}">${label}</button>`).join('')}
+    </div>
+    ${sections.map(([key,,body])=>`<div id="settings-panel-${key}" role="tabpanel" aria-labelledby="settings-tab-${key}"
+      tabindex="0" ${key===selected?'':'hidden'}>${body}</div>`).join('')}
+  </div>`;
 }
 
-function readyOrders(orders){
-  if(!orders.length)return empty('Готовых заказов пока нет','');
-  return `<div class="table-scroll overview-table"><table><thead><tr><th>Заказ</th><th>Устройство</th><th>Клиент</th><th><span class="sr-only">Действия</span></th></tr></thead>
-    <tbody>${orders.slice(0,6).map(o=>`<tr><td>${e(o.number)}</td><td>${e(o.device)}</td><td>${e(o.customer)}</td><td>${btn('order','Открыть',orderAttrs(o.id),'sm ghost')}</td></tr>`).join('')}</tbody></table></div>`;
+// Toggle existing panels in place. File inputs, server preview tickets and partial edits
+// belong to these DOM nodes. They must not be copied into storage or reconstructed.
+export function syncSettings(root,u){
+  const settings=root.querySelector('.management-settings');
+  if(!settings)return;
+  const tabs=[...settings.querySelectorAll('[data-settings-tab]')];
+  const visible=tab=>!tab.disabled&&!tab.hidden&&tab.getClientRects().length;
+  function show(selected){
+    if(!visible(selected))return;
+    u.settingsTab=selected.dataset.settingsTab;
+    for(const tab of tabs){
+      const on=tab===selected;
+      tab.setAttribute('aria-selected',String(on));
+      tab.tabIndex=on?0:-1;
+      settings.querySelector('#'+tab.getAttribute('aria-controls')).hidden=!on;
+    }
+  }
+  for(const tab of tabs){
+    tab.onclick=()=>show(tab);
+    tab.onkeydown=event=>{
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+      event.preventDefault();
+      event.stopPropagation();
+      const choices=tabs.filter(visible);
+      if(!choices.length)return;
+      const index=event.key==='Home'?0:event.key==='End'?choices.length-1:
+        (choices.indexOf(tab)+(event.key==='ArrowRight'?1:-1)+choices.length)%choices.length;
+      show(choices[index]);
+      choices[index].focus();
+    };
+  }
+  settings.addEventListener('submit',event=>{
+    if(event.target.closest('[role=tabpanel][hidden]')){
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  },true);
 }
 
 function orderMetric(status,label,value,detail=''){
@@ -131,22 +198,74 @@ function orderMetric(status,label,value,detail=''){
     ${detail?`<span class="stat-sub">${e(detail)}</span>`:''}</button>`;
 }
 
+function queueRow(s,order,day){
+  const ready=order.status==='ready';
+  const due=order.dueAt;
+  const late=due&&due<day;
+  const label=late?'Просрочен':due===day?'Сегодня':'';
+  const deadline=due?due.split('-').reverse().join('.'):'';
+  const balance=ready&&order.priceConfirmed!==false?dueFor(s,order):null;
+  const payment=balance===null?'Цена не согласована':balance<0?'Переплата '+rub(-balance):balance?'К оплате '+rub(balance):'Оплачен';
+  return `<li><button type="button" data-action="order" ${orderAttrs(order.id)} class="queue-order">
+    <span class="queue-number">№${e(order.number)}${order.urgent?'<small>Срочно</small>':''}</span>
+    <span class="queue-device">${e(order.device)}<small>${e(order.customer)}</small></span>
+    <span class="queue-stage">${statusBadge(order)}</span>
+    <span class="queue-detail ${late?'is-late':label?'is-urgent':''}">
+      ${label?`<strong>${label}</strong>`:''}
+      ${ready?`<span>${e(payment)}</span>`:due?`<time datetime="${e(due)}">${e(deadline)}</time>`:'Без срока'}
+    </span>${icon('chevron')}
+  </button></li>`;
+}
+
+function workQueue(s,orders,day,title,emptyLabel){
+  const rows=items=>`<ul>${items.map(o=>queueRow(s,o,day)).join('')}</ul>`;
+  return `<section class="work-queue"><div class="panel-heading"><h2>${title}</h2><span>${orders.length}</span></div>
+    ${orders.length?`<div class="surface-card">${rows(orders.slice(0,5))}
+      ${orders.length>5?`<details><summary>Показать ещё ${orders.length-5}</summary>${rows(orders.slice(5))}</details>`:''}</div>`:
+      `<p class="queue-empty">${emptyLabel}</p>`}
+  </section>`;
+}
+
+function masterLoad(s,active){
+  const counts=new Map(s.settings.employees.map(name=>[name,0]));
+  for(const order of active){
+    const master=order.master||'Не назначен';
+    counts.set(master,(counts.get(master)||0)+1);
+  }
+  return `<section class="panel"><div class="panel-heading"><h2>Загрузка мастеров</h2></div>
+    <div class="panel-body surface-card master-load">
+      ${[...counts].sort((a,b)=>b[1]-a[1]).map(([master,count])=>`<div class="summary-row">
+        <span>${e(master)}</span><strong>${countLabel(count,'заказ','заказа','заказов')}</strong></div>`).join('')}
+      <p class="small muted">Включая готовые к выдаче</p>
+    </div></section>`;
+}
+
 export function overviewView(s,u){
-  const active=s.orders.filter(o=>ACTIVE.includes(o.status)),ready=filteredOrders(s,{status:'ready'});
+  const day=today(),working=filteredOrders(s,{status:'repair'}),ready=filteredOrders(s,{status:'ready'});
+  const active=s.orders.filter(o=>ACTIVE.includes(o.status));
+  const attention=working.filter(o=>o.urgent||o.dueAt&&o.dueAt<=day)
+    .sort((a,b)=>(a.dueAt||'9999').localeCompare(b.dueAt||'9999')||Number(!!b.urgent)-Number(!!a.urgent));
   const due=active.reduce((n,o)=>n+activeOrderDue(s,o),0);
   const supplyDue=s.purchases.filter(b=>['ordered','partial','received'].includes(b.status)).reduce((n,b)=>n+purchaseTotal(b)-purchasePaid(s,b.id),0);
-  return `<div class="overview-layout">`+pageHeading('Рабочий стол','',btn('intake',icon('plus')+'Принять устройство','','primary'))+currentMonthOverview(u)+`
-    <section class="panel"><div class="panel-heading"><h2>Актуальные заказы</h2></div><div class="stats-grid">
-      ${orderMetric('repair','В работе',filteredOrders(s,{status:'repair'}).length,'Включая ожидание запчастей')}
+  return `<div class="overview-layout management-overview">${pageHeading('Рабочий стол','',btn('intake',icon('plus')+'Принять устройство','','primary'))}
+    <section class="stats-grid current-orders" aria-label="Актуальные заказы">
+      ${orderMetric('repair','В работе',working.length,'Включая ожидание запчастей')}
       ${orderMetric('waiting','Ожидают запчасти',filteredOrders(s,{status:'waiting'}).length)}
       ${orderMetric('ready','Готовы к выдаче',ready.length)}
-      ${orderMetric('due','К получению',rub(due),'Остаток оплаты активных заказов')}</div></section>
-    <div class="overview-work"><section class="panel"><div class="panel-heading"><h2>Готовы к выдаче</h2></div>${readyOrders(ready)}</section>
-    <div class="overview-side"><section class="panel"><div class="panel-heading"><h2>Загрузка мастеров</h2></div><div class="panel-body surface-card">
-      ${s.settings.employees.map(master=>`<div class="summary-row"><span>${e(master)}</span><strong>${countLabel(active.filter(o=>o.master===master).length,'заказ','заказа','заказов')}</strong></div>`).join('')}
-      </div></section><section class="panel"><div class="panel-heading"><h2>К оплате поставщикам</h2></div>
-      <div class="panel-body surface-card overview-supplier"><strong class="money">${rub(supplyDue)}</strong>
-      ${btn('nav','Открыть закупки','data-page="purchases"','sm ghost')}</div></section></div></div>
+      ${orderMetric('due','К получению',rub(due),'Остаток оплаты активных заказов')}
+    </section>
+    <div class="overview-work">
+      <div class="order-queues">
+        ${workQueue(s,attention,day,'Требуют внимания','Нет срочных заказов и ремонтов со сроком до конца дня.')}
+        ${workQueue(s,ready,day,'Готовы к выдаче','Готовых заказов пока нет.')}
+      </div>
+      <div class="overview-side">${masterLoad(s,active)}
+        <section class="panel"><div class="panel-heading"><h2>К оплате поставщикам</h2></div>
+          <div class="panel-body surface-card overview-supplier"><strong class="money">${rub(supplyDue)}</strong>
+            ${btn('nav','Открыть закупки','data-page="purchases"','sm ghost')}</div></section>
+      </div>
+    </div>
+    ${currentMonthOverview(u)}
     <section class="panel overview-activity"><div class="panel-heading"><h2>Последние действия</h2>${btn('activity','Вся история','','sm')}</div>
       ${s.activity.length?`<ul class="overview-log surface-card">${s.activity.slice(0,7).map(a=>`<li><span>${e(a.message)}</span><time datetime="${e(a.at)}">${date(a.at,true)} · ${e(a.actor)}</time></li>`).join('')}</ul>`:empty('Действий пока нет','')}</section></div>`;
 }
