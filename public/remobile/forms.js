@@ -1,6 +1,7 @@
 import {total,paid,balance,available,reserved,purchaseTotal,purchasePaid,rub} from './shared.js';
 import {e,icon,btn,statusBadge,date,field,input,filePicker,accountSelect,options,notice} from './ui-utils.js';
 import {clientGroups} from './views.js';
+import {documentLinks} from './report-links.js';
 const attr=id=>`data-id="${e(id)}"`;
 export function frame(title,subtitle,body,{form='',submit='',submitDisabled=false,footer='',back='',wide=false}={}){
   return `<header class="drawer-header">${back?`<button class="link-button" data-action="order" data-id="${e(back)}" aria-label="Назад к ремонту">${icon('back')}</button>`:''}<div><h2>${title}</h2>${subtitle?`<p>${subtitle}</p>`:''}</div><button class="icon-button" data-action="close" aria-label="Закрыть карточку">${icon('close','sm')}</button></header><div class="drawer-content">${form?`<form id="${form}">${body}</form>`:body}</div><footer class="drawer-footer"><div class="form-error" role="alert"></div>${footer}${form?btn('close','Отмена')+`<button class="btn primary" type="submit" form="${form}"${submitDisabled?' disabled':''}>${icon('check')}${submit||'Сохранить'}</button>`:btn('close','Закрыть')}</footer>`;
@@ -54,7 +55,9 @@ export function importForm(){
     {form:'catalog-import-form',submit:'Проверить и загрузить'});
 }
 export function clientDetail(s,key){const c=clientGroups(s).find(c=>c.key===key);if(!c)return frame('Клиент не найден','','');return frame(e(c.name),e(c.phone||'Телефон не указан'),`<div class="summary-row"><span>Всего ремонтов</span><strong>${c.orders.length}</strong></div><div class="summary-row"><span>Всего оплачено</span><strong>${rub(c.orders.reduce((n,o)=>n+paid(s,o.id),0))}</strong></div><section class="detail-section"><h3>История обращений</h3>${c.orders.map(o=>`<div class="picker-row"><div><h4>#${o.number} · ${e(o.device)}</h4><p>${date(o.createdAt)} · ${e(o.fault)}</p><div style="margin-top:7px">${statusBadge(o)}</div></div>${btn('order','Открыть',attr(o.id),'sm')}</div>`).join('')}</section>`);}
-export function activityDetail(s){return frame('История действий','Заказы, закупки, склад и финансы',`<div class="timeline">${s.activity.slice(0,100).map(a=>`<div class="timeline-item"><p>${e(a.message)}</p><time>${date(a.at,true)} · ${e(a.actor)}</time></div>`).join('')||'<p class="small muted">Действий пока нет.</p>'}</div>`);}
+export function activityDetail(s,session){
+  const links=documentLinks(s,session);
+  return frame('История действий','Заказы, закупки, склад и финансы',`<div class="timeline">${s.activity.slice(0,100).map(a=>`<div class="timeline-item"><p>${links.activity(a)}</p><time>${date(a.at,true)} · ${e(a.actor)}</time></div>`).join('')||'<p class="small muted">Действий пока нет.</p>'}</div>`);}
 export function helpDetail(session){
   const tech=session?.role==='technician';
   const manages=!session||['owner','admin'].includes(session.role);

@@ -32,43 +32,47 @@ export function includesDay(period,day){
 }
 export const periodOptions=[['today','Сегодня'],['week','За 7 дней'],['month','Этот месяц'],['lastMonth','Прошлый месяц'],['year','Этот год'],['all','За всё время'],['custom','Выбранный период']];
 const row=month=>({month,received:0,issued:0,unrepaired:0,repairValue:0,sales:0,saleValue:0,cashIn:0,cashOut:0,transfer:0,opening:0,legacyIn:0,legacyOut:0,legacyTransfer:0});
+// The summary and the drill-down use the same event dates, refund signs
+// and transfer rules. Source objects stay local and never enter report JSON.
+export function visitReportEntries(state,legacyTransactions,apply){
+  for(const order of state.orders){
+    apply(order.createdAt,'received',1,order);
+    if(order.status==='issued'){
+      apply(order.issuedAt,'issued',1,order);
+      const value=total(order);
+      if(Number.isSafeInteger(value))apply(order.issuedAt,'repairValue',value,order);
+    }
+    if(['cancelled','lost'].includes(order.status))apply(order.cancelledAt||order.closedAt||order.updatedAt||order.createdAt,'unrepaired',1,order);
+  }
+  for(const sale of state.sales||[]){
+    apply(sale.at,'sales',1,sale);
+    apply(sale.at,'saleValue',sale.totalKopeks||0,sale);
+    for(const refund of sale.refunds||[])apply(refund.at,'saleValue',-(refund.amountKopeks??refund.amount??0),sale);
+  }
+  for(const tx of state.transactions){
+    if(tx.kind==='transfer'){if(tx.direction==='out')apply(tx.at,'transfer',tx.amount,tx);continue;}
+    if(tx.kind==='opening'){apply(tx.at,'opening',tx.direction==='in'?tx.amount:-tx.amount,tx);continue;}
+    apply(tx.at,tx.direction==='in'?'cashIn':'cashOut',tx.amount,tx);
+  }
+  for(const tx of legacyTransactions){
+    if(!Number.isSafeInteger(tx.signedKopeks))continue;
+    if(/перевод|перемещение|между кассами/i.test(tx.category||'')){
+      if(tx.signedKopeks<0)apply(tx.at,'legacyTransfer',-tx.signedKopeks,tx);
+      continue;
+    }
+    apply(tx.at,tx.signedKopeks>=0?'legacyIn':'legacyOut',Math.abs(tx.signedKopeks),tx);
+  }
+}
 export function summarizePeriods(state,legacyTransactions,period){
   const months=new Map(),totals=row('');
-  const apply=(value,field,amount=1)=>{
+  visitReportEntries(state,legacyTransactions,(value,field,amount)=>{
     const day=reportDay(value);
     if(!includesDay(period,day))return;
     const month=day.slice(0,7);
     if(!months.has(month))months.set(month,row(month));
     months.get(month)[field]+=amount;
     totals[field]+=amount;
-  };
-  for(const order of state.orders){
-    apply(order.createdAt,'received');
-    if(order.status==='issued'){
-      apply(order.issuedAt,'issued');
-      const value=total(order);
-      if(Number.isSafeInteger(value))apply(order.issuedAt,'repairValue',value);
-    }
-    if(['cancelled','lost'].includes(order.status))apply(order.cancelledAt||order.closedAt||order.updatedAt||order.createdAt,'unrepaired');
-  }
-  for(const sale of state.sales||[]){
-    apply(sale.at,'sales');
-    apply(sale.at,'saleValue',sale.totalKopeks||0);
-    for(const refund of sale.refunds||[])apply(refund.at,'saleValue',-(refund.amountKopeks??refund.amount??0));
-  }
-  for(const tx of state.transactions){
-    if(tx.kind==='transfer'){if(tx.direction==='out')apply(tx.at,'transfer',tx.amount);continue;}
-    if(tx.kind==='opening'){apply(tx.at,'opening',tx.direction==='in'?tx.amount:-tx.amount);continue;}
-    apply(tx.at,tx.direction==='in'?'cashIn':'cashOut',tx.amount);
-  }
-  for(const tx of legacyTransactions){
-    if(!Number.isSafeInteger(tx.signedKopeks))continue;
-    if(/перевод|перемещение|между кассами/i.test(tx.category||'')){
-      if(tx.signedKopeks<0)apply(tx.at,'legacyTransfer',-tx.signedKopeks);
-      continue;
-    }
-    apply(tx.at,tx.signedKopeks>=0?'legacyIn':'legacyOut',Math.abs(tx.signedKopeks));
-  }
+  });
   if(period.from&&period.to){
     let month=period.from.slice(0,7)+'-01';
     for(let i=0;i<120&&month<=period.to;i++){

@@ -2,6 +2,7 @@ import {transferSection} from './transfer.js';
 import {groupedClients,phoneKey} from './transfer-data.js';
 import {salesView} from './sales-ui.js';
 import {currentMonthOverview,financeView,reportsView} from './reports.js';
+import {documentLinks} from './report-links.js';
 import {modelCatalog} from './repair-flow.js';
 import {payrollView} from './payroll.js';
 import {purchasesView} from './purchases-ui.js';
@@ -245,6 +246,7 @@ function masterLoad(s,active){
 }
 
 export function overviewView(s,u){
+  const links=documentLinks(s,u.session);
   const day=today(),working=filteredOrders(s,{status:'repair'}),ready=filteredOrders(s,{status:'ready'});
   const active=s.orders.filter(o=>ACTIVE.includes(o.status));
   const attention=working.filter(o=>o.urgent||o.dueAt&&o.dueAt<=day)
@@ -271,7 +273,7 @@ export function overviewView(s,u){
     </div>
     ${currentMonthOverview(u)}
     <section class="panel overview-activity"><div class="panel-heading"><h2>Последние действия</h2>${btn('activity','Вся история','','sm')}</div>
-      ${s.activity.length?`<ul class="overview-log surface-card">${s.activity.slice(0,7).map(a=>`<li><span>${e(a.message)}</span><time datetime="${e(a.at)}">${date(a.at,true)} · ${e(a.actor)}</time></li>`).join('')}</ul>`:empty('Действий пока нет','')}</section></div>`;
+      ${s.activity.length?`<ul class="overview-log surface-card">${s.activity.slice(0,7).map(a=>`<li><span>${links.activity(a)}</span><time datetime="${e(a.at)}">${date(a.at,true)} · ${e(a.actor)}</time></li>`).join('')}</ul>`:empty('Действий пока нет','')}</section></div>`;
 }
 
 export function renderPage(s,u){
