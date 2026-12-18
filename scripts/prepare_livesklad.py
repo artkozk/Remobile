@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ from pathlib import Path
 import re
 import sys
 import unicodedata
+import warnings
 import zipfile
 
 from openpyxl import DEFUSEDXML, load_workbook
@@ -91,7 +93,27 @@ class ReviewDate:
             self.skipped += 1
 
 
-def sections(path, kind, review_dates=None):
+@dataclass
+class SheetCheck:
+    rows: int = 0
+    counts: Counter = field(default_factory=Counter)
+    examples: dict = field(default_factory=dict)
+    fatal: str = ''
+
+    def reject(self, n, reason, first=None):
+        self.counts[reason] += 1
+        examples = self.examples.setdefault(reason, [])
+        if len(examples) < 8:
+            examples.append(str(n) if first is None else f'{n} (первая — {first})')
+
+    def describe(self):
+        for reason, count in self.counts.items():
+            examples = self.examples[reason]
+            remaining = f', ещё {count - len(examples)}' if count > len(examples) else ''
+            yield f'  {reason} Ошибок — {count}. Строки ' + ', '.join(examples) + remaining
+
+
+def sections(path, kind, check, review_dates):
     label, required, optional = SECTIONS[kind]
     if not DEFUSEDXML or path.suffix.lower() != '.xlsx' or path.stat().st_size > 40_000_000:
         raise Invalid(f'{label} — нужен XLSX до 40 МБ и установленный defusedxml.')
@@ -127,14 +149,14 @@ def sections(path, kind, review_dates=None):
                 raise Invalid(f'{label} — больше 30 000 строк.')
             if not any(c.value is not None and str(c.value).strip() for c in cells):
                 continue
+            check.rows += 1
             try:
                 row = {name: cell_text(cells[i], name) for i, name in selected if i < len(cells)}
-                for i, field in extra_dates.items():
-                    if i < len(cells):
-                        field.observe(cells[i])
-                yield n, {name: value for name, value in row.items() if value}
             except Invalid as exc:
-                raise Invalid(f'{label}, строка {n}. {exc}') from None
+                check.reject(n, str(exc))
+                continue
+            dates = [(field, cells[i]) for i, field in extra_dates.items() if i < len(cells)]
+            yield n, {name: value for name, value in row.items() if value}, dates
     finally:
         book.close()
 
@@ -194,8 +216,10 @@ def order(r):
     total = money(r, 'Сумма заказа') if r.get('Сумма заказа') else None
     closed = status in ('issued', 'cancelled', 'lost')
     paid = money(r, 'Оплачено по заказу') if closed or r.get('Оплачено по заказу') else 0
-    if (total is None and closed) or (total is not None and paid > total):
-        raise Invalid('Сверьте стоимость и внесённую оплату. Оценка не заменяет сумму заказа.')
+    if total is None and closed:
+        raise Invalid('Нет итоговой суммы закрытого заказа. Оценка не заменяет сумму заказа.')
+    if total is not None and paid > total:
+        raise Invalid('Оплата больше суммы заказа. Сверьте стоимость и внесённую оплату.')
     model, brand = r.get('Модель', ''), r.get('Марка', '')
     device = model if brand and key(model).startswith(key(brand)) else (brand+' '+model).strip()
     data = dict(number=number, customer=required(r, 'Имя'), phone=r.get('Телефон',''), status=status,
@@ -234,46 +258,67 @@ def transaction(r):
     return doc, at, data, [doc, data['category'], data['recipient'], data['description']]
 
 
+def check_sheet(kind, path, check, dates):
+    build = {'orders': order, 'stock': stock, 'transactions': transaction}[kind]
+    records, seen = [], {}
+    for n, row, extra in sections(path, kind, check, dates):
+        try:
+            code, sort_at, data, search = build(row)
+            location = row.get('Локация', '')
+            if kind == 'stock':
+                warehouse = row.get('Склад', '')
+                location = ' · '.join(dict.fromkeys(x for x in (location, warehouse) if x))
+            identity = [kind, key(location), key(code)]
+            if kind == 'transactions':
+                # A document can have several payments. Ambiguous identical rows need review.
+                identity.extend([sort_at, data['signedKopeks'], key(data['cashbox']), key(data['method'])])
+            rid = 'ls-'+kind+'-'+digest(identity)
+            if rid in seen:
+                check.reject(n, 'Повтор ключа. Сверьте обе строки.', seen[rid])
+                continue
+            data.update(id=rid, location=location, sourceFields=row)
+            record = dict(id=rid, location=location, externalId=code, sortAt=sort_at,
+                          searchText=' '.join(search).lower(), data=data)
+            if len(stringify(record).encode()) > 49000:
+                raise Invalid('Запись слишком большая. Проверьте длинные поля.')
+            records.append(record)
+            seen[rid] = n
+            for field, cell in extra:
+                field.observe(cell)
+        except Invalid as exc:
+            check.reject(n, str(exc))
+    if not check.rows:
+        raise Invalid(f'{SECTIONS[kind][0]} — в таблице нет данных.')
+    return records
+
+
 def prepare(files, *, review_dates=None):
-    datasets = []
+    groups, checks = {}, {}
     for kind, path in files.items():
         if not path:
             continue
-        label = SECTIONS[kind][0]
-        build = {'orders': order, 'stock': stock, 'transactions': transaction}[kind]
-        records, seen = [], set()
-        dates = {} if review_dates is not None else None
-        if dates is not None:
-            review_dates[kind] = dates
-        for n, row in sections(path, kind, dates):
-            try:
-                code, sort_at, data, search = build(row)
-                location = row.get('Локация', '')
-                if kind == 'stock':
-                    warehouse = row.get('Склад', '')
-                    location = ' · '.join(dict.fromkeys(x for x in (location, warehouse) if x))
-                identity = [kind, key(location), key(code)]
-                if kind == 'transactions':
-                    # A document can have several payments. Ambiguous identical rows need review.
-                    identity.extend([sort_at, data['signedKopeks'], key(data['cashbox']), key(data['method'])])
-                rid = 'ls-'+kind+'-'+digest(identity)
-                if rid in seen:
-                    raise Invalid('Повтор ключа. Сверьте строки, автоматическое объединение отключено.')
-                seen.add(rid)
-                data.update(id=rid, location=location, sourceFields=row)
-                record = dict(id=rid, location=location, externalId=code, sortAt=sort_at,
-                              searchText=' '.join(search).lower(), data=data)
-                if len(stringify(record).encode()) > 49000:
-                    raise Invalid('Запись слишком большая. Проверьте длинные поля.')
-                records.append(record)
-            except Invalid as exc:
-                raise Invalid(f'{label}, строка {n}. {exc}') from None
-        if not records:
-            raise Invalid(f'{label} — в таблице нет данных.')
+        checks[kind] = check = SheetCheck()
+        dates = None if review_dates is None else review_dates.setdefault(kind, {})
+        try:
+            # Library warnings can contain raw cell values. Only report our own
+            # fixed messages, counters and sheet row numbers.
+            with warnings.catch_warnings():
+                warnings.filterwarnings('ignore', category=UserWarning, module=r'openpyxl(\.|$)')
+                groups[kind] = check_sheet(kind, path, check, dates)
+        except Invalid as exc:
+            check.fatal = str(exc)
+        except Exception:
+            check.fatal = SECTIONS[kind][0]+' — книга не прочитана. Проверьте формат XLSX и права доступа.'
+    if not checks:
+        raise Invalid('Укажите хотя бы одну книгу через --orders, --stock или --transactions.')
+    # Never construct a partial package, including when a whole sheet failed
+    # and is absent from groups. A corrected set has to pass in one run.
+    if any(check.fatal or check.counts for check in checks.values()):
+        raise Invalid(summary_text(groups, review_dates or {}, checks))
+    datasets = []
+    for kind, records in groups.items():
         records.sort(key=lambda r:r['id'])
         datasets.append(dict(kind=kind, records=records, expected=len(records), runId='ls-'+kind+'-'+digest(records)))
-    if not datasets:
-        raise Invalid('Укажите хотя бы одну книгу через --orders, --stock или --transactions.')
     content = stringify(dict(format='remobile-livesklad-v1', datasets=datasets)).encode()
     if len(content)>40_000_000:
         raise Invalid('Подготовленный архив больше 40 МБ. Требуется отдельная сверка объёма.')
@@ -347,23 +392,45 @@ def totals(kind, rows):
         yield 'Обороты могут включать переводы между кассами.'
 
 
+def summary_text(groups, dates, failed=None):
+    lines = []
+    if failed:
+        lines += ['Архив не создан. Исправьте ошибки во всех книгах и повторите проверку.',
+                  'Итоги предварительные. Учтены только проверенные строки, без повторов.']
+    lines += ['Сверка перед переносом. Последние даты по каждому полю, время московское.',
+              'Даты записей не подтверждают время выгрузки. Сверьте его отдельно.']
+    for kind, label in [('orders', 'Заказы'), ('stock', 'Остатки'), ('transactions', 'История транзакций')]:
+        check = failed.get(kind) if failed else None
+        if check and check.fatal:
+            lines += [check.fatal, *check.describe(), '  Сверка раздела невозможна.']
+            continue
+        if kind not in groups:
+            lines.append(label + ' — нет книги, раздел не переносится')
+            continue
+        rows = [r['data'] for r in groups[kind]]
+        if check and check.counts:
+            lines.append(f'{label} — проверено строк {check.rows}, с ошибками {sum(check.counts.values())}')
+            lines.extend(check.describe())
+            if not rows:
+                lines.append('  Нет строк для предварительного расчёта.')
+                continue
+            lines.append(f'  В предварительном расчёте строк — {len(rows)} из {check.rows}')
+        else:
+            lines.append(f'{label} — {len(rows)}')
+        lines.extend('  ' + line for line in totals(kind, rows))
+        lines.extend('  ' + line for line in date_lines(kind, rows, dates.get(kind, {})))
+    lines.append('Архив не задаёт текущий остаток касс. Сверьте каждую кассу отдельно.')
+    if failed:
+        lines.append('Запись всего архива заблокирована до исправления ошибок.')
+    return '\n'.join(lines)
+
+
 def review(files):
     """Return unchanged archive bytes and a local summary without any row text."""
     dates = {}
     content = prepare(files, review_dates=dates)
     groups = {g['kind']: g['records'] for g in json.loads(content)['datasets']}
-    lines = ['Сверка перед переносом. Последние даты по каждому полю, время московское.',
-             'Даты записей не подтверждают время выгрузки. Сверьте его отдельно.']
-    for kind, label in [('orders', 'Заказы'), ('stock', 'Остатки'), ('transactions', 'История транзакций')]:
-        if kind not in groups:
-            lines.append(label + ' — нет книги, раздел не переносится')
-            continue
-        rows = [r['data'] for r in groups[kind]]
-        lines.append(f'{label} — {len(rows)}')
-        lines.extend('  ' + line for line in totals(kind, rows))
-        lines.extend('  ' + line for line in date_lines(kind, rows, dates[kind]))
-    lines.append('Архив не задаёт текущий остаток касс. Сверьте каждую кассу отдельно.')
-    return content, '\n'.join(lines)
+    return content, summary_text(groups, dates)
 
 
 def save(content, target):

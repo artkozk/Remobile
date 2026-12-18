@@ -125,6 +125,70 @@ def check_review(root):
     print('Local review: dates, missing vs zero, partial payments, SKU, history, privacy and unchanged bytes.')
 
 
+def check_diagnostics(root):
+    root.mkdir()
+    files = dict(orders=root/'orders.xlsx', stock=root/'parts.xlsx', transactions=root/'transactions.xlsx')
+    columns = ['Номер заказа','Статус','Имя','Дата создания','Сумма заказа','Оплачено по заказу','Телефон','Дата изменения']
+    valid = ['LS-PRIVATE','Готов','Скрыто','01.04.2026','500','150','+7 000 000-00-00','02.04.2026']
+    formula = ['01','Готов','=PRIVATE()','02.04.2026','250','10']
+    unknown = ['02','PRIVATE-STATE','Скрыто','03.04.2026','500','10']
+    over = ['03','Готов','Скрыто','04.04.2026','200','250',None,'01.05.2026']
+    book(files['orders'],[columns,valid,formula,unknown]+[[]]*23+[over,over])
+    inventory = [['Код','Наименование','Остаток','Закупочная','Ремонтная'],
+                 ['PRIVATE-SKU','Деталь',1,200,300]]
+    book(files['stock'],inventory)
+    tx = ['01.04.2026 10:30','-20,25','PRIVATE-CATEGORY','PRIVATE-DOC']
+    book(files['transactions'], [['Дата','Сумма','Статья','Номер'],tx,
+         ['01.04.2026 11:10',30,'PRIVATE-CATEGORY'],tx]+[[]]*2634+[tx])
+
+    def rejected():
+        try:
+            review(files)
+        except Invalid as exc:
+            return str(exc)
+        raise AssertionError('An invalid set must not return any payload')
+
+    report = rejected()
+    assert 'Заказы — проверено строк 5, с ошибками 4' in report
+    assert '«Имя» содержит формулу' in report and 'Ошибок — 1. Строки 3' in report
+    assert 'Неизвестный статус' in report and 'Ошибок — 1. Строки 4' in report
+    assert 'Оплата больше суммы заказа' in report and 'Ошибок — 2. Строки 28, 29' in report
+    assert 'В предварительном расчёте строк — 1 из 5' in report and 'Уже зачтено — 150,00 руб.' in report
+    assert 'Дата изменения — 02.04.2026' in report and '01.05.2026' not in report
+    assert 'Остатки — 1' in report and 'Остаток — 1 шт.' in report
+    assert 'История транзакций — проверено строк 4, с ошибками 2' in report
+    assert 'Ошибок — 2. Строки 4 (первая — 2), 2639 (первая — 2)' in report
+    assert 'Расходы — 1 на сумму -20,25 руб.' in report
+    assert all(value not in report for value in ('PRIVATE','Скрыто','+7 000','Деталь',str(root)))
+
+    target = root/'Remobile.json'
+    cmd = [sys.executable,'-B','-X','utf8',str(here/'prepare_livesklad.py'),'--output',str(target)]
+    for kind,path in files.items():
+        cmd += ['--'+kind,str(path)]
+    cli = subprocess.run(cmd, capture_output=True, encoding='utf8')
+    assert cli.returncode == 1 and not cli.stdout and cli.stderr.strip() == report
+    assert not target.exists()
+    kit = root.parent/'kit'
+    if kit.exists():
+        drop = subprocess.run([sys.executable,'-I','-S','-B','-X','utf8',str(kit/'livesklad_drop.py'),str(root)],
+                              input='ДА\n', capture_output=True, encoding='utf8')
+        assert drop.returncode == 1 and report in drop.stdout and 'Для записи локального файла' not in drop.stdout
+        assert not drop.stderr and not target.exists()
+
+    # Even a bad header or unreadable first book must not hide later problems.
+    files['orders'].write_bytes(b'PRIVATE-NOT-A-WORKBOOK')
+    book(files['stock'],[['Код'],['PRIVATE-SKU']])
+    report = rejected()
+    assert 'книга не прочитана' in report and 'заголовок «Наименование»' in report
+    assert '2639 (первая — 2)' in report and 'PRIVATE' not in report
+    book(files['orders'], [columns]+[unknown]*10)
+    report = rejected()
+    assert 'Ошибок — 10. Строки 2, 3, 4, 5, 6, 7, 8, 9, ещё 2' in report
+    assert 'Нет строк для предварительного расчёта' in report and 'Открыто — 0' not in report
+    assert not list(root.glob('*.json'))
+    print('All sheets checked: grouped errors, first duplicate row, limited examples, no partial archive.')
+
+
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder)
     header = ['Номер заказа','Статус','Имя','Дата создания','Сумма заказа','Оплачено по заказу',
@@ -164,4 +228,5 @@ with tempfile.TemporaryDirectory() as folder:
     refuses(lambda:prepare(source))
     subprocess.run(['node',str(here/'test-livesklad-interchange.mjs')],input=result,check=True)
     check_review(root/'review')
+    check_diagnostics(root/'diagnostics')
     print('Workbook safety: deterministic IDs, text codes, date and price rejection, duplicates, excluded field, no overwrite.')
