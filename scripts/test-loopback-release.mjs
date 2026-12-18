@@ -37,6 +37,7 @@ try{
   assert.equal(redirect.code,302);
   assert.equal(redirect.headers.location,origin+'/login');
   assert.equal((await get('/api/workspace')).code,401);
+  assert.equal((await get('/api/migration',{},{})).code,401);
   assert.equal((await get('/api/login',{origin:'http://127.0.0.1:12160'},{username,password})).code,403);
   const auth=await get('/api/login',{}, {username,password});
   assert.equal(auth.code,200);
@@ -60,9 +61,36 @@ try{
     assert.equal(res.code,200,path);
     assert(res.bytes.equals(await readFile(new URL('../public'+path,import.meta.url))),path);
   }
+  // Test through the actual packaged HTTP handler. A pre-upgrade tab must
+  // never publish just one section through the retired batch protocol.
+  const record={id:'fixture-stock',data:{id:'fixture-stock',sku:'DEMO-1',name:'Проверка',quantity:1,unitCost:100}};
+  const set={kind:'stock',runId:'fixture-release-stock',expected:1,records:[record]};
+  const endpoint='/api/migration?mode=real';
+  const upload={phase:'preview',offset:0,more:false,chunk:Buffer.from(JSON.stringify({
+    format:'remobile-livesklad-v1',datasets:[set]
+  })).toString('base64')};
+  assert.equal((await get(endpoint,headers,{...set,complete:true})).code,400);
+  for(const query of ['mode=demo','mode=real&mode=demo']){
+    assert.equal((await get('/api/migration?'+query,headers,upload)).code,400);
+  }
+  const preview=await get(endpoint,headers,upload);
+  assert.equal(preview.code,200);
+  const {ticket,summary}=preview.json();
+  assert.equal(summary[0].inserted,1);
+  assert.equal((await get('/api/workspace',headers)).json().revision,0);
+  const accept={phase:'apply',ticket};
+  assert.equal((await get(endpoint,headers,accept)).json().completed,true);
+  assert.equal((await get(endpoint,headers,accept)).code,400);
+  const repeated=(await get(endpoint,headers,upload)).json();
+  assert.equal(repeated.ticket,undefined);
+  assert.equal(repeated.summary[0].duplicates,1);
+  const changed=(await get('/api/workspace',headers)).json();
+  assert.equal(changed.revision,1);
+  assert.deepEqual(changed.state.stock.map(p=>p.quantity),[1]);
+  assert.equal(changed.state.transactions.length,0);
   assert.equal((await get('/api/logout',headers,{})).code,200);
   assert.equal((await get('/api/session',headers)).code,401);
-  console.log('Release OK: isolated listener, origin, login, owner, client binding, empty workspace, '+paths.size+' assets, logout.');
+  console.log('Release OK: isolated listener, origin, login, owner, client binding, initial empty workspace, '+paths.size+' assets, reviewed archive, replay guard, logout.');
 }finally{
   await new Promise(resolve=>server.remobileShutdown(resolve));
 }

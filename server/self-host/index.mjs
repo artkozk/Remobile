@@ -129,7 +129,14 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
       if(path==='/api/pricing'&&request.method==='GET'){const model=canonicalDevice(url.searchParams.get('model')||''),{state}=await loadWorkspace(db,mode,false);return json({model,samples:mode==='real'&&user.scope==='all'?await loadPricingHistory(db,state,model):[]});}
       if(path==='/api/procurement'&&request.method==='POST'){const body=await readBody(20000),current=await loadWorkspace(db,mode,false);if(body.revision!==current.revision)return json({error:'Корзина изменилась. Обновите базу.'},409);if(mode!=='real')return json({error:'Учебные товары не отправляются поставщикам.'},400);return json({prepared:await preparePurchase(current.state,body.purchaseId,{freshResolver:resolveFreshPublicOffer}),revision:current.revision});}
       if(path==='/api/backup'&&request.method==='GET')return await createBackupResponse(db,mode);
-      if(path==='/api/migration'){if(request.method==='POST')return json(await importBatch(db,await readBody()));return json(await readLegacy(db,Object.fromEntries(url.searchParams)));}
+      if(path==='/api/migration'){
+        if(request.method==='POST'){
+          if(url.search&&url.search!=='?mode=real')throw new DomainError('Импорт архива доступен только в рабочей базе.');
+          return json(await importBatch(db,await readBody(),{actor:user.username,mode,beforeCommit}));
+        }
+        if(request.method!=='GET')return json({error:'Действие не поддерживается.'},405);
+        return json(await readLegacy(db,Object.fromEntries(url.searchParams)));
+      }
       if(path.startsWith('/api/'))return json({error:'Действие не поддерживается.'},404);
       if(request.method!=='GET'&&request.method!=='HEAD')return new Response('Method not allowed',{status:405});
       const relative=path==='/'?'remobile/index.html':decodeURIComponent(path).replace(/^\/+/,''),file=resolve(root,relative);
