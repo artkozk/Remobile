@@ -12,6 +12,15 @@ from unittest.mock import patch
 
 here = Path(__file__).resolve().parent
 tools = runpy.run_path(str(here / 'owner-access.py'))
+for origin in (b'127.0.0.1:12160', b'127.0.0.3:12161'):
+    assert tools['local_host'](b'APP_ORIGIN=http://' + origin + b'\0') == origin.decode('ascii')
+for bad in (b'', b'APP_ORIGIN=https://example.invalid', b'APP_ORIGIN=http://127.0.0.3:12161/other',
+            b'APP_ORIGIN=http://127.0.0.1:12160\0APP_ORIGIN=http://127.0.0.3:12161'):
+    try:
+        tools['local_host'](bad)
+    except (ValueError, RuntimeError):
+        continue
+    raise AssertionError('Accepted unknown or ambiguous origin')
 derive, replace, update = (tools[name] for name in ('derive', 'replace_hash', 'update'))
 dummy = secrets.token_urlsafe(24)
 old = derive(secrets.token_urlsafe(24))

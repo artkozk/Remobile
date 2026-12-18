@@ -26,6 +26,15 @@ LOGIN = b'REMOBILE_USER'
 HASH = b'REMOBILE_PASSWORD_HASH'
 
 
+def local_host(live):
+    # Both installations use a loopback listener on the remote machine. The
+    # browser origin is different so their local credentials remain separate.
+    origin = field(live, b'APP_ORIGIN', b'\0')
+    if origin not in (b'http://127.0.0.1:12160', b'http://127.0.0.3:12161'):
+        raise RuntimeError('wrong origin')
+    return origin.split(b'://', 1)[1].decode('ascii')
+
+
 def field(blob, name, separator=b'\n'):
     lines = [line[len(name)+1:] for line in blob.split(separator) if line.startswith(name + b'=')]
     if len(lines) != 1 or not lines[0]:
@@ -85,7 +94,7 @@ def check_service(config):
     if field(live, b'REMOBILE_LOCAL_ONLY', b'\0') != b'1' or field(live, b'PORT', b'\0') != b'2164':
         raise RuntimeError('wrong listener')
     with contextlib.closing(http.client.HTTPConnection('127.0.0.1', 2164, timeout=2)) as conn:
-        conn.request('GET', '/health', headers={'Host': '127.0.0.1:12160'})
+        conn.request('GET', '/health', headers={'Host': local_host(live)})
         reply = conn.getresponse()
         if reply.status != 200 or json.loads(reply.read()) != {'ok': True, 'app': 'Remobile'}:
             raise RuntimeError('health')

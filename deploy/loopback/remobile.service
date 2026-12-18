@@ -1,0 +1,23 @@
+[Unit]
+Description=Remobile over a local SSH tunnel
+After=network.target
+
+[Service]
+User=remobile
+Group=remobile
+WorkingDirectory=/opt/remobile/current
+ExecStart=/opt/remobile/runtime/node server/self-host/index.mjs
+EnvironmentFile=/opt/remobile/app.env
+Environment=REMOBILE_LOCAL_ONLY=1
+StateDirectory=remobile
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
