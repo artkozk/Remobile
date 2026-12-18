@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
-const base = process.env.BASE_URL ?? 'http://127.0.0.1:7100/'
-const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH, headless: true })
-const page = await browser.newPage({ viewport: { width: 886, height: 810 } })
+const isolated = process.argv.includes('--isolated')
+const base = isolated ? 'https://closure.test/' : process.env.BASE_URL ?? 'http://127.0.0.1:7100/'
 const audit = new URL('../../remobile-local-print-audit/', import.meta.url)
+
+// The IndexedDB client predates the self-hosted application. Bundle only its
+// source, without workspaceSeed, provider plugins, public data or a live port.
+async function localAssets() {
+  const { build } = await import('vite')
+  const { default: react } = await import('@vitejs/plugin-react')
+  const bundle = await build({ configFile: false, envDir: false, publicDir: false,
+    logLevel: 'error', plugins: [react()], build: { write: false, minify: false } })
+  return new Map(bundle.output.map(file => ['/' + file.fileName, file.type === 'asset' ? file.source : file.code]))
+}
+const assets = isolated ? await localAssets() : null
+const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH, headless: true, args: ['--disable-background-networking'] })
+const page = await browser.newPage({ viewport: { width: 886, height: 810 }, serviceWorkers: 'block' })
 const at = new Date().toISOString()
 const work = { id: 'work', code: '26', kind: 'work', name: 'Замена разъёма', qty: 1, price: 1500, cost: 100, warranty: '1 месяц', salaryPercent: 20, source: 'custom' }
 const part = { id: 'part-1', code: '7878', name: 'Разъём учебный', brand: 'Apple', category: 'Разъёмы', models: ['iPhone 13'], deviceTypes: ['Смартфон'], stock: 2, minStock: 1, purchasePrice: 200, repairPrice: 250, retailPrice: 300, supplier: 'Склад', warrantyDays: 30 }
@@ -43,8 +56,9 @@ function read(...keys) {
   }), keys)
 }
 async function pdf(name) {
-  const { fileURLToPath } = await import('node:url')
-  await page.pdf({ path: fileURLToPath(new URL(name + '.pdf', audit)), printBackground: true, preferCSSPageSize: true })
+  const path = isolated ? undefined : fileURLToPath(new URL(name + '.pdf', audit))
+  const bytes = await page.pdf({ path, printBackground: true, preferCSSPageSize: true })
+  assert.equal(bytes.subarray(0, 5).toString(), '%PDF-', name)
 }
 async function loadPrint(name, file, scope) {
   await button('Печать', scope).click()
@@ -55,7 +69,22 @@ async function loadPrint(name, file, scope) {
 }
 
 try {
-  await mkdir(audit, { recursive: true })
+  if (!isolated) await mkdir(audit, { recursive: true })
+  if (assets) {
+    // Page routes below supply the synthetic seed. Everything else stays here.
+    await page.context().route('**/*', route => {
+      const { origin, pathname } = new URL(route.request().url())
+      if (origin !== new URL(base).origin) return route.abort()
+      if (pathname === '/api/suppliers/search') return route.fulfill({ json: { items: [], errors: [] } })
+      if (/^\/fonts\/pt-root-(regular|medium|bold)\.woff$/.test(pathname)) {
+        return route.fulfill({ path: 'public' + pathname, contentType: 'font/woff' })
+      }
+      const file = pathname === '/' ? '/index.html' : pathname
+      if (!assets.has(file)) return route.abort()
+      const contentType = file.endsWith('.html') ? 'text/html' : file.endsWith('.css') ? 'text/css' : 'text/javascript'
+      return route.fulfill({ contentType: contentType + '; charset=utf-8', body: assets.get(file) })
+    })
+  }
   for (const [key, json] of Object.entries({ current: { orders: [credit, toReturn, fresh], maxNumber: 3011 }, archive: [archived],
     operations: { parts: [part], cash: { accounts: [{ id: 'main', name: 'Учебная касса', cashBalance: 10000, bankBalance: 3500, archived: false }], transactions: [] } },
   })) await page.route(`**/data/livesklad-${key}.json`, route => route.fulfill({ json }))
