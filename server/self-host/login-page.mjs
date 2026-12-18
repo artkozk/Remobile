@@ -1,17 +1,19 @@
-export const loginPage=`<!doctype html>
+function renderLogin(office){
+  return `<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Вход · Remobile</title>
+  <title>${office?'Принять приглашение':'Вход'} · Remobile</title>
   <link rel="stylesheet" href="/remobile/styles.css">
   <link rel="stylesheet" href="/remobile/login.css">
 </head>
-<body>
+<body${office?' data-office':''}>
   <main class="login-shell">
     <section class="login-card" aria-labelledby="brand">
       <h1 id="brand"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="28" height="28">Remobile</h1>
-      <div role="group" aria-label="Доступ к сервису" class="login-tabs">
+      ${office?`<h2>Принять приглашение</h2>
+      <noscript>Для регистрации включите JavaScript.</noscript>`:`<div role="group" aria-label="Доступ к сервису" class="login-tabs">
         <button type="button" class="btn" data-auth="login" aria-controls="login-form" aria-pressed="true">Вход</button>
         <button type="button" class="btn" data-auth="register" aria-controls="register-form" aria-pressed="false">Регистрация</button>
       </div>
@@ -32,9 +34,9 @@ export const loginPage=`<!doctype html>
           <p><strong>Сотруднику</strong> поможет владелец сервиса.<br>
             <strong>Владельцу</strong> нужен доверенный компьютер с Windows. Откройте Remobile-owner.cmd из архива доступа. Пункт 1 покажет логин, пункт 2 позволит задать новый пароль.</p>
         </details>
-      </form>
-      <form id="register-form" method="post" action="/api/register" aria-label="Регистрация" hidden>
-        <p class="login-hint">Попросите владельца выдать вам приглашение. Он укажет ваше имя и права доступа.</p>
+      </form>`}
+      <form id="register-form" method="post" action="/api/register" aria-label="Регистрация"${office?'':' hidden'}>
+        <p class="login-hint">Попросите владельца выдать вам приглашение. Он укажет ваше имя и права доступа.${office?' После регистрации войдите с новым логином и паролем.':''}</p>
         <label class="field"><span>Код приглашения</span>
           <input name="code" type="password" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required>
         </label>
@@ -52,8 +54,13 @@ export const loginPage=`<!doctype html>
         <p id="register-error" class="form-error" role="alert"></p>
         <button class="btn primary" type="submit">Зарегистрироваться</button>
       </form>
+      ${office?'<a class="btn" href="/cabinet/#login">Вернуться ко входу</a>':''}
     </section>
   </main>
   <script type="module" src="/remobile/login.js"></script>
 </body>
 </html>`;
+}
+
+export const loginPage=renderLogin(false);
+export const invitationPage=renderLogin(true);

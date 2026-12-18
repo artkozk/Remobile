@@ -31,21 +31,21 @@ try {
       const tls=await result.securityDetails();
       assert.ok(tls?.protocol.startsWith('TLS'));
       await page.locator('a.login').first().click();
-      const selected=tab=>page.locator('[data-tab="'+tab+'"][aria-pressed=true]').waitFor();
-      const password=()=>page.locator('#auth-body input[type=password]').first().waitFor();
-      await selected('customer');
-      await password();
-      await page.locator('[data-tab="staff"]').click();
-      await selected('staff');
-      await password();
+      const signIn=async()=>{
+        await page.locator('#auth[action="/api/sign-in"] input[name=login][type=text][autocomplete=username]').waitFor();
+        await page.locator('#auth input[name=password][autocomplete=current-password]').waitFor();
+        assert.equal(await page.locator('[data-tab=staff],[data-tab=customer],#staff-fields').count(),0);
+      };
+      await signIn();
       await page.goto(base+'/office/',{waitUntil:'domcontentloaded'});
-      await selected('staff');
-      assert.equal(page.url(),base+'/cabinet/#staff');
-      await page.locator('[data-tab="customer"]').click();
+      await signIn();
+      assert.equal(page.url(),base+'/cabinet/#login');
+      await page.goto(base+'/cabinet/#staff');
+      await signIn();
       await page.locator('[data-tab="activate"]').click();
       await page.locator('[data-tab="login"]').first().waitFor();
       assert.equal(failures,0);
-      console.log(width+'px: '+tls.protocol+', public home, customer, staff, office redirect and activation form passed.');
+      console.log(width+'px: '+tls.protocol+', public home, shared sign-in, legacy bookmark, office redirect and activation form passed.');
     } finally {await context.close();}
   }
 } finally {await browser.close();}

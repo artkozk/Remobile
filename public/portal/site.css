@@ -186,18 +186,15 @@ details>a{padding-block:18px}
 .sign-layout aside img{display:block;width:calc(100% + 56px);aspect-ratio:1.55;object-fit:cover;margin:0 -28px 25px}
 .sign-layout aside h2,.device h2,#devices>h2{font-size:23px}
 .sign-layout aside p,#devices>p{margin:12px 0 16px}
-.tabs{display:flex;gap:4px;padding:4px;background:var(--soft);border-radius:12px;margin:20px 0 18px}
-.tabs button{flex:1;min-height:44px;font-size:15px;font-weight:580;color:var(--muted);border:1px solid transparent;border-radius:var(--r)}
-.tabs button[aria-pressed=true]{background:white;color:var(--blue);border-color:#bfceeb}
-.tabs button:hover:not(:disabled){color:var(--dark)}
 .sign-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .retry-access{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
 .recovery-file{white-space:nowrap}
 .sign-actions .btn{padding-inline:10px}
-.sign-extra,.auth-link,.staff-switch{font-size:15px;margin-top:12px}
-.sign-extra,.sign-layout label small{color:var(--muted)}
+.sign-extra,.auth-link{font-size:15px;margin-top:12px}
+.sign-extra{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:12px}
+.sign-layout label small{color:var(--muted)}
 .sign-extra .auth-link{margin-top:0}
-.auth-link,.staff-switch,.sign-layout aside a{display:inline-flex;align-items:center;font-weight:550;min-height:44px}
+.auth-link,.sign-layout aside a{display:inline-flex;align-items:center;font-weight:550;min-height:44px}
 .sign-layout .agree{min-height:30px}
 input[name=customerId]{font-variant-numeric:tabular-nums}
 .sign-layout form[data-kind=activate],.sign-layout form[data-kind=register]{gap:14px}
@@ -336,7 +333,6 @@ section.repair{border-top:1px solid var(--line);margin-top:22px;padding-top:20px
   .profile-top button{padding-inline:0;color:var(--blue);background:transparent}
   .account-page{padding-block:30px 56px}
   .sign-layout .lead{margin:12px 0 18px;font-size:15px}
-  .sign-layout .tabs{margin:16px 0}
   .sign-actions{gap:9px}
   .sign-layout aside img{max-height:215px}
   .profile-grid{margin-top:18px}

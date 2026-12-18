@@ -29,24 +29,21 @@ export async function customer(action,body){
 export function problem(err){
   return err?.status?err.message:'Связь с сервисом прервалась. Проверьте подключение и повторите попытку.';
 }
-// Staff credentials are sent only by the explicit staff form. Customer login never falls back to this endpoint.
-export async function staffSignIn(username,password){
-  const res=await fetch('/api/login',{
+// The server selects the destination. Never retry a password at another endpoint.
+export async function signIn({login,password}){
+  const res=await fetch('/api/sign-in',{
     method:'POST',credentials:'same-origin',mode:'same-origin',redirect:'error',cache:'no-store',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({login,password})
   });
   const result=await res.json();
-  if(!res.ok||result.ok!==true){
-    if(res.status===429)return 'Слишком много попыток. Попробуйте войти позже.';
-    if(res.status===401||res.status===403)return 'Проверьте логин и пароль сотрудника Remobile.';
-    return 'Не удалось открыть рабочее место. Повторите попытку позже.';
+  if(res.ok&&result?.ok===true){
+    if(result.scope==='staff'&&typeof result.client==='string'&&result.client.trim())return result;
+    if(result.scope==='customer'&&result.user&&Array.isArray(result.devices))return result;
   }
-  if(result.client){
-    const {rememberClient}=await import('/remobile/http-client.js');
-    try{rememberClient(result.client);}
-    catch{return 'Разрешите хранение данных сайта в браузере и войдите ещё раз.';}
-  }
-  location.replace('/office/');
+  const message=res.status===429?'Слишком много попыток. Попробуйте войти позже.':
+    res.status===401||res.status===403?'Проверьте логин или ID клиента и пароль.':
+    'Не удалось войти. Повторите попытку позже.';
+  throw Object.assign(new Error(message),{status:res.status});
 }
 export function identity(signedIn){
   document.querySelector('[data-account]').textContent=signedIn?'Мои устройства':'Войти';

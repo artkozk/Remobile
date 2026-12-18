@@ -19,7 +19,7 @@ let leaving=false;
 function returnToLogin(){
   if(!leaving&&location.pathname!=='/login'){
     leaving=true;
-    location.replace(/^\/office\/?$/.test(location.pathname)?'/cabinet/#staff':'/login');
+    location.replace(/^\/office\/?$/.test(location.pathname)?'/cabinet/#login':'/login');
   }
 }
 function forgetClient(){

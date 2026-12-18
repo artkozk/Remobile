@@ -1,4 +1,4 @@
-import {customer,problem,identity,staffSignIn} from './site.js';
+import {customer,problem,identity,signIn} from './site.js';
 
 const byId=id=>document.getElementById(id);
 const root=byId('account');
@@ -13,29 +13,20 @@ function template(id){
   root.replaceChildren(byId(id+'-view').content.cloneNode(true));
   root.setAttribute('aria-busy','false');
 }
-const staffAvailable=Boolean(byId('staff-fields'));
-const staffRequested=()=>staffAvailable&&location.hash==='#staff';
+const unified=byId('login-fields').content.querySelector('form').getAttribute('action')==='/api/sign-in';
+const loginRequested=()=>unified&&(location.hash==='#login'||location.hash==='#staff');
 function sign(kind='login'){
   template('auth');
-  const staff=kind==='staff';
   byId('auth-body').replaceChildren(byId(kind+'-fields').content.cloneNode(true));
   if(kind==='activate')byId('auth-title').textContent='Первый вход';
   if(kind==='register')byId('auth-title').textContent='Регистрация';
-  const title=staff?'Вход сотрудника':kind==='login'?'Вход клиента':byId('auth-title').textContent;
-  document.title=title+' | Remobile';
-  if(staffAvailable){
-    byId('customer-help').hidden=staff;
-    byId('staff-help').hidden=!staff;
-    for(const tab of root.querySelectorAll('.tabs button')){
-      tab.setAttribute('aria-pressed',String(tab.dataset.tab===(staff?'staff':'customer')));
-    }
-  }
+  document.title=byId('auth-title').textContent+' | Remobile';
 }
-// An explicit staff link works even if the customer session has expired or its service is down.
+// Old bookmarks and the account switch both open a blank form, even with a live customer session.
 async function openAccess(focus=false){
-  if(staffRequested()){
+  if(loginRequested()){
     ++active;signed=false;identity(false);
-    sign('staff');
+    sign();
   }else await refresh(true);
   if(focus){
     root.querySelector('h1')?.scrollIntoView({block:'nearest'});
@@ -44,12 +35,6 @@ async function openAccess(focus=false){
 }
 function switchView(kind){
   if(sending)return;
-  if(kind==='staff'||kind==='customer'){
-    if(!staffAvailable||staffRequested()===(kind==='staff'))return;
-    history.replaceState(null,'',location.pathname+(kind==='staff'?'#staff':''));
-    openAccess(true);
-    return;
-  }
   if(!['activate','register','login'].includes(kind))return;
   sign(kind);
   byId('auth-title').scrollIntoView({block:'nearest'});
@@ -119,11 +104,13 @@ function profile({user,devices},message=''){
 }
 function show(data,message=''){
   signed=!!data.user;identity(signed);
-  if(signed)profile(data,message);
-  else sign();
+  if(signed){
+    if(loginRequested())history.replaceState(null,'',location.pathname);
+    profile(data,message);
+  }else sign();
 }
 async function refresh(clear=false){
-  if(sending||staffRequested())return;
+  if(sending||loginRequested())return;
   const run=++active;
   if(clear)root.replaceChildren(el('p','Проверяем вход…'));
   root.setAttribute('aria-busy','true');
@@ -136,9 +123,9 @@ async function refresh(clear=false){
     retry.dataset.action='refresh';
     const actions=el('div','','retry-access');
     actions.append(retry);
-    if(staffAvailable){
-      const staff=el('button','Вход для сотрудников','btn');
-      staff.dataset.tab='staff';actions.append(staff);
+    if(unified){
+      const login=el('a','Войти','btn');
+      login.href='#login';actions.append(login);
     }
     root.replaceChildren(el('p',problem(err)),actions);
   }finally{if(run===active)root.setAttribute('aria-busy','false');}
@@ -153,13 +140,17 @@ async function post(action,body,form){
   error.textContent='';
   for(const field of controls)field.disabled=true;
   try{
-    if(action==='staff'){
-      const message=await staffSignIn(body.username,body.password);
-      if(message&&run===active)error.textContent=message;
+    const shared=unified&&action==='login';
+    const reply=shared?await signIn(body):await customer(action,body);
+    if(run!==active)return;
+    if(shared&&reply.scope==='staff'){
+      const {rememberClient}=await import('/remobile/http-client.js');
+      if(run!==active)return;
+      try{rememberClient(reply.client);}
+      catch{error.textContent='Разрешите хранение данных сайта в браузере и войдите ещё раз.';return;}
+      location.replace('/office/');
       return;
     }
-    const reply=await customer(action,body);
-    if(run!==active)return;
     sending=false;
     show(reply,action==='claim'?'Ремонт добавлен.':action==='password'?'Пароль изменён.':action==='activate'?'Ремонт подключён. В следующий раз войдите по ID клиента и паролю.':'');
     updateTabs?.postMessage('updated');
@@ -178,13 +169,12 @@ async function post(action,body,form){
 root.addEventListener('submit',event=>{
   event.preventDefault();
   const f=event.target;
-  const {login,customerId,username,password,confirm,oldPassword,code,accept}=Object.fromEntries(new FormData(f));
+  const {login,customerId,password,confirm,oldPassword,code,accept}=Object.fromEntries(new FormData(f));
   if(confirm!==undefined&&password!==confirm){
     f.querySelector('[role=alert]').textContent='Пароли не совпадают.';f.elements.confirm.focus();return;
   }
   if(f.id==='auth'){
     const action=f.dataset.kind;
-    if(action==='staff'&&staffRequested())post(action,{username,password},f);
     if(action==='activate')post(action,{customerId,code:code.trim(),password,consent:Boolean(accept)},f);
     if(action==='register')post(action,{login,password,consent:Boolean(accept)},f);
     if(action==='login')post(action,{login,password},f);
@@ -205,7 +195,7 @@ window.addEventListener('pagehide',()=>{
 });
 window.addEventListener('pageshow',event=>{if(event.persisted)openAccess();});
 window.addEventListener('hashchange',()=>{
-  if(staffAvailable&&!sending&&staffRequested()!==(byId('auth')?.dataset.kind==='staff'))openAccess(true);
+  if(unified&&!sending&&(!location.hash||loginRequested()))openAccess(true);
 });
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden&&signed&&!root.querySelector('details[open] input:valid'))refresh();

@@ -34,7 +34,7 @@ try{
   const {revision}=await loadWorkspace(db,'real',false);
   assert.throws(()=>startPortal({origin,port:0,dbPath,portalDbPath:dbPath}));
   assert.throws(()=>startPortal({origin:'http://example.invalid',port:0,dbPath,portalDbPath}));
-  server=startPortal({origin,port:0,dbPath,portalDbPath});
+  server=startPortal({origin,port:0,dbPath,portalDbPath,staffLogin:false});
   await once(server,'listening');
   assert.equal((await get('/health')).code,200);
   assert.equal((await get('/',null,{host:'127.0.0.3:12161'})).code,403);
@@ -47,6 +47,10 @@ try{
     assert.match(res.headers['content-security-policy'],/frame-ancestors 'none'/);
     assert.equal(res.headers['x-robots-tag'],'noindex, nofollow');
     assert(html.includes('href="/cabinet/"'));
+    if(page.path==='/cabinet/'){
+      assert.ok(html.includes('action="/api/customer/login"'));
+      assert.ok(!html.includes('/api/sign-in')&&!html.includes('/login#register'));
+    }
     if(page.kind==='model')assert.equal(html.split('class="rate service"').length-1,page.services.length,page.path);
     for(const [,value] of html.matchAll(/(?:src|href)="([^"]*)"/g)){
       const url=new URL(value,origin);

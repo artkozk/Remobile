@@ -4,6 +4,8 @@ const login=document.getElementById('login-form');
 const register=document.getElementById('register-form');
 const success=document.getElementById('login-success');
 const tabs=document.querySelectorAll('[data-auth]');
+const office=document.body.hasAttribute('data-office');
+const returnToSignIn=()=>location.replace('/cabinet/#login');
 let busy=false;
 
 function clearSecrets(){
@@ -13,7 +15,7 @@ function select(name){
   clearSecrets();
   login.hidden=name!=='login';
   register.hidden=name!=='register';
-  success.textContent='';
+  if(success)success.textContent='';
   for(const alert of document.querySelectorAll('[role="alert"]'))alert.textContent='';
   for(const tab of tabs)tab.setAttribute('aria-pressed',String(tab.dataset.auth===name));
   document.title=(login.hidden?'Регистрация':'Вход')+' · Remobile';
@@ -23,10 +25,7 @@ for(const tab of tabs)tab.onclick=()=>{
   select(tab.dataset.auth);
   (login.hidden?register.elements.code:login.elements.username).focus();
 };
-if(document.body.hasAttribute('data-office')){
-  if(location.hash==='#register')select('register');
-  else location.replace('/cabinet/#staff');
-}
+if(office&&location.hash!=='#register')returnToSignIn();
 window.addEventListener('pagehide',clearSecrets);
 
 async function submit(event){
@@ -35,7 +34,7 @@ async function submit(event){
   const form=event.currentTarget,fields=form.elements;
   const alert=form.querySelector('[role="alert"]');
   alert.textContent='';
-  success.textContent='';
+  if(success)success.textContent='';
   const body={username:fields.username.value,password:fields.password.value};
   if(form===register){
     if(body.password!==fields.confirm.value){
@@ -61,6 +60,7 @@ async function submit(event){
     }
     if(form===register){
       register.reset();
+      if(office){returnToSignIn();return;}
       select('login');
       login.elements.username.value=body.username.trim();
       success.textContent='Учётная запись создана. Введите свой пароль для входа.';
@@ -68,7 +68,7 @@ async function submit(event){
     }else{
       try{rememberClient(data.client);}
       catch(error){alert.textContent=error.message;return;}
-      location.replace(document.body.hasAttribute('data-office')?'/office/':'/');
+      location.replace('/');
     }
   }catch{
     alert.textContent='Не удалось связаться с Remobile. Проверьте подключение и повторите попытку.';
@@ -78,5 +78,5 @@ async function submit(event){
     if(created)login.elements.password.focus();
   }
 }
-login.addEventListener('submit',submit);
+login?.addEventListener('submit',submit);
 register.addEventListener('submit',submit);

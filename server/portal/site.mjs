@@ -213,28 +213,26 @@ function account(staffLogin){
     <noscript>Для входа в кабинет включите JavaScript. Каталог и цены открыты без входа.</noscript></div>
     <template id="auth-view"><div class="sign-layout">
       <section><h1 id="auth-title">${staffLogin?'Вход в Remobile':'Кабинет клиента'}</h1>
-      ${staffLogin?`<div class="tabs" role="group" aria-label="Кто входит">
-        <button type="button" data-tab="customer" aria-pressed="true" aria-controls="auth-body">Клиент</button>
-        <button type="button" data-tab="staff" aria-pressed="false" aria-controls="auth-body">Сотрудник</button></div>`:''}
       <div id="auth-body"></div></section>
       <aside>${img('/portal/media/service-reception.webp','Приёмная Remobile','',false)}
-        <div id="customer-help"><h2>Где взять ID и код?</h2>
+        <div><h2>Где взять ID и код?</h2>
         <p>Ваш ID клиента указан в квитанции. Одноразовый код для подключения ремонта выдаёт сотрудник сервиса.</p>
         ${href('/kontakty/','Связаться с сервисом'+icon('arrow'))}</div>
-        ${staffLogin?`<div id="staff-help" hidden><h2>Как получить доступ?</h2>
-        <p>Для регистрации попросите у владельца приглашение. Если забыли пароль, он поможет восстановить доступ.</p>
-        <p>На доверенном компьютере владелец может открыть <span class="recovery-file">Remobile-owner.cmd</span> из архива доступа.</p></div>`:''}
+        ${staffLogin?`<details><summary>Забыли пароль?</summary>
+        <p>Если вы клиент, свяжитесь с сервисом. Сотруднику поможет владелец.</p>
+        <p>Владелец может открыть <span class="recovery-file">Remobile-owner.cmd</span> из архива доступа на доверенном компьютере.</p></details>`:''}
       </aside></div></template>
     <template id="login-fields">
-      <p class="lead">Проверьте статус ремонта и историю обслуживания ваших устройств.</p>
-      <form id="auth" method="post" action="/api/customer/login" data-kind="login">
-        <label>ID клиента или прежний логин<input name="login" ${loginAttributes} minlength="3" maxlength="64" placeholder="8 цифр с квитанции"></label>
-        <label>Пароль<input type="password" name="password" autocomplete="section-customer current-password" maxlength="128" required></label>
+      <p class="lead">${staffLogin?'Введите логин Remobile или ID с квитанции и свой пароль.':'Проверьте статус ремонта и историю обслуживания ваших устройств.'}</p>
+      <form id="auth" method="post" action="${staffLogin?'/api/sign-in':'/api/customer/login'}" data-kind="login">
+        <label>Логин или ID клиента<input name="login" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required ${staffLogin?'':'minlength="3" maxlength="64" '}placeholder="Логин или 8 цифр с квитанции"></label>
+        <label>Пароль<input type="password" name="password" autocomplete="current-password" maxlength="${staffLogin?200:128}" required></label>
         <p role="alert"></p>
         <div class="sign-actions"><button class="btn" type="submit">Войти</button>
           <button type="button" class="btn light" data-tab="activate">Первый вход</button></div>
       </form>
-      <p class="sign-extra">Нет ID клиента? <button type="button" class="auth-link" data-tab="register">Регистрация</button></p>
+      <div class="sign-extra"><button type="button" class="auth-link" data-tab="register">Регистрация клиента</button>
+        ${staffLogin?href('/login#register','Принять приглашение'+icon('arrow'),'auth-link'):''}</div>
     </template>
     <template id="activate-fields">
       <p class="lead">Введите ID с квитанции и код от сотрудника, чтобы открыть свой ремонт.</p>
@@ -253,15 +251,6 @@ function account(staffLogin){
         <p role="alert"></p><button class="btn" type="submit">Зарегистрироваться</button>
       </form>${returnToLogin}
     </template>
-    ${staffLogin?`<template id="staff-fields">
-      <p class="lead">Введите данные для входа в CRM Remobile.</p>
-      <form id="auth" action="/api/login" method="post" data-kind="staff">
-        <label>Логин сотрудника<input name="username" autocomplete="section-staff username" autocapitalize="off" spellcheck="false" required></label>
-        <label>Пароль<input name="password" type="password" autocomplete="section-staff current-password" maxlength="200" required></label>
-        <p role="alert"></p><button class="btn" type="submit">Войти в CRM</button>
-      </form>
-      <p class="sign-extra">${href('/login#register','Принять приглашение'+icon('arrow'),'auth-link')}</p>
-    </template>`:''}
     <template id="profile-view"><div class="profile-top"><h1>Мои устройства</h1>
       <div><button type="button" data-action="refresh">Обновить</button><button type="button" data-action="logout">Выйти</button></div></div>
       <p id="identity" class="muted"></p><p id="update" role="status"></p>
@@ -277,7 +266,7 @@ function account(staffLogin){
           <label>Повторите пароль<input name="confirm" type="password" autocomplete="new-password" required></label>
           <p role="alert"></p><button class="btn" type="submit">Сохранить пароль</button></form></details>
         <p class="footnote">Вопрос по ремонту? ${href('/kontakty/','Написать мастеру')}</p>
-        ${staffLogin?'<a class="staff-switch" href="/cabinet/#staff">Вход для сотрудников</a>':''}
+        ${staffLogin?'<a class="auth-link" href="/cabinet/#login">Войти в другой аккаунт</a>':''}
       </div></div></template></div>`;
 }
 

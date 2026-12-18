@@ -12,7 +12,12 @@ for (const origin of ['https://e-rd.ru','https://service.example.test']) {
     }
   }
   const login=render('/cabinet/',origin,{staffLogin:true});
-  assert.ok(login.includes('/cabinet/#staff')&&login.includes('/api/customer/'));
+  assert.equal(login.split('action="/api/sign-in"').length-1,1);
+  assert.doesNotMatch(login,/data-tab="(?:staff|customer)"|staff-fields|action="\/api\/(?:login|customer\/login)"/);
+  for (const link of ['/cabinet/#login','/login#register','/api/customer/activate','/api/customer/register'])assert.ok(login.includes(link));
+  const isolated=render('/cabinet/',origin);
+  assert.ok(isolated.includes('action="/api/customer/login"'));
+  for (const link of ['/api/sign-in','/cabinet/#login','/login#register'])assert.ok(!isolated.includes(link));
   assert.ok(login.includes('name="robots" content="noindex"'));
 }
 console.log('Public domain rendering passed for '+paths.length+' paths and the sign-in form on two origins.');
