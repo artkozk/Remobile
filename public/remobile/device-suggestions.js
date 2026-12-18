@@ -145,7 +145,7 @@ export function deviceInputValues(brandValue,modelValue){
   }
   if(brand==='Apple'&&/^\d/.test(model))model='iPhone '+model;
   if(brand==='Google Pixel')model=model.replace(/^Pixel\s+/i,'');
-  if(!fromModel.model&&fromModel.brand===brand&&exactDeviceBrand(modelInput)===exactDeviceBrand(brand))model='';
+  if(brand&&!fromModel.model&&fromModel.brand===brand&&exactDeviceBrand(modelInput)===exactDeviceBrand(brand))model='';
   if(brand&&model){
     const key=modelText(describeDevice(brand,model));
     const knownModel=key&&known.find(entry=>entry.brand===brand&&entry.text===key);
@@ -195,7 +195,9 @@ function familyName(input){
 
 function modelChoices(value,brand=''){
   const input=value.trim();
-  if(input.length<2||input.length>150)return {items:[]};
+  // The supplier lookup strips parenthesised notes and codes. It must not
+  // turn a saved model into a shorter suggestion on blur or Tab.
+  if(input.length<2||input.length>150||/[()]/.test(input))return {items:[]};
   const selected=canonicalBrand(brand)||brand;
   const local=[...(byName.get(modelText(input))?.values()||[])].filter(item=>!selected||item.brand===selected);
   const codes=findModelCodes(input,selected);
@@ -227,7 +229,14 @@ function suggestionItems(input,state,options){
     }
   }
   if(options.kind!=='brand'){
+    if(/[()]/.test(input))return [];
     const {exact,items}=modelChoices(input,options.brand);
+    if(options.brand&&!exact){
+      const other=findModelCodes(input);
+      if(other.exact&&other.items[0]?.code){
+        return other.items.slice(0,7).map(item=>({...item,changeBrand:true,label:item.label+' · сменить марку'}));
+      }
+    }
     if(items.length&&(exact||/^(sm|см|ыь)[-\s]*[a-zа-я0-9]*/i.test(input))){
       return items.slice(0,7).map(item=>({...item,exact,ambiguous:items.length>1}));
     }
@@ -252,12 +261,12 @@ export function installDeviceSuggestions(getState){
     const form=input.form,brand=form?.elements.namedItem('brand'),type=form?.elements.namedItem('deviceType');
     if(!brand||!type||input===brand)return;
     if(!item||!item.brand){
-      if(automatic.has(brand)){brand.value='';automatic.delete(brand);}
+      if(automatic.has(brand)&&!/[()]/.test(input.value)){brand.value='';automatic.delete(brand);}
       return;
     }
     if(!brand.value||automatic.has(brand)){
       brand.value=item.brand;automatic.set(brand,item.brand);
-    }else if((canonicalBrand(brand.value)||brand.value).toLowerCase()!==item.brand.toLowerCase())return;
+    }else if((canonicalBrand(brand.value)||brand.value).toLowerCase()!==(canonicalBrand(item.brand)||item.brand).toLowerCase())return;
     if(complete&&item.model)input.value=item.model;
     if(!item.type||item.type==='Другое'||type.value===item.type||manualTypes.has(type))return;
     const service=form.elements.namedItem('serviceId')?.value;
@@ -331,7 +340,7 @@ export function installDeviceSuggestions(getState){
   function canComplete(input){
     if(!edited.has(input))return false;
     const first=items[0],brand=input.form?.elements.namedItem('brand')?.value?.trim()||'';
-    if(first.ambiguous||first.code&&!first.exact)return false;
+    if(first.changeBrand||first.ambiguous||first.code&&!first.exact)return false;
     if(first.exact)return true;
     if(input.dataset.deviceSuggest==='brand'){
       if(!first.brand)return items.length===1;
@@ -375,6 +384,10 @@ export function installDeviceSuggestions(getState){
       if(chosen.model&&model)model.value=chosen.model;
     }else if(brand){
       const item=chosen.brand?chosen:identifyDevice(chosen.label,selectedBrand(input));
+      if(chosen.changeBrand){
+        brand.value=chosen.brand;
+        automatic.delete(brand);
+      }
       if(item)applyIdentity(input,item,true);
       else input.value=brand.value?withoutBrand(chosen.label,brand.value):chosen.label;
     }else input.value=chosen.label;

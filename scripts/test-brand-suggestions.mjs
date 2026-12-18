@@ -46,6 +46,9 @@ for(const [value,type] of [
   ['Galaxy А52','Смартфон'],['шзрщту 13 зкщ ьфч','Смартфон'],
 ])assert.equal(identifyDevice(value)?.type,type,value);
 for(const value of ['A52','А52','SM-A226B','SM-','SM-A52','Неизвестный терминал'])assert.equal(identifyDevice(value),null,value);
+for(const model of ['SM-A226B','STK-LX1','Неизвестный терминал','ZX-77 (особая версия)']){
+  assert.deepEqual(deviceInputValues('',model),{brand:'',model,device:model});
+}
 assert.equal(identifyDevice('A52','OPPO').brand,'OPPO');
 assert.equal(identifyDevice('A52','Samsung').brand,'Samsung');
 assert.equal(identifyDevice('SM-A525F','Apple'),null);
@@ -173,6 +176,30 @@ async function open(browser,width){
     assert.equal(state.orders[0].device,'Samsung Galaxy A52 4G (SM-A525F)');
     await page.click('[data-action=order-device-edit]');
     const editor=page.locator('#order-device-form');
+    const maker=editor.locator('[name=brand]'),current=editor.locator('[name=device]');
+    await current.fill('A2111');
+    await current.press('Tab');
+    assert.equal(await maker.inputValue(),'Samsung');
+    assert.equal(await current.inputValue(),'A2111');
+    await current.fill('A2643');
+    await options.filter({hasText:'сменить марку'}).first().click();
+    assert.equal(await maker.inputValue(),'Apple');
+    assert.equal(await current.inputValue(),'iPhone 13 Pro Max (A2643)');
+    for(const [name,value] of [
+      ['Apple','iPhone 13 Pro Max (A2643)'],['Apple','iPhone 11 (A2111)'],
+      ['Samsung','Galaxy Tab S9 FE+ (SM-X610)'],['POCO','X3 Pro (M2102J20SG)'],
+      ['Apple','iPhone 13 (особая версия)'],
+    ]){
+      await maker.fill(name);
+      await current.fill(value+' ');
+      await current.press('Tab');
+      assert.equal((await current.inputValue()).trim(),value);
+      assert.equal(await maker.inputValue(),name);
+    }
+    await maker.fill('Google Pixel');
+    await current.fill('GQ57S');
+    await current.press('Tab');
+    assert.equal(deviceInputValues(await maker.inputValue(),await current.inputValue()).device,'Google Pixel 9 Pro XL (GQ57S)');
     await editor.locator('[name=brand]').fill('');
     await editor.locator('[name=device]').fill('A2111');
     await editor.locator('[name=device]').press('Tab');
