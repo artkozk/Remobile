@@ -1,4 +1,5 @@
 """Anonymous production smoke check. No credentials, redirect following or cookie store."""
+import argparse
 import http.client
 import json
 import socket
@@ -40,6 +41,10 @@ def request(host, path, status=200, *, dest=None, origin=None, secure=True):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--domain-only', action='store_true',
+                        help='Check both public names and redirects, omitting only the former IP bookmark.')
+    args = parser.parse_args()
     for name in (HOST, WWW):
         addresses = {info[4][0] for info in socket.getaddrinfo(name, 443, type=socket.SOCK_STREAM)}
         check(addresses == {IP}, name + ' DNS')
@@ -64,8 +69,12 @@ def main():
     for name in (HOST, WWW):
         request(name, path, 308, dest=BASE + path, secure=False)
     request(WWW, path, 308, dest=BASE + path)
+    print('Both HTTP redirects and HTTPS www passed.', flush=True)
+    if args.domain_only:
+        print('Previous numeric IP bookmark was not tested.')
+        return
     request(IP, '/office/', 308, dest=BASE + '/office/')
-    print('Both HTTP redirects, HTTPS www and previous IP passed.')
+    print('Previous numeric IP bookmark passed.')
 
 
 if __name__ == '__main__':
