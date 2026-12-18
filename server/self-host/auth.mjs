@@ -68,7 +68,7 @@ export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,
   const ownerLogin=username.trim().toLowerCase();
   // A cookie is shared by all ports on the same host. For local SSH access
   // a second, origin-scoped value must accompany every protected API request.
-  const cookieName=clientOrigin?'remobile_session_'+(new URL(clientOrigin).port||'default'):'remobile_session';
+  const cookieName=clientOrigin?(secure?'__Host-remobile_office':'remobile_session_'+(new URL(clientOrigin).port||'default')):'remobile_session';
   const clientFor=token=>createHmac('sha256',secret).update(JSON.stringify(['remobile-client-v1',clientOrigin,token])).digest('base64url');
   function clientMatches(request,token){
     if(!clientOrigin)return true;

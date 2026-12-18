@@ -1,0 +1,32 @@
+[Unit]
+Description=Remobile HTTPS entry for customers and staff
+After=network-online.target remobile.service remobile-portal.service
+Wants=network-online.target
+
+[Service]
+DynamicUser=true
+StateDirectory=remobile-web
+StateDirectoryMode=0700
+RuntimeDirectory=remobile-web
+WorkingDirectory=/var/lib/remobile-web
+Environment=XDG_DATA_HOME=/var/lib/remobile-web
+Environment=XDG_CONFIG_HOME=/var/lib/remobile-web
+EnvironmentFile=/etc/remobile-web/host.env
+ExecStart=/opt/remobile/runtime/caddy run --config /etc/remobile-web/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=8
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectProc=invisible
+InaccessiblePaths=/opt/remobile/app.env /var/lib/remobile
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

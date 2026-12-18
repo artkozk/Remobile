@@ -1,0 +1,54 @@
+{
+    admin off
+    auto_https disable_redirects
+    default_sni {$REMOBILE_HOST}
+    servers {
+        protocols h1 h2
+        timeouts {
+            read_header 10s
+            read_body 45s
+            idle 90s
+        }
+    }
+    log {
+        level INFO
+        exclude http.log.access http.log.error
+    }
+}
+https://{$REMOBILE_HOST} {
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+            disable_http_challenge
+            profile shortlived
+        }
+    }
+    header {
+        -Server
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+    }
+    @staff {
+        path /api/* /office /office/* /login /remobile/* /fonts/* /favicon.svg
+        not path /api/customer/* /fonts/inter-cyrillic.woff2 /fonts/inter-latin.woff2 /fonts/inter-latin-ext.woff2
+    }
+    handle @staff {
+        request_body {
+            max_size 48MB
+        }
+        reverse_proxy 127.0.0.1:2166 {
+            header_up X-Real-IP {remote_host}
+            header_up -Authorization
+        }
+    }
+    handle {
+        request_body {
+            max_size 32KB
+        }
+        reverse_proxy 127.0.0.1:2165 {
+            header_up X-Real-IP {remote_host}
+            header_up -Authorization
+        }
+    }
+}

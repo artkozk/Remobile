@@ -23,6 +23,10 @@ for(const tab of tabs)tab.onclick=()=>{
   select(tab.dataset.auth);
   (login.hidden?register.elements.code:login.elements.username).focus();
 };
+if(document.body.hasAttribute('data-office')){
+  if(location.hash==='#register')select('register');
+  else location.replace('/cabinet/#staff');
+}
 window.addEventListener('pagehide',clearSecrets);
 
 async function submit(event){
@@ -64,7 +68,7 @@ async function submit(event){
     }else{
       try{rememberClient(data.client);}
       catch(error){alert.textContent=error.message;return;}
-      location.replace('/');
+      location.replace(document.body.hasAttribute('data-office')?'/office/':'/');
     }
   }catch{
     alert.textContent='Не удалось связаться с Remobile. Проверьте подключение и повторите попытку.';

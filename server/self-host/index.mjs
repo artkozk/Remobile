@@ -27,7 +27,7 @@ import {startBridge} from './bridge.mjs';
 import {createInvitations} from './invitations.mjs';
 import {loginPage} from './login-page.mjs';
 const root=fileURLToPath(new URL('../../public/',import.meta.url));
-export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin,localOnly=false,portal=null}){
+export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin,localOnly=false,portal=null,portalOrigin='',office=false}){
   const staff=createStaff(db.sqlite,username);
   const auth=createAuth({username,hash,secret,staff,sqlite:db.sqlite,clientOrigin:localOnly?origin:'',secure:origin.startsWith('https:')});
   const invitations=createInvitations({sqlite:db.sqlite,staff,username,hash,secret});
@@ -56,11 +56,11 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
       const publicAsset=['/remobile/login.css','/remobile/styles.css','/remobile/workspace.css','/remobile/http-client.js','/remobile/login.js','/remobile/logo.svg',
         '/remobile/roboto-cyrillic.woff2','/remobile/roboto-latin.woff2','/remobile/roboto-latin-ext.woff2',
         '/fonts/inter-latin.woff2','/fonts/inter-latin-ext.woff2','/fonts/inter-cyrillic.woff2'].includes(path);
-      if(path==='/login')return new Response(loginPage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+      if(path==='/login')return new Response(office?loginPage.replace('<body>','<body data-office>'):loginPage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
       // The static application shell has no workspace data. API routes,
       // including backup downloads, always require the full client context.
       const user=auth.identify(request,{staticAsset:!path.startsWith('/api/')});
-      if(!publicAsset&&!user)return path.startsWith('/api/')?json({error:'Войдите в рабочую платформу.',code:'sign_in_required'},401):Response.redirect(origin+'/login',302);
+      if(!publicAsset&&!user)return path.startsWith('/api/')?json({error:'Войдите в рабочую платформу.',code:'sign_in_required'},401):Response.redirect(origin+(office?'/cabinet/#staff':'/login'),302);
       const beforeCommit=()=>{
         if(!auth.authenticated(request))throw new StaffError('Войдите в рабочую платформу.',401,'sign_in_required');
       };
@@ -78,7 +78,7 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
         };
         return await portal.staff(request,user,confirmAccess);
       }
-      const sessionForPage=()=>({...userSession(user,staff),...(clientAccess?{portal:true}:{})});
+      const sessionForPage=()=>({...userSession(user,staff),...(clientAccess?{portal:true,...(portalOrigin?{portalOrigin}:{})}:{})});
       if(path.startsWith('/api/'))checkRoute(user,path);
       if(path==='/api/session'&&request.method==='GET')return json({session:sessionForPage()});
       if(path==='/api/suppliers/smart48/status'){
@@ -150,7 +150,7 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
       }
       if(path.startsWith('/api/'))return json({error:'Действие не поддерживается.'},404);
       if(request.method!=='GET'&&request.method!=='HEAD')return new Response('Method not allowed',{status:405});
-      const relative=path==='/'?'remobile/index.html':decodeURIComponent(path).replace(/^\/+/,''),file=resolve(root,relative);
+      const relative=path==='/'||(office&&['/office','/office/'].includes(path))?'remobile/index.html':decodeURIComponent(path).replace(/^\/+/,''),file=resolve(root,relative);
       // Local preview seed files under public/data must never be served here.
       if(!/^(?:remobile|fonts)\/[a-zA-Z0-9._-]+$|^favicon\.svg$/.test(relative))return new Response('Not found',{status:404});
       if(!file.startsWith(resolve(root)+'/')&&!file.startsWith(resolve(root)+'\\'))return new Response('Not found',{status:404});
@@ -164,10 +164,12 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
     }
   };
 }
-export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data/remobile.sqlite',port=Number(process.env.PORT||2160),host=process.env.HOST||'127.0.0.1',origin=process.env.APP_ORIGIN||'http://127.0.0.1:'+port,username=process.env.REMOBILE_USER,hash=process.env.REMOBILE_PASSWORD_HASH,secret=process.env.REMOBILE_SESSION_SECRET,portalDbPath=process.env.REMOBILE_PORTAL_DB,portalOrigin=process.env.REMOBILE_PORTAL_ORIGIN}={}){
+export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data/remobile.sqlite',port=Number(process.env.PORT||2160),host=process.env.HOST||'127.0.0.1',origin=process.env.APP_ORIGIN||'http://127.0.0.1:'+port,username=process.env.REMOBILE_USER,hash=process.env.REMOBILE_PASSWORD_HASH,secret=process.env.REMOBILE_SESSION_SECRET,portalDbPath=process.env.REMOBILE_PORTAL_DB,portalOrigin=process.env.REMOBILE_PORTAL_ORIGIN,officePort=Number(process.env.REMOBILE_OFFICE_PORT||0)}={}){
   const localOnly=process.env.REMOBILE_LOCAL_ONLY==='1';
   if(localOnly)host='127.0.0.1';
   const getOrigin=()=>{try{return !localOnly&&process.env.REMOBILE_ORIGIN_FILE?readFileSync(process.env.REMOBILE_ORIGIN_FILE,'utf8').trim():origin;}catch{return origin;}};
+  if(officePort&&(!portalOrigin||new URL(portalOrigin).protocol!=='https:'||new URL(portalOrigin).origin!==portalOrigin||
+    !Number.isInteger(officePort)||officePort<1||officePort>65535||port===officePort))throw Error('Separate internal office port and public HTTPS origin required');
   const db=openDatabase(dbPath);
   let portal=null;
   try{
@@ -176,30 +178,38 @@ export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data
     // Staff must still be able to receive devices during a portal outage.
     console.error('Customer portal unavailable. Check its storage and configuration.');
   }
-  const handle=createApplication({db,origin,username,hash,secret,getOrigin,localOnly,portal});
-  const server=createServer(async(req,res)=>{
+  const shared={db,username,hash,secret,portal,portalOrigin};
+  const handle=createApplication({...shared,origin,getOrigin,localOnly});
+  // Both entry points require their own browser-bound session and Host check.
+  // Never infer an origin from an untrusted forwarded header.
+  const listener=(handler,baseFor,restricted,office=false)=>createServer({headersTimeout:12000,requestTimeout:60000},async(req,res)=>{
     try{
-      const base=getOrigin();
-      if(localOnly&&req.headers.host!==new URL(base).host){
+      const base=baseFor();
+      if((restricted&&req.headers.host!==new URL(base).host)||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||
+        (office&&req.headers['sec-fetch-site']==='cross-site'&&req.url.startsWith('/api/'))){
         res.writeHead(403,{'Cache-Control':'no-store'});res.end('Forbidden');return;
       }
       const selected=new Headers();
-      for(const key of ['origin','content-type','x-transfer-id','x-remobile-client']){
+      for(const key of ['origin','content-type','x-transfer-id','x-remobile-client','sec-fetch-site']){
         if(typeof req.headers[key]==='string')selected.set(key,req.headers[key]);
       }
-      const cookie=(req.headers.cookie||'').split(';').map(pair=>pair.trim())
-        .find(pair=>pair.startsWith(localOnly?'remobile_session_'+(new URL(base).port||'default')+'=':'remobile_session='));
-      if(cookie)selected.set('cookie',cookie);
+      const sessionKey=restricted?(base.startsWith('https:')?'__Host-remobile_office=':'remobile_session_'+(new URL(base).port||'default')+'='):'remobile_session=';
+      const cookies=(req.headers.cookie||'').split(';').map(pair=>pair.trim()).filter(pair=>pair.startsWith(sessionKey));
+      if(cookies.length===1)selected.set('cookie',cookies[0]);
       const request=new Request(base+(req.url||'/'),{method:req.method,headers:selected,...(!['GET','HEAD'].includes(req.method)?{body:Readable.toWeb(req),duplex:'half'}:{})});
       const peer=req.socket.remoteAddress||'unknown',forwarded=req.headers['x-real-ip'];
       const loopback=peer==='127.0.0.1'||peer==='::1';
-      const ip=!localOnly&&process.env.REMOBILE_TRUST_PROXY==='1'&&loopback&&typeof forwarded==='string'&&isIP(forwarded)?forwarded:peer;
-      const response=await handle(request,{ip});
+      const ip=(office||(!restricted&&process.env.REMOBILE_TRUST_PROXY==='1'))&&loopback&&typeof forwarded==='string'&&isIP(forwarded)?forwarded:peer;
+      const response=await handler(request,{ip});
       const headers=Object.fromEntries(response.headers);
       headers['referrer-policy']='no-referrer';
       headers['x-content-type-options']='nosniff';
       headers['cross-origin-resource-policy']='same-origin';
       headers['x-frame-options']='DENY';
+      if(office){
+        headers['x-robots-tag']='noindex, nofollow';
+        headers['content-security-policy']="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+      }
       const compressible=response.status===200&&req.method==='GET'&&/^(text\/|application\/json)/i.test(headers['content-type']||'');
       const gzip=compressible&&String(req.headers['accept-encoding']||'').split(',').some(v=>/^\s*gzip(?:\s*;|\s*$)/i.test(v)&&! /;\s*q=0(?:\.0+)?\s*$/i.test(v));
       if(compressible)headers.vary=headers.vary?headers.vary+', Accept-Encoding':'Accept-Encoding';
@@ -212,8 +222,11 @@ export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data
       }else res.end();
     }catch{if(!res.headersSent)res.writeHead(500,{'Content-Type':'application/json'});res.end('{"error":"Сервер временно недоступен."}');}
   });
+  const server=listener(handle,getOrigin,localOnly);
+  const office=officePort?listener(createApplication({...shared,origin:portalOrigin,localOnly:true,office:true}),()=>portalOrigin,true,true):null;
+  office?.listen(officePort,'127.0.0.1');
   const bridge=!localOnly&&process.env.REMOBILE_BRIDGE_KEY?startBridge({key:process.env.REMOBILE_BRIDGE_KEY,handle,getOrigin,port:Number(process.env.REMOBILE_BRIDGE_PORT||2162)}):null;
   server.listen(port,host,()=>console.log('Remobile is listening on '+host+':'+port));
-  server.remobileShutdown=callback=>{let pending=bridge?2:1;const done=()=>{if(--pending===0){portal?.close();db.close();callback?.();}};server.close(done);bridge?.close(done);};return server;
+  server.remobileShutdown=callback=>{let pending=1+Number(Boolean(bridge))+Number(Boolean(office));const done=()=>{if(--pending===0){portal?.close();db.close();callback?.();}};server.close(done);bridge?.close(done);office?.close(done);};return server;
 }
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){const server=startServer();process.on('SIGTERM',()=>server.remobileShutdown(()=>process.exit(0)));process.on('SIGINT',()=>server.remobileShutdown(()=>process.exit(0)));}

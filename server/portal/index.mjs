@@ -31,7 +31,8 @@ async function payload(req){
 }
 
 export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,port=Number(process.env.PORTAL_PORT||2165),
-  dbPath=process.env.REMOBILE_DB,portalDbPath=process.env.REMOBILE_PORTAL_DB,trustProxy=process.env.PORTAL_TRUST_PROXY==='1'}={}){
+  dbPath=process.env.REMOBILE_DB,portalDbPath=process.env.REMOBILE_PORTAL_DB,trustProxy=process.env.PORTAL_TRUST_PROXY==='1',
+  staffLogin=process.env.REMOBILE_UNIFIED_LOGIN==='1'}={}){
   const base=new URL(origin);
   const local=base.protocol==='http:'&&/^127\.\d+\.\d+\.\d+$/.test(base.hostname);
   if(origin!==base.origin||(!local&&base.protocol!=='https:')||base.username||base.password||!dbPath||!portalDbPath)
@@ -56,8 +57,8 @@ export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,port=Numb
       for(const key of ['origin','content-type','sec-fetch-site']){
         if(typeof req.headers[key]==='string')headers.set(key,req.headers[key]);
       }
-      const cookie=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookiePrefix));
-      if(cookie)headers.set('cookie',cookie);
+      const cookies=(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(cookiePrefix));
+      if(cookies.length===1)headers.set('cookie',cookies[0]);
       let body;
       if(req.method==='POST'){
         if(!/^application\/json(?:\s*;|$)/i.test(headers.get('content-type')||''))return error(415);
@@ -81,7 +82,7 @@ export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,port=Numb
     }
     if(!path.endsWith('/')&&(paths.includes(path+'/')||path==='/cabinet'))return Response.redirect(origin+path+'/',308);
     const found=paths.includes(path)||path==='/cabinet/';
-    return response(render(found?path:null,origin),'text/html',found?200:404);
+    return response(render(found?path:null,origin,{staffLogin}),'text/html',found?200:404);
   }
   const server=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:12288},async(req,res)=>{
     try{

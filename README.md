@@ -1,5 +1,9 @@
 # Remobile
 
+## Единый вход с сайта
+
+[Вход сотрудника и клиента, активация с квитанции и установка HTTPS](docs/unified-entry.md) · [Документы и печатный ID](docs/print-customer.md).
+
 ## Сайт и кабинет клиента
 
 [Сайт и «Мои устройства»](docs/portal.md) · [Каталог и фотографии](docs/portal-catalog.md) · [Обращения и коды в CRM](docs/portal-staff.md) · [Проверка от регистрации до отзыва доступа](docs/portal-ui-test.md) · [Закрытая установка, резервирование и откат](docs/portal-deploy.md) · [Сверка свежих выгрузок](docs/fresh-import.md).
