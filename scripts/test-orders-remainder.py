@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -104,6 +105,76 @@ def archive(path):
     return review({'orders': path}, open_advances=True)[0]
 
 
+def check_quarantine(root, previous, full, run_id, cli, remainder):
+    module = runpy.run_path(str(HERE/'live-orders-remainder.py'))
+    first = ['02101', 'Слился', MARKER, '01.11.2026', '0,00', '123,45', 'A']
+    second = ['02102', 'Слился', MARKER, '01.11.2026', 0, '6,78', 'A']
+    # Physical lines 3 and 6. An empty line is neither a record nor a hold.
+    sample = [QUEUE[0], first, [], QUEUE[1], second, *NEW]
+    book(full, sample)
+    original = full.read_bytes()
+    target = root/'checked-only.json'
+    flags = ['--hold-lost-deposits', '3,6']
+    for bad in ([], ['--hold-lost-deposits'], ['--hold-lost-deposits', '3,3,6'],
+                ['--hold-lost-deposits', '3,6,'], [*flags, *flags]):
+        cli(*bad, '--output', target, ok=False)
+        assert not target.exists()
+    preview = cli(*flags)
+    assert preview['partial'] and preview['held'] == 2 and preview['heldLines'] == [3, 6]
+    assert preview['heldPaidKopeks'] == 13023
+    assert preview['full'] == 7 and preview['validated'] == 5
+    assert preview['matched'] == 2 and preview['additional'] == 3
+    saved = cli(*flags, '--output', target)
+    assert saved == dict(preview, status='saved')
+    assert target.read_bytes() == remainder and full.read_bytes() == original
+
+    def prepare(lines, key=run_id):
+        return module['prepare_remainder'](full, previous, key, hold_lost_deposits=lines)
+
+    def blocked(lines, key=run_id):
+        try:
+            prepare(lines, key)
+        except module['Stop'] as exc:
+            assert MARKER not in str(exc)
+            return
+        raise AssertionError('Expected rejected quarantine')
+
+    assert prepare({6, 3}) == (remainder, preview)
+    for bad in (None, set(), True, ['3', '6'], [3, 6, 6], {1, 3, 6}, {3}, {6}, {3, 4, 6},
+                {2, 3, 6}, {3, 6, 30001}, {3, 6, 30002}):
+        blocked(bad)
+    blocked({3, 6}, 'ls-orders-'+'0'*64)
+    for column, value in [(0, None), (1, 'Выдан'), (1, 'Без ремонта'), (1, 'Новый'), (2, None),
+                          (3, 'не дата'), (4, None), (4, 1), (5, 0), (5, -1), (5, '=1+2'),
+                          (0, QUEUE[0][0]), (0, second[0]), (0, '０２１０２')]:
+        row = first.copy()
+        row[column] = value
+        book(full, [QUEUE[0], row, *sample[2:]])
+        blocked({3, 6})
+    for extra in ([*first], [*first[:4], 0, 0, 'A'], [*NEW[0][:4], 0, 200, 'C']):
+        book(full, [*sample, extra])
+        blocked({3, 6})
+    changed = QUEUE[0].copy()
+    changed[7] = 5500
+    book(full, [changed, *sample[1:]])
+    blocked({3, 6})
+    book(full, [[], *sample[1:]])
+    blocked({3, 6})
+    book(full, sample[:5])
+    content, held_only = prepare({3, 6})
+    assert content is None and held_only['partial'] and held_only['status'] == 'unchanged'
+
+    # Exercise high physical row numbers in a generated, non-empty full sheet.
+    large = [*QUEUE, *[[str(20000+i), 'Выдан', MARKER, '01.11.2026', 0, 0, 'B'] for i in range(3103)]]
+    large[2711-2], large[3027-2] = first, second
+    book(full, large)
+    content, report = prepare({2711, 3027})
+    assert report['full'] == 3105 and report['validated'] == 3103 and report['additional'] == 3101
+    assert report['heldLines'] == [2711, 3027] and report['heldPaidKopeks'] == 13023
+    records = json.loads(content)['datasets'][0]['records']
+    assert len(records) == 3101 and all(r['data']['status'] == 'issued' for r in records)
+
+
 def check(root):
     previous = book(root/'queue.xlsx', QUEUE)
     full = book(root/'full.xlsx', [NEW[0], QUEUE[1], NEW[1], QUEUE[0], NEW[2]])
@@ -175,7 +246,9 @@ def check(root):
     empty = root/'empty.json'
     same = cli('--output', empty)
     assert same['status'] == 'unchanged' and same['additional'] == 0 and not empty.exists()
+    check_quarantine(root, previous, full, run_id, cli, remainder)
     print('Orders remainder OK. Synthetic XLSX, exact subset, matched run, real SQLite import, replay, unchanged payments.')
+    print('Explicit quarantine OK. 3105 synthetic source rows, 2 held, 3103 validated. Other discrepancies rejected.')
 
 
 if __name__ == '__main__':
