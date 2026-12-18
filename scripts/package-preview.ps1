@@ -38,12 +38,13 @@ $groups = [ordered]@{
   'server' = 'bridge-crypto.mjs domain.mjs http.mjs launch.mjs legacy.mjs payroll.mjs pricing-history.mjs procurement.mjs sales.mjs workspace.mjs'
   'server/self-host' = 'access.mjs auth.mjs bridge.mjs database.mjs index.mjs invitations.mjs login-page.mjs staff.mjs'
   'server/suppliers' = 'catalog.mjs liberti-html.mjs query.mjs smart48-html.mjs smart48-session.mjs smart48-status.mjs snapshots.mjs'
-  'public/fonts' = 'inter-cyrillic.woff2 inter-latin-ext.woff2 inter-latin.woff2 inter-OFL.txt pt-root-medium.woff pt-root-regular.woff pt-root-OFL.txt'
+  'public/fonts' = 'inter-cyrillic.woff2 inter-latin-ext.woff2 inter-latin.woff2 inter-OFL.txt pt-root-medium.woff pt-root-regular.woff pt-root-bold.woff pt-root-OFL.txt'
   'public/remobile' = @"
 adaptive-search.js advertising-sources.json app.js choices.js device-catalog.js device-fields.js device-model.js
 device-suggestions.js device-types.js forms.js index.html intake-validation.js intake.js issue.css issue.js
 launch.js legacy-ui.js linked-stock.js logo.svg management.css mobile-orders.css mobile-orders.js order-card.js
 order-suggest.js order-suggest.css order-columns.js order-columns.css report-links.js report-links.css
+reference.css reference-drawers.css reference-stock.css
 order-filter.js order-presets.js order-return.js order-sample.css orders-desk.css orders-list.js panels.css payroll.js pricing.js
 print-values.js print.css print.js procurement-ui.js purchases-ui.js repair-flow.js repair-quotes.js report-data.js
 reports.js sale-refund.js sales-ui.js sections.css shared.js smart48-status.js stability.css staff.css staff.js

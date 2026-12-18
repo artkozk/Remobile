@@ -6,9 +6,9 @@ import {extname} from 'node:path';
 import {Readable} from 'node:stream';
 
 if(!import.meta.main)throw new Error('Тестовый стенд запускается отдельной командой Node.js 24.');
-const host='127.0.0.2',port=process.argv[2]??'12179';
+const host='127.0.0.2',port=process.argv[2]??'12180';
 if(!/^\d{1,5}$/.test(port)||Number(port)>65535||(Number(port)!==0&&Number(port)<1024)||process.argv.length>3){
-  console.error('Укажите один номер локального порта, например 12179.');
+  console.error('Укажите один номер локального порта, например 12180.');
   process.exit(1);
 }
 // This process owns only the synthetic workspace. Drop inherited configuration
