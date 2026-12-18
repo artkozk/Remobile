@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 import re
 import sys
+import unicodedata
 import zipfile
 
 from openpyxl import DEFUSEDXML, load_workbook
@@ -31,6 +33,10 @@ STAGES = {
     'выдан': 'issued', 'без ремонта': 'cancelled', 'слился': 'lost',
 }
 CODES = {'Серийный номер / IMEI', 'Телефон', 'Номер заказа', 'Номер', 'Код', 'Артикул'}
+# Review-only columns are deliberately outside SECTIONS. Neither a timestamp
+# nor a mistake in one of these columns may change the archive or its runId.
+CHANGE_DATES = ('Дата изменения', 'Дата последнего изменения', 'Дата обновления')
+ACTIVE = {'new', 'diagnostics', 'approval', 'waiting', 'repair', 'ready'}
 
 
 class Invalid(Exception):
@@ -67,7 +73,25 @@ def cell_text(cell, heading):
     return str(v).strip()
 
 
-def sections(path, kind):
+@dataclass
+class ReviewDate:
+    latest: str = ''
+    known: int = 0
+    skipped: int = 0
+
+    def observe(self, cell):
+        if cell.value is None:
+            return
+        try:
+            raw = cell_text(cell, 'Дата')
+            if raw:
+                self.latest = max(self.latest, stamp({'Дата': raw}, 'Дата'))
+                self.known += 1
+        except (Invalid, ValueError, OverflowError):
+            self.skipped += 1
+
+
+def sections(path, kind, review_dates=None):
     label, required, optional = SECTIONS[kind]
     if not DEFUSEDXML or path.suffix.lower() != '.xlsx' or path.stat().st_size > 40_000_000:
         raise Invalid(f'{label} — нужен XLSX до 40 МБ и установленный defusedxml.')
@@ -89,6 +113,15 @@ def sections(path, kind):
         if len(headers) > 250 or any(headers.count(name) > 1 for name in fields):
             raise Invalid(f'{label} — проверьте число и уникальность колонок.')
         selected = [(i, name) for i, name in enumerate(headers) if name in fields]
+        extra_dates = {}
+        if review_dates is not None:
+            for name in ('Дата создания', *CHANGE_DATES):
+                if name in fields or name not in headers:
+                    continue
+                if headers.count(name) != 1:
+                    review_dates[name] = None
+                    continue
+                review_dates[name] = extra_dates[headers.index(name)] = ReviewDate()
         for n, cells in enumerate(rows, 2):
             if n > 30001:
                 raise Invalid(f'{label} — больше 30 000 строк.')
@@ -96,6 +129,9 @@ def sections(path, kind):
                 continue
             try:
                 row = {name: cell_text(cells[i], name) for i, name in selected if i < len(cells)}
+                for i, field in extra_dates.items():
+                    if i < len(cells):
+                        field.observe(cells[i])
                 yield n, {name: value for name, value in row.items() if value}
             except Invalid as exc:
                 raise Invalid(f'{label}, строка {n}. {exc}') from None
@@ -198,7 +234,7 @@ def transaction(r):
     return doc, at, data, [doc, data['category'], data['recipient'], data['description']]
 
 
-def prepare(files):
+def prepare(files, *, review_dates=None):
     datasets = []
     for kind, path in files.items():
         if not path:
@@ -206,7 +242,10 @@ def prepare(files):
         label = SECTIONS[kind][0]
         build = {'orders': order, 'stock': stock, 'transactions': transaction}[kind]
         records, seen = [], set()
-        for n, row in sections(path, kind):
+        dates = {} if review_dates is not None else None
+        if dates is not None:
+            review_dates[kind] = dates
+        for n, row in sections(path, kind, dates):
             try:
                 code, sort_at, data, search = build(row)
                 location = row.get('Локация', '')
@@ -241,6 +280,92 @@ def prepare(files):
     return content
 
 
+def rubles(kopeks):
+    whole, fraction = divmod(abs(kopeks), 100)
+    sign = '-' if kopeks < 0 else ''
+    return f'{sign}{whole:,}'.replace(',', ' ') + f',{fraction:02d} руб.'
+
+
+def date_text(iso):
+    return datetime.fromisoformat(iso).strftime('%d.%m.%Y %H:%M:%S') if iso else 'нет данных'
+
+
+def date_lines(kind, rows, extra):
+    # All archive timestamps were normalised to the same Moscow offset by stamp().
+    if kind == 'orders':
+        yield 'Дата создания — ' + date_text(max(o['createdAt'] for o in rows))
+        for label, fields in [('Дата готовности', ('readyAt',)), ('Дата выдачи', ('issuedAt', 'cancelledAt'))]:
+            latest = max(o.get(field, '') for o in rows for field in fields)
+            if latest:
+                yield label + ' — ' + date_text(latest)
+    elif kind == 'transactions':
+        yield 'Дата операции (поле «Дата») — ' + date_text(max(t['at'] for t in rows))
+    if kind != 'orders' and 'Дата создания' not in extra:
+        yield 'Дата создания — нет данных'
+    if not any(name in extra for name in CHANGE_DATES):
+        yield 'Дата изменения — нет данных'
+    for name, field in extra.items():
+        if field is None:
+            yield name + ' — заголовок повторяется, проверьте вручную'
+            continue
+        line = name + ' — ' + date_text(field.latest)
+        if field.known != len(rows):
+            line += f' (заполнено и прочитано {field.known} из {len(rows)})'
+        if field.skipped:
+            line += f'. Не распознано — {field.skipped}'
+        yield line
+
+
+def totals(kind, rows):
+    if kind == 'orders':
+        active = [o for o in rows if o['status'] in ACTIVE]
+        uncertain = sum(not o['priceConfirmed'] for o in active)
+        payments = [o['paidKopeks'] for o in active if 'Оплачено по заказу' in o['sourceFields']]
+        missing = len(active) - len(payments)
+        yield f'Открыто — {len(active)}, закрыто — {len(rows) - len(active)}'
+        yield f'Открытых без согласованной цены — {uncertain}'
+        if active and not payments:
+            yield 'Авансы в открытых заказах — нет данных об оплате'
+        else:
+            advances = sum(amount > 0 for amount in payments)
+            yield f'Открытых с авансом — {advances}. Уже зачтено — {rubles(sum(payments))}'
+        if missing:
+            yield f'Пустая оплата в открытых — {missing}. При переносе считается нулём, сверьте.'
+    elif kind == 'stock':
+        sku = {key(unicodedata.normalize('NFKC', row['sku'])) for row in rows}
+        quantity = sum(row['quantity'] for row in rows)
+        cost = sum(row['quantity'] * row['unitCost'] for row in rows)
+        yield f'Различных артикулов (SKU) — {len(sku)}. Остаток — {quantity} шт.'
+        yield 'Стоимость остатка по закупке — ' + rubles(cost)
+    elif kind == 'transactions':
+        amounts = [row['signedKopeks'] for row in rows]
+        income = [amount for amount in amounts if amount > 0]
+        expense = [amount for amount in amounts if amount < 0]
+        yield f'Приходы — {len(income)} на сумму {rubles(sum(income))}'
+        yield f'Расходы — {len(expense)} на сумму {rubles(sum(expense))}'
+        yield f'Нулевые операции — {amounts.count(0)}'
+        yield 'Обороты могут включать переводы между кассами.'
+
+
+def review(files):
+    """Return unchanged archive bytes and a local summary without any row text."""
+    dates = {}
+    content = prepare(files, review_dates=dates)
+    groups = {g['kind']: g['records'] for g in json.loads(content)['datasets']}
+    lines = ['Сверка перед переносом. Последние даты по каждому полю, время московское.',
+             'Даты записей не подтверждают время выгрузки. Сверьте его отдельно.']
+    for kind, label in [('orders', 'Заказы'), ('stock', 'Остатки'), ('transactions', 'История транзакций')]:
+        if kind not in groups:
+            lines.append(label + ' — нет книги, раздел не переносится')
+            continue
+        rows = [r['data'] for r in groups[kind]]
+        lines.append(f'{label} — {len(rows)}')
+        lines.extend('  ' + line for line in totals(kind, rows))
+        lines.extend('  ' + line for line in date_lines(kind, rows, dates[kind]))
+    lines.append('Архив не задаёт текущий остаток касс. Сверьте каждую кассу отдельно.')
+    return content, '\n'.join(lines)
+
+
 def save(content, target):
     # No replacement, including a symlink, and never write an import into the source tree.
     dest = target.resolve()
@@ -265,9 +390,8 @@ def main():
     args = vars(parser.parse_args())
     target = args.pop('output')
     try:
-        content = prepare(args)
-        for group in json.loads(content)['datasets']:
-            print(SECTIONS[group['kind']][0], '—', group['expected'])
+        content, summary = review(args)
+        print(summary)
         print('SHA-256', hashlib.sha256(content).hexdigest())
         if target:
             save(content, target)

@@ -19,8 +19,7 @@ def run():
             return 1
         sys.path.insert(0, str(path))
     sys.path.insert(0, str(here))
-    from prepare_livesklad import Invalid, prepare, save
-    import json
+    from prepare_livesklad import Invalid, review, save
     print('Подготовка архива Лайвсклада. CRM не подключена.')
     print('Допустимые имена книг — orders.xlsx, parts.xlsx, transactions.xlsx.')
     raw = sys.argv[1] if len(sys.argv)==2 else input('Папка со свежими выгрузками    ').strip().strip('"')
@@ -39,10 +38,8 @@ def run():
         print('Есть лишние или открытые книги XLSX. Скопируйте нужные выгрузки в отдельную пустую папку.')
         return 1
     try:
-        content = prepare(files)
-        groups = {g['kind']:g for g in json.loads(content)['datasets']}
-        for key, label in [('orders','Заказы'),('transactions','История транзакций'),('stock','Остатки')]:
-            print(label, '—', groups[key]['expected'] if key in groups else 'нет книги, раздел не переносится')
+        content, summary = review(files)
+        print(summary)
         print('Часть персональных полей и доступов исключена. Условия переноса описаны в инструкции.')
         print('Пакет содержит данные клиентов. Храните его в закрытой папке.')
         if input('Для записи локального файла Remobile.json введите ДА    ').strip() != 'ДА':
