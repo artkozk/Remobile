@@ -35,6 +35,14 @@ import {intakeForm,refreshIntakeClients} from './intake.js';
 import {chooseIntakePart,receiveForOrderForm,refreshIntakeStock,selectedIntakePart,stopIntakeRecommendations,stockReceiptPayload,updateSelectedIntakeOffer} from './linked-stock.js';
 import {editOrder,partsPicker,attachForm} from './repair-flow.js';
 const root=document.getElementById('app'),dialog=document.getElementById('drawer'),drawer=document.getElementById('drawer-body');
+// CSS viewport units include the reserved scrollbar in some browsers only.
+// Measure the outer lane, never the current table or its rows.
+function measureWindowGutter(){
+  const width=Math.max(0,window.innerWidth-document.body.clientWidth);
+  root.style.setProperty('--window-gutter',width+'px');
+}
+measureWindowGutter();
+window.addEventListener('resize',measureWindowGutter);
 let mode='real';try{mode=localStorage.getItem('remobile.mode')||'real';}catch{}if(!['demo','real'].includes(mode))mode='demo';
 let publicResult=null,publicLoading=false,publicError='',supplierRequest=0,supplierController=null,supplierTimer;
 let state=null,revision=0,busy=false,loadError='',ui={page:'orders',status:'repair',q:'',view:'table',master:'',showFilters:false,stockTab:'stock',low:false,supplier:'',purchaseStatus:'active',financeTab:'cash',financeRange:'month',reportRange:'month',archiveReady:false,mobile:false},open=null;
@@ -141,6 +149,8 @@ function renderRegion(selector){
   if(!next)return;
   const scroll=stableScroll(current.querySelector('.table-scroll'));
   if(selector==='.orders-panel'){
+    const location=template.content.querySelector('.queue-location');
+    if(location)root.querySelector('.queue-location')?.replaceWith(location);
     const counts=template.content.querySelectorAll('.desk-tab-count');
     root.querySelectorAll('.desk-tab-count').forEach((el,i)=>{if(counts[i])el.textContent=counts[i].textContent;});
   }

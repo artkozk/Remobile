@@ -1,0 +1,182 @@
+/* Desktop geometry measured against the public Orders + Stock illustrations.
+   See docs/reference.md for scale, evidence and deliberate contrast differences. */
+@font-face {
+  font-family:"PT Root UI"; font-style:normal; font-weight:700;
+  font-display:swap; src:url("/fonts/pt-root-bold.woff") format("woff");
+}
+:root {
+  --font:"PT Root UI","Segoe UI",Arial,sans-serif;
+  --canvas:#f7f8fa; --sidebar:#f4f5f6; --table-head:#f2f3f5;
+  --rule:#e6e6e6; --hover:#f5f8ff; --text:#0f172a; --heading:#0f172a;
+  --text-secondary:#424f63; --text-muted:#586579;
+  --accent:#2166df; --link:#165cc7; --focus:#175bc3;
+  --reference-blue:#317bff; --reference-ink:#303848;
+  --radius:4px; --radius-card:4px;
+}
+.app-shell { font-variant-numeric:tabular-nums; }
+:root,.order-desk,.desk-stage-popover,#drawer:has([data-view]) {
+  --status-new:#236bd2; --status-repair:#455fcd; --status-ready:#187c40; --status-closed:#686666;
+}
+:is(.stage-amber,.badge.order-status.amber) { --tone-bg:#ffcb86; }
+.order-desk .orders-tab-name { font:inherit; color:inherit; }
+.orders-controls { display:contents; }
+.queue-location { display:none; }
+.orders-footer .desk-stage-totals, .orders-footer .orders-pages:empty { display:none; }
+@media (width < 704px) {
+  .desk-main .page-heading h1 { font:500 20px/32px var(--font); }
+}
+@media (min-width:1101px) {
+  .app-shell { --sidebar-width:190px; --table-heading-height:40px; }
+  /* The document's stable scrollbar gutter occupies part of the 20px end
+     margin on Windows. Overlay scrollbars on other platforms take up 0px. */
+  .app-shell .desk-main { padding:20px clamp(5px,calc(20px - var(--window-gutter,0px)),20px) 24px 25px; }
+  .app-shell.order-desk .desk-main { padding-block-end:0; }
+  .desk-main :is(.page-heading,.orders-titlebar) {
+    min-block-size:30px; align-items:center; margin-block-end:15px;
+  }
+  .desk-main :is(.page-heading,.orders-titlebar) h1 {
+    font:700 24px/30px var(--font); letter-spacing:0;
+  }
+  .order-desk .orders-titlebar { column-gap:9px; }
+  .order-desk .queue-location:not(:empty) {
+    display:block; font:500 24px/29px var(--font); color:#3656c9; background:#e5e9fb;
+    border-inline-start:2px solid #435eff; border-radius:4px; padding-inline:6px 8px;
+    white-space:nowrap; text-overflow:ellipsis; overflow:hidden; max-inline-size:min(32%,400px);
+  }
+  .desk-main :is(.page-heading,.orders-titlebar) .btn,
+  .desk-main .table-toolbar > .btn,
+  .desk-main .orders-tools > .btn {
+    min-block-size:30px; border-radius:4px; font-size:13px;
+  }
+  .desk-main :is(.orders-titlebar,.page-heading) .btn.ghost:not(:disabled,:hover,:active) {
+    color:var(--text); background:transparent; border-color:transparent;
+  }
+  .desk-main :is(.orders-titlebar,.page-heading) .btn.ghost .icon { color:var(--text-muted); inline-size:16px; block-size:16px; }
+  .desk-main :is(.orders-tools,.table-toolbar) > .btn.primary { font-weight:700; padding-inline:12px 15px; }
+  .desk-main :is(.orders-tools,.table-toolbar) > .btn.primary .icon { inline-size:18px; block-size:18px; stroke-width:2; }
+
+  .app-shell .desk-sidebar { padding-inline:12px 11px; }
+  .desk-sidebar .desk-brand { font:700 20px/26px var(--font); gap:5px; padding-inline:8px; color:var(--reference-blue); }
+  .desk-sidebar .brand-mark { inline-size:30px; block-size:30px; }
+  .desk-sidebar :is(.desk-navigation,.desk-side-foot) { gap:0; }
+  .desk-sidebar .desk-navigation { display:flex; flex-direction:column; }
+  .desk-sidebar .desk-nav-group { flex:none; }
+  .desk-sidebar .desk-nav-group:has([data-page=settings]) { margin-block-start:auto; }
+  .desk-sidebar .desk-nav-item { border-radius:6px; font:500 14px/20px var(--font); }
+  .desk-sidebar .desk-nav-item:not(.is-current) { color:var(--reference-ink); }
+  .desk-sidebar .desk-nav-item.is-current { border-color:#8cb2fc; background:#e0e8f7; color:#155fce; }
+  .desk-sidebar .desk-nav-children { margin-inline-start:22px; }
+  .desk-sidebar .desk-nav-children .desk-nav-item { font:400 13px/18px var(--font); }
+  .desk-sidebar .desk-nav-item .desk-icon { color:#576277; inline-size:22px; block-size:22px; stroke-width:1.25; fill:rgb(48 56 72 / 8%); }
+  .desk-sidebar .desk-nav-item.is-current .desk-icon { color:var(--reference-blue); fill:rgb(49 123 255 / 24%); }
+  .desk-sidebar .desk-side-foot { padding-block-start:0; }
+  .desk-sidebar .desk-session { border:0; }
+  #workspace-view .table-toolbar:not(.journal-filters) { margin-block-end:20px; }
+  #workspace-view :is(.table-toolbar,.archive-toolbar) :is(.search-field input,.tab,.choice-trigger) { min-block-size:30px; }
+  #workspace-view .archive-toolbar { margin-block-end:20px; }
+  #workspace-view .table-toolbar:not(.journal-filters) .search-field input { font:400 14px/20px var(--font); padding-block:4px; }
+  .app-shell:is([data-section=sales],[data-section=purchases],[data-section=clients]) .content .adaptive-table td { vertical-align:top; padding-block:7px; }
+  .app-shell:is([data-section=sales],[data-section=purchases],[data-section=clients]) .content .adaptive-table .cell-sub { font-size:13px; line-height:18px; margin-block-start:1px; }
+  #workspace-view .table-toolbar .tab { font:400 14px/18px var(--font); color:var(--text); }
+  #workspace-view .table-toolbar .tab.active { font-weight:700; border-color:var(--reference-blue); }
+  .desk-main .content .table-scroll > table:not(.orders-table,.report-table) th {
+    block-size:40px; color:var(--reference-ink); font:500 13px/16px var(--font); padding-block:3px;
+  }
+  .desk-main .content .table-scroll > table:not(.orders-table,.report-table) :is(td,th):first-child { padding-inline-start:15px; }
+  .desk-main .content .table-scroll > table:not(.orders-table,.report-table) :is(.money,.numeric):last-child { padding-inline-end:20px; }
+
+  .order-desk .orders-tools { gap:6px 12px; }
+  .order-desk .desk-search input { font:400 14px/20px var(--font); padding:4px 28px; min-block-size:30px; }
+  .order-desk .desk-search input:focus { border-color:var(--reference-blue); }
+  .order-desk .desk-search > .icon { inline-size:18px; block-size:18px; inset-inline-start:6px; color:#818999; }
+  .order-desk .desk-search .desk-search-clear { inset:1px 1px auto auto; }
+  .order-desk .orders-tabs { flex:0 1 auto; gap:4px 14px; }
+  .order-desk .orders-tab { display:inline-flex; gap:5px; align-items:center; min-block-size:30px; padding:0; font:400 14px/18px var(--font); color:var(--text); }
+  .order-desk .orders-tab.selected { color:var(--text); }
+  /* Reserve the bold label's width while inactive. Switching stages must not move any target. */
+  .order-desk .orders-tab-name { display:grid; }
+  .order-desk .orders-tab-name::after {
+    content:attr(data-name); font-weight:700; visibility:hidden; height:0; overflow:hidden;
+  }
+  .order-desk .orders-tab.selected .orders-tab-name { font-weight:700; }
+  .order-desk .desk-tab-indicator { block-size:3px; inset-block-end:1px; border-radius:3px; background:var(--reference-blue); }
+  .order-desk .orders-tabs .desk-tab-count { padding:2px 6px; min-block-size:22px; background:#edeef0; color:var(--text); border-radius:10px; font:400 14px/18px var(--font); font-variant-numeric:tabular-nums; }
+  .order-desk .orders-tools .desk-filter { font:400 14px/18px var(--font); padding-inline:3px 6px; color:var(--text-muted); }
+  .order-desk .orders-tools .desk-filter .icon { inline-size:18px; block-size:18px; }
+  .order-desk .orders-tools .desk-filter:hover { color:var(--link); }
+  .order-desk .orders-footer {
+    background:var(--table-head); color:var(--text); padding:3px 25px; border-radius:4px 4px 0 0;
+  }
+  .order-desk .orders-footer b { font-weight:700; }
+  .orders-footer .desk-stage-totals { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:2px 18px; margin-inline-start:auto; line-height:15px; }
+  .orders-footer > span { flex:none; }
+  .desk-stage-total { white-space:nowrap; }
+  .desk-stage-total::before {
+    content:""; display:inline-block; block-size:9px; inline-size:9px; margin-inline-end:5px; border-radius:50%;
+    background:var(--tone-bg,var(--status-closed));
+  }
+}
+@media (min-width:1101px) and (min-height:631px) {
+  .desk-sidebar .desk-nav-group > .desk-nav-item,.desk-sidebar .desk-side-foot > .desk-nav-item { padding-inline:10px; gap:11px; }
+}
+@media (min-width:1101px) and (min-height:701px) {
+  .desk-sidebar .desk-brand { min-block-size:65px; padding-block-start:7px; }
+  .desk-sidebar .desk-nav-group > .desk-nav-item,.desk-sidebar .desk-side-foot > .desk-nav-item { min-block-size:38px; }
+  .app-shell .desk-sidebar { padding-block-end:16px; }
+}
+@media (min-width:1101px) and (max-width:1279px) {
+  .order-desk .orders-footer { padding-inline:15px; }
+  .orders-footer .desk-stage-totals { column-gap:10px; }
+  .order-desk .orders-tools { gap:6px 8px; }
+  .order-desk .desk-search { flex-basis:160px; min-inline-size:120px; }
+  .order-desk .orders-tabs { flex:1 1 0; gap:4px 10px; }
+}
+@media (min-width:1280px) {
+  .order-desk .orders-tools { column-gap:20px; }
+  .order-desk .orders-tabs { margin-inline-start:8px; column-gap:24px; }
+  .orders-controls { display:flow-root; position:relative; flex:none; }
+  /* The editor lives outside .orders-panel. Only the body of the list is
+     replaced on search, sorting and checkbox changes, preserving focus. */
+  .order-desk .columns-menu.desk-column-menu {
+    position:absolute; inset:100% 1px auto auto; margin:0;
+  }
+  .order-desk .desk-column-menu .desk-icon-button { inline-size:44px; min-block-size:40px; color:var(--reference-blue); border-radius:0 4px 0 0; }
+  .order-desk .desk-column-menu .desk-icon-button:not(:hover,:focus-visible) { background:var(--table-head); border-block-color:var(--rule); border-inline-end-color:var(--rule); }
+  .order-desk .desk-column-menu .desk-icon-button .icon { inline-size:21px; block-size:21px; fill:rgb(49 123 255 / 25%); stroke-width:1.25; }
+  .order-desk .orders-scroll { --column-rail:34px; }
+  .order-desk .orders-table :is(th,td):last-of-type,
+  .order-desk .orders-table td:has(+.mobile-order) { padding-inline-end:calc(20px + var(--column-rail)); }
+  .order-desk .columns-editor { max-block-size:min(450px,max(140px,100dvh - 180px)); }
+  .orders-controls:has(.orders-extra-filters) .columns-editor { max-block-size:min(450px,max(140px,100dvh - 330px)); }
+  .order-desk .orders-footer .desk-stage-totals { margin-inline-end:32px; }
+}
+@container order-queue (width >= 1020px) {
+  .order-desk .orders-table th { color:var(--reference-ink); border-block-start:1px solid var(--rule); padding-block:2px; }
+  .order-desk .orders-table th:first-child { border-start-start-radius:4px; border-inline-start:1px solid var(--rule); }
+  .order-desk .orders-table td { padding-inline-end:0; }
+  .order-desk .orders-table .desk-order-date { color:var(--text); }
+  .order-desk .orders-table .order-link { color:var(--text); font-weight:400; }
+  .order-desk .orders-table .order-link:hover { color:var(--link); }
+  .order-desk .orders-table .desk-contact-icon { margin-inline-start:auto; color:var(--reference-blue); }
+  .order-desk .orders-table .desk-order-number:has(.urgent) .desk-contact-icon { margin-inline-start:auto; }
+  .order-desk .orders-table .desk-contact-icon .icon { inline-size:18px; block-size:18px; stroke-width:1.7; }
+  .order-desk .orders-table .money .desk-cell-value { font-weight:700; }
+  .order-desk .orders-table .money .order-cell-meta { font-weight:400; }
+  .order-desk .orders-table .order-cell-meta.order-balance { font-weight:500; }
+  .order-desk .orders-table .client-cell .order-cell-meta { font-size:13px; line-height:18px; margin-block-start:2px; }
+  .order-desk .orders-table .order-deadline:has(.overdue,.today) { display:block; width:fit-content; max-width:100%; padding:2px 4px; border-radius:3px; font-weight:500; }
+  .order-desk .orders-table .order-deadline:has(.overdue) { background:#ffeef0; color:#af263a; }
+  .order-desk .orders-table .order-deadline:has(.today) { background:var(--warning-bg); }
+  .order-desk .orders-table :is(.stage-label,.stage-trigger) { line-height:17px; }
+  .order-desk .orders-table .stage-trigger > span { line-height:17px; }
+}
+@container order-queue (width >= 1160px) {
+  .order-desk .orders-table :is(td,th):first-child { padding-inline:15px 6px; }
+  .order-desk .orders-table th:not(:last-child) { padding-inline-end:8px; }
+}
+@container order-queue (width >= 1300px) {
+  .order-desk .orders-table td:first-child { padding-inline-end:15px; }
+  .order-desk .orders-table th:not(:first-child,:last-child) { padding-inline-end:20px; }
+  .order-desk .orders-table th[data-heading=kind] { padding-inline-end:10px; }
+  .order-desk .orders-table .order-deadline:has(.overdue,.today) { padding:3px 7px; }
+}

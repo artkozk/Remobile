@@ -43,8 +43,15 @@ async function check(browser, base, width, height) {
       const h1 = root.querySelector('h1');
       const filter = root.querySelector('#orders-filter-toggle')?.getBoundingClientRect();
       const columns = root.querySelector('.desk-column-menu summary')?.getBoundingClientRect();
-      if (filter && columns && Math.abs(filter.top + filter.bottom - columns.top - columns.bottom) > 2)
-        issues.push('column settings detached from filters');
+      const desktop = matchMedia('(min-width:1280px)').matches;
+      const reference = desktop ? root.querySelector('.orders-scroll')?.getBoundingClientRect() : filter;
+      if (reference && columns) {
+        const center = desktop ? reference.top + 20 : (reference.top + reference.bottom) / 2;
+        if (Math.abs(center - (columns.top + columns.bottom) / 2) > 1)
+          issues.push('column settings displaced from '+(desktop?'table header':'filters'));
+        if (desktop && Math.abs(reference.right - columns.right) > 2)
+          issues.push('column settings displaced from right edge');
+      }
       const issue = root.querySelector('.order-card-actions > [data-action=issue]');
       if (issue?.nextElementSibling && innerWidth <= 530) {
         const a = issue.getBoundingClientRect();

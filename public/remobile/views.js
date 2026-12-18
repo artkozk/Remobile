@@ -62,7 +62,8 @@ export function stockView(s,u){
     ${stockTabs.map(([key,label])=>`<button class="tab ${u.stockTab===key?'active':''}" data-action="stock-tab" data-tab="${key}" aria-pressed="${u.stockTab===key}">${label}<span>${key==='stock'?s.stock.length:s.movements.length}</span></button>`).join('')}</div>
     ${u.stockTab==='stock'?`<label class="check-line"><input id="low-filter" type="checkbox" ${u.low?'checked':''}>Низкий остаток</label>`:''}</div>
     ${u.stockTab==='movements'?movementTable(movements):s.stock.length?stockTable(withParts,rows):empty('Склад пока пуст','Добавьте поступление или примите поставку.')}
-    <dl class="stats-grid stock-summary">${stat('Стоимость остатков',rub(totals.value),'По закупочной цене')}${stat('Свободно',totals.free+' шт.')}
+    <h2 class="stock-summary-title" id="stock-summary-title">Весь склад</h2>
+    <dl class="stats-grid stock-summary" aria-labelledby="stock-summary-title">${stat('Стоимость остатков',rub(totals.value),'По закупочной цене')}${stat('Свободно',totals.free+' шт.')}
     ${stat('В резерве',totals.held+' шт.')}${stat('Требуют пополнения',totals.low)}</dl></section>`;
 }
 

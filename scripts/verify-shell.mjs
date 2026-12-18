@@ -79,7 +79,16 @@ try {
           const box=document.querySelector('#workspace-view').getBoundingClientRect();
           return [...document.querySelectorAll('.cash-balances,.payroll-summary,.stats-grid,.table-scroll')]
             .filter(el=>el.offsetWidth)
-            .some(el=>{const r=el.getBoundingClientRect();return Math.abs(r.x-box.x)>1||Math.abs(r.right-box.right)>1;});
+            .some(el=>{
+              const r=el.getBoundingClientRect();
+              const label=el.matches('.stock-summary')&&document.querySelector('#stock-summary-title')?.getBoundingClientRect();
+              if(label&&Math.abs(label.y-r.y)<1){
+                // The first cell now identifies the scope of the totals.
+                return Math.abs(label.x-box.x)>1||Math.abs(label.right-r.x)>1||
+                  Math.abs(label.bottom-r.bottom)>1||Math.abs(r.right-box.right)>1;
+              }
+              return Math.abs(r.x-box.x)>1||Math.abs(r.right-box.right)>1;
+            });
         });
         if(misaligned)reasons.push('summary/list width');
       }

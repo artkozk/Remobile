@@ -10,7 +10,7 @@ const withoutRepair=o=>['cancelled','lost'].includes(o.status);
 const cellClasses={date:'desk-order-date',fault:'fault-cell',customer:'client-cell',master:'desk-order-master',amount:'money'};
 const deskDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'});
 const deadlineDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeZone:'Europe/Moscow'});
-const deskMoney=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+const deskMoney=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2,trailingZeroDisplay:'stripIfInteger'});
 const dash='<span class="desk-empty-value">—</span>';
 
 function formatDate(value){
@@ -87,6 +87,29 @@ function orderRow(s,o,shownColumns,u,mobile='',nested={}){
     ${shownColumns.map(([key,label])=>`<td role="cell" data-column="${key}" class="${cellClasses[key]||''}"${key==='amount'&&o.priceConfirmed===false&&!amountPaid?' aria-label="Стоимость не указана"':''}><span class="desk-cell-label" aria-hidden="true">${label}</span><div class="desk-cell-value">${cell[key]}</div></td>`).join('')}${mobile}</tr>`;
 }
 
+// Count the same accessible, filtered rows as the list, before pagination.
+// Diagnostics uses the same visible stage as a newly accepted device.
+function stageTotals(rows){
+  const counts=new Map();
+  for(const order of rows){
+    const key=order.status==='diagnostics'?'new':order.status;
+    counts.set(key,(counts.get(key)||0)+1);
+  }
+  const labels={new:'Новые',repair:'В ремонте',ready:'Готовые',issued:'Выданные'};
+  const items=Object.entries(STATUS).filter(([key])=>counts.has(key)).map(([key,{tone,label}])=>
+    `<span class="desk-stage-total stage-${tone}">${e(labels[key]||label)} <b>${counts.get(key)}</b></span>`);
+  return items.length>1?`<div class="desk-stage-totals" role="group" aria-label="По статусам в этом списке">${items.join('')}</div>`:'';
+}
+
+// Never infer a branch from a single search hit or an incomplete history.
+// Only use a location visible to this session or the current explicit filter.
+function orderLocation(s,u){
+  if(u.location)return s.orders.some(o=>o.location===u.location)?u.location:'';
+  const first=s.orders[0]?.location;
+  if(!u.archiveReady||u.status==='deleted'||!first||s.orders.some(o=>o.location!==first))return '';
+  return first;
+}
+
 export function ordersView(s,u){
   const baseRows=filteredOrders(s,{...u,status:'all'});
   const rows=u.status==='deleted'?filteredOrders(s,u):filteredOrders({...s,orders:baseRows},{status:u.status}),offset=Math.min(Number(u.orderOffset||0),Math.max(0,Math.ceil(rows.length/100)-1)*100);
@@ -109,12 +132,13 @@ export function ordersView(s,u){
   if(filter==='due')tabs.push(['due','К получению',0]);
   if(s.deletedOrders?.length)tabs.push(['deleted','Удалённые',s.deletedOrders.length]);
   const archiveStatus=u.archiveReady?'':u.archiveError||'Загружаем историю заказов…';
+  const location=orderLocation(s,u);
   const header=`<div class="orders-titlebar">
-    <h1>Заказы</h1><p class="order-archive-status" role="status">${e(archiveStatus)}</p>${btn('export-orders',deskIcon('export')+'Экспорт','','ghost')}</div>`;
+    <h1>Заказы</h1><span class="queue-location" title="${e(location)}">${e(location)}</span><p class="order-archive-status" role="status">${e(archiveStatus)}</p>${btn('export-orders',deskIcon('export')+'Экспорт','','ghost')}</div>`;
   const toolbar=`<div class="orders-tools">${btn('intake',deskIcon('plus')+'Создать','','primary')}
-    <div class="search-field desk-search"${u.lookup?' data-lookup="true"':''}>${deskIcon('search')}<input id="main-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Поиск" value="${e(u.q)}" placeholder="Номер, клиент, модель" autocomplete="off">
+    <div class="search-field desk-search"${u.lookup?' data-lookup="true"':''}>${deskIcon('search')}<input id="main-search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-label="Поиск" value="${e(u.q)}" placeholder="Поиск..." title="Номер, клиент, телефон, устройство, серийный номер, работа или деталь" autocomplete="off">
       <button type="button" class="icon-button ghost desk-icon-button desk-search-clear" data-action="clear-order-search" aria-label="Очистить поле поиска">${deskIcon('close')}</button></div>
-    <div class="orders-tabs" data-order-tabs role="tablist" aria-label="Списки заказов">${tabs.map(([key,label,count])=>`<button type="button" role="tab" aria-selected="${filter===key}" data-action="status-filter" ${key==='repair'?'title="'+groupName+'"':''} data-status="${key}" class="orders-tab ${filter===key?'selected':''}">${label}${['ready','repair','deleted'].includes(key)?` <span class="desk-tab-count">${count}</span>`:''}<span class="desk-tab-indicator" aria-hidden="true"></span></button>`).join('')}</div>
+    <div class="orders-tabs" data-order-tabs role="tablist" aria-label="Списки заказов">${tabs.map(([key,label,count])=>`<button type="button" role="tab" aria-selected="${filter===key}" data-action="status-filter" ${key==='repair'?'title="'+groupName+'"':''} data-status="${key}" class="orders-tab ${filter===key?'selected':''}"><span class="orders-tab-name" data-name="${e(label)}">${label}</span>${['ready','repair','deleted'].includes(key)?` <span class="desk-tab-count">${count}</span>`:''}<span class="desk-tab-indicator" aria-hidden="true"></span></button>`).join('')}</div>
     <button type="button" id="orders-filter-toggle" class="btn ghost desk-filter" data-action="order-filters" aria-expanded="${!!u.showFilters}">${deskIcon('filter')}Фильтры${[u.stage,u.master,u.location,u.overdue].filter(Boolean).length?' · '+[u.stage,u.master,u.location,u.overdue].filter(Boolean).length:''}</button>
     ${columnMenu(preferences)}</div>`;
   const filters=orderFilters(s,u);
@@ -124,16 +148,19 @@ export function ordersView(s,u){
       const {width}=preferences[key];
       const flexible=width-compact;
       // Use available space for preferred widths first, then distribute extra space to long fields.
-      const fit=flexible?` + clamp(0px, (100cqw - ${compactWidth}px) * ${flexible/(preferredWidth-compactWidth)}, ${flexible}px)`:'';
-      const grow=width===initial&&weight?` + max(0px, (100cqw - ${preferredWidth}px) * ${weight/totalWeight})`:'';
-      return `<col data-heading="${key}" style="width:calc(${compact}px${fit}${grow})">`;
+      const available='100cqw - var(--column-rail, 0px)';
+      const fit=flexible?` + clamp(0px, (${available} - ${compactWidth}px) * ${flexible/(preferredWidth-compactWidth)}, ${flexible}px)`:'';
+      const grow=width===initial&&weight?` + max(0px, (${available} - ${preferredWidth}px) * ${weight/totalWeight})`:'';
+      const rail=key===shownColumns.at(-1)[0]?' + var(--column-rail, 0px)':'';
+      return `<col data-heading="${key}" style="width:calc(${compact}px${fit}${grow}${rail})">`;
     }).join('')}</colgroup>
     <thead role="rowgroup"><tr role="row">${shownColumns.map(([key,title])=>`<th role="columnheader" data-heading="${key}" scope="col"${key==='amount'?' class="money"':''}>${title}</th>`).join('')}</tr></thead>
     <tbody role="rowgroup">${shown.map((o,i)=>orderRow(s,o,shownColumns,u,summaries[i],nested)).join('')}</tbody></table></div>`
     :!u.archiveReady&&(['all','issued','cancelled'].includes(filter)||u.q)
       ?`<div class="panel-body desk-table-notice" aria-busy="${!u.archiveError}">${e(archiveStatus)}${u.archiveError?btn('refresh','Повторить','',''):''}</div>`
       :empty(u.q||u.master||u.location||u.stage||u.overdue?'Ничего не найдено':'Заказов в этом списке нет',u.q||u.master||u.location||u.stage||u.overdue?'Измените поиск или фильтр.':'',u.q?btn('clear-order-search','Очистить поиск','',''):'');
-  const pagination=`<div class="orders-footer"><span>Показано <b>${rows.length?offset+1:0}–${offset+shown.length}</b> из ${rows.length}</span><div>${offset?btn('orders-page','←',`data-offset="${offset-100}"`,'sm'):''}${offset+100<rows.length?btn('orders-page','→',`data-offset="${offset+100}"`,'sm'):''}</div></div>`;
-  return `<section class="orders-workspace">${header}${toolbar}${filters}
+  const summary=rows.length>100?`Показано <b>${offset+1}–${offset+shown.length}</b> из ${rows.length}`:`Всего заказов <b>${rows.length}</b>`;
+  const pagination=`<div class="orders-footer"><span>${summary}</span>${filter==='deleted'?'':stageTotals(rows)}<div class="orders-pages">${offset?btn('orders-page','←',`data-offset="${offset-100}" aria-label="Предыдущие заказы"`,'sm'):''}${offset+100<rows.length?btn('orders-page','→',`data-offset="${offset+100}" aria-label="Следующие заказы"`,'sm'):''}</div></div>`;
+  return `<section class="orders-workspace">${header}<div class="orders-controls">${toolbar}${filters}</div>
     <div class="desk-orders-results"><section class="orders-panel">${body}${pagination}</section></div></section>`;
 }
