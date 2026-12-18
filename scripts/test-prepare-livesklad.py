@@ -34,6 +34,37 @@ def refuses(fn):
     raise AssertionError('Expected invalid data')
 
 
+def check_confirmed_options(root):
+    root.mkdir()
+    headers = ['Номер заказа','Статус','Имя','Дата создания','Сумма заказа','Оплачено по заказу']
+    row = ['000123','Ждет запчасть','Проверка','17.12.2026',0,'4000,01']
+    order = book(root/'orders.xlsx', [headers,row])
+    entry = ['18.12.2026 10:00','4000,01','Аванс','0001']
+    headings = ['Дата','Сумма','Статья','Номер']
+    other = [*entry[:2], 'Оплата', entry[3]]
+    tx = book(root/'ledger.xlsx', [headings, entry, entry, other])
+    options = dict(open_advances=True, preserve_transactions=True)
+    files = dict(orders=order,transactions=tx)
+    refuses(lambda:review(files,open_advances=True))
+    refuses(lambda:review(files,preserve_transactions=True))
+    refuses(lambda:review(dict(orders=order), **options))
+    data, summary = review(files, **options)
+    orders, ledger = json.loads(data)['datasets']
+    deposit = orders['records'][0]['data']
+    assert deposit['paidKopeks'] == 400001 and not deposit['priceConfirmed']
+    assert deposit['agreedKopeks'] is None and deposit['laborKopeks'] == 0
+    assert deposit['sourceFields']['Сумма заказа'] == '0' and not deposit['paymentDeferred']
+    assert 'Нулевой итог до согласования при авансе — 1' in summary
+    assert ledger['expected'] == len(set(r['id'] for r in ledger['records'])) == 3
+    book(tx, [headings, other, entry, entry])
+    assert review(files, **options)[0] == data
+    for status, amount in [('Выдан',0),('Слился',0),('Без ремонта',0),('Ждет запчасть',4000)]:
+        book(order, [headers, [row[0],status,*row[2:4],amount,row[5]]])
+        refuses(lambda:review(files, **options))
+    book(order, [headers, row, row])
+    refuses(lambda:review(files, **options))
+
+
 def check_review(root):
     root.mkdir()
     files = dict(orders=root/'orders.xlsx', transactions=root/'transactions.xlsx', stock=root/'parts.xlsx')
@@ -228,5 +259,6 @@ with tempfile.TemporaryDirectory() as folder:
     refuses(lambda:prepare(source))
     subprocess.run(['node',str(here/'test-livesklad-interchange.mjs')],input=result,check=True)
     check_review(root/'review')
+    check_confirmed_options(root/'options')
     check_diagnostics(root/'diagnostics')
     print('Workbook safety: deterministic IDs, text codes, date and price rejection, duplicates, excluded field, no overwrite.')

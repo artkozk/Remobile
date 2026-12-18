@@ -202,7 +202,7 @@ def stamp(row, name):
     return at.astimezone(MOSCOW).isoformat(timespec='seconds')
 
 
-def order(r):
+def order(r, *, open_advances=False):
     number = required(r, 'Номер заказа')
     if len(number) > 60 or number.isdecimal() and int(number) > 999999999:
         raise Invalid('Проверьте номер заказа.')
@@ -218,6 +218,10 @@ def order(r):
     paid = money(r, 'Оплачено по заказу') if closed or r.get('Оплачено по заказу') else 0
     if total is None and closed:
         raise Invalid('Нет итоговой суммы закрытого заказа. Оценка не заменяет сумму заказа.')
+    if open_advances and not closed and total == 0 and paid > 0:
+        # A deposit while parts are on order is not the final price. Keep the
+        # literal zero in sourceFields and require agreement before issue.
+        total = None
     if total is not None and paid > total:
         raise Invalid('Оплата больше суммы заказа. Сверьте стоимость и внесённую оплату.')
     model, brand = r.get('Модель', ''), r.get('Марка', '')
@@ -258,12 +262,13 @@ def transaction(r):
     return doc, at, data, [doc, data['category'], data['recipient'], data['description']]
 
 
-def check_sheet(kind, path, check, dates):
+def check_sheet(kind, path, check, dates, *, history_notes=None, open_advances=False):
     build = {'orders': order, 'stock': stock, 'transactions': transaction}[kind]
     records, seen = [], {}
+    entries = [] if kind == 'transactions' and history_notes is not None else None
     for n, row, extra in sections(path, kind, check, dates):
         try:
-            code, sort_at, data, search = build(row)
+            code, sort_at, data, search = build(row, open_advances=open_advances) if kind == 'orders' else build(row)
             location = row.get('Локация', '')
             if kind == 'stock':
                 warehouse = row.get('Склад', '')
@@ -273,7 +278,7 @@ def check_sheet(kind, path, check, dates):
                 # A document can have several payments. Ambiguous identical rows need review.
                 identity.extend([sort_at, data['signedKopeks'], key(data['cashbox']), key(data['method'])])
             rid = 'ls-'+kind+'-'+digest(identity)
-            if rid in seen:
+            if rid in seen and entries is None:
                 check.reject(n, 'Повтор ключа. Сверьте обе строки.', seen[rid])
                 continue
             data.update(id=rid, location=location, sourceFields=row)
@@ -282,6 +287,8 @@ def check_sheet(kind, path, check, dates):
             if len(stringify(record).encode()) > 49000:
                 raise Invalid('Запись слишком большая. Проверьте длинные поля.')
             records.append(record)
+            if entries is not None:
+                entries.append((n, record))
             seen[rid] = n
             for field, cell in extra:
                 field.observe(cell)
@@ -289,10 +296,19 @@ def check_sheet(kind, path, check, dates):
             check.reject(n, str(exc))
     if not check.rows:
         raise Invalid(f'{SECTIONS[kind][0]} — в таблице нет данных.')
+    if entries is not None and not check.counts:
+        try:
+            from livesklad_history import preserve_transactions
+        except ImportError:
+            raise Invalid('Для сохранения кратности операций нужен модуль livesklad_history.py.') from None
+        records, notes = preserve_transactions(entries)
+        if len(records) != check.rows or len({r['id'] for r in records}) != check.rows:
+            raise Invalid('Не совпадает количество транзакций после проверки.')
+        history_notes.extend(notes)
     return records
 
 
-def prepare(files, *, review_dates=None):
+def prepare(files, *, review_dates=None, history_notes=None, open_advances=False):
     groups, checks = {}, {}
     for kind, path in files.items():
         if not path:
@@ -304,7 +320,8 @@ def prepare(files, *, review_dates=None):
             # fixed messages, counters and sheet row numbers.
             with warnings.catch_warnings():
                 warnings.filterwarnings('ignore', category=UserWarning, module=r'openpyxl(\.|$)')
-                groups[kind] = check_sheet(kind, path, check, dates)
+                groups[kind] = check_sheet(kind, path, check, dates, history_notes=history_notes,
+                                           open_advances=open_advances)
         except Invalid as exc:
             check.fatal = str(exc)
         except Exception:
@@ -314,7 +331,7 @@ def prepare(files, *, review_dates=None):
     # Never construct a partial package, including when a whole sheet failed
     # and is absent from groups. A corrected set has to pass in one run.
     if any(check.fatal or check.counts for check in checks.values()):
-        raise Invalid(summary_text(groups, review_dates or {}, checks))
+        raise Invalid(summary_text(groups, review_dates or {}, checks, preserved=history_notes is not None))
     datasets = []
     for kind, records in groups.items():
         records.sort(key=lambda r:r['id'])
@@ -392,11 +409,12 @@ def totals(kind, rows):
         yield 'Обороты могут включать переводы между кассами.'
 
 
-def summary_text(groups, dates, failed=None):
+def summary_text(groups, dates, failed=None, *, preserved=False):
     lines = []
     if failed:
         lines += ['Архив не создан. Исправьте ошибки во всех книгах и повторите проверку.',
-                  'Итоги предварительные. Учтены только проверенные строки, без повторов.']
+                  ('Итоги предварительные. В истории учтены все проверенные строки с их кратностью.'
+                   if preserved else 'Итоги предварительные. Учтены только проверенные строки, без повторов.')]
     lines += ['Сверка перед переносом. Последние даты по каждому полю, время московское.',
               'Даты записей не подтверждают время выгрузки. Сверьте его отдельно.']
     for kind, label in [('orders', 'Заказы'), ('stock', 'Остатки'), ('transactions', 'История транзакций')]:
@@ -425,12 +443,23 @@ def summary_text(groups, dates, failed=None):
     return '\n'.join(lines)
 
 
-def review(files):
+def review(files, *, preserve_transactions=False, open_advances=False):
     """Return unchanged archive bytes and a local summary without any row text."""
     dates = {}
-    content = prepare(files, review_dates=dates)
+    if preserve_transactions and not files.get('transactions'):
+        raise Invalid('Для сохранения кратности операций укажите книгу транзакций.')
+    if open_advances and not files.get('orders'):
+        raise Invalid('Для проверки открытых авансов укажите книгу заказов.')
+    notes = []
+    content = prepare(files, review_dates=dates, history_notes=notes if preserve_transactions else None,
+                      open_advances=open_advances)
     groups = {g['kind']: g['records'] for g in json.loads(content)['datasets']}
-    return content, summary_text(groups, dates)
+    if open_advances:
+        advances = [row['data'] for row in groups['orders'] if not row['data']['priceConfirmed']
+                    and row['data']['paidKopeks'] and row['data']['sourceFields'].get('Сумма заказа')]
+        notes.append(f'Нулевой итог до согласования при авансе — {len(advances)}. '
+                     f'Ранее внесено — {rubles(sum(o["paidKopeks"] for o in advances))}')
+    return content, '\n'.join([summary_text(groups, dates), *notes])
 
 
 def save(content, target):
@@ -454,10 +483,16 @@ def main():
     for field in SECTIONS:
         parser.add_argument('--'+field, type=Path, help=SECTIONS[field][0]+' (.xlsx)')
     parser.add_argument('--output', type=Path, help='Новый локальный JSON. По умолчанию только проверка.')
+    parser.add_argument('--preserve-transactions', action='store_true',
+                        help='Сохранить каждую строку сверенной книги транзакций, включая совпадающие операции.')
+    parser.add_argument('--open-advances', action='store_true',
+                        help='Для открытого ремонта с авансом и нулём в итоге оставить цену на согласование.')
     args = vars(parser.parse_args())
     target = args.pop('output')
+    preserve = args.pop('preserve_transactions')
+    advances = args.pop('open_advances')
     try:
-        content, summary = review(args)
+        content, summary = review(args, preserve_transactions=preserve, open_advances=advances)
         print(summary)
         print('SHA-256', hashlib.sha256(content).hexdigest())
         if target:
