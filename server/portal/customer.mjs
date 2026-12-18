@@ -155,8 +155,9 @@ export function createCustomerApi({db,sqlite,origin}){
       return json(orders.manage(action,url.searchParams.get('orderId'),user,verify));
     }
     if(request.method==='POST'&&['invite','revoke'].includes(action)){
-      const {orderId,revision}=await fields(request,['orderId','revision']);
-      return json(orders.manage(action,orderId,user,verify,revision));
+      const allowed=action==='invite'?['orderId','revision','archiveSummary']:['orderId','revision'];
+      const {orderId,revision,archiveSummary}=await fields(request,allowed);
+      return json(orders.manage(action,orderId,user,verify,revision,archiveSummary));
     }
     missing();
   }

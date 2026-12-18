@@ -18,14 +18,43 @@ function identity(order){
   return digest(JSON.stringify([order.id,order.number,order.createdAt,order.customer,order.phone||'']));
 }
 
-function publicOrder(order){
+function canShowArchive(order){
+  return Object.hasOwn(labels,order.status)&&!['cancelled','lost'].includes(order.status);
+}
+
+// Only these two worksheet cells are offered for staff review. Never copy a
+// source cell to a link by default, even when it happens to contain plain text.
+function archiveDraft(order){
+  if(order?.legacy!==true||!canShowArchive(order))return null;
+  const field=name=>typeof order.sourceFields?.[name]==='string'?order.sourceFields[name]:'';
+  const works=field('Выполненные работы'),parts=field('Установленные запчасти');
+  return works.trim()||parts.trim()?{works,parts}:null;
+}
+
+function reviewedSummary(order,summary){
+  if(summary===undefined)return null;
+  const valid=value=>typeof value==='string'&&value.length<=600&&!/\p{C}/u.test(value.replace(/[\t\n\r]/g,''));
+  if(!archiveDraft(order)||!summary||typeof summary!=='object'||Array.isArray(summary)||
+      Object.keys(summary).some(key=>key!=='works'&&key!=='parts')||!valid(summary.works)||!valid(summary.parts)||
+      !(summary.works.trim()||summary.parts.trim())){
+    fail(400,'Проверьте описание архивного ремонта. Заполните хотя бы одно поле, до 600 символов в каждом.');
+  }
+  return {works:summary.works.trim(),parts:summary.parts.trim()};
+}
+
+function publicOrder(order,row){
   const closedWithoutRepair=['cancelled','lost'].includes(order.status);
+  // Saved edits can turn a legacy order into its working LiveSklad copy.
+  // Keep the reviewed text on that same repair, never on a cancelled order.
+  const published=canShowArchive(order)&&(order.legacy===true||order.importSource==='LiveSklad')&&
+    (row.archive_works||row.archive_parts);
   const diagnostic=order.status==='cancelled'&&Boolean(order.returnedAt);
   const status=Object.hasOwn(labels,order.status)?order.status:'unknown';
   const amount=total(order);
   const confirmed=order.priceConfirmed!==false&&Number.isSafeInteger(amount)&&amount>=0&&
     (!closedWithoutRepair||diagnostic||order.legacy||order.importSource);
   const works=closedWithoutRepair&&!diagnostic?[]:orderWorkItems(order)
+    .filter(line=>!published||text(line.name)!=='Стоимость по архиву')
     .filter(line=>text(line.name)&&Number.isSafeInteger(line.quantity)&&line.quantity>0)
     .map(line=>({name:text(line.name),quantity:line.quantity}));
   const parts=closedWithoutRepair?[]:order.parts
@@ -35,6 +64,7 @@ function publicOrder(order){
     number:String(order.number),status,statusLabel:labels[status]||'Уточните статус в сервисе',
     createdAt:date(order.createdAt),readyAt:date(order.readyAt),issuedAt:date(order.issuedAt),
     totalKopeks:confirmed?amount:null,works,parts,
+    ...(published?{archiveSummary:{works:row.archive_works||'',parts:row.archive_parts||''}}:{}),
   };
 }
 
@@ -77,21 +107,21 @@ export function ordersFor(crm,sqlite,limit){
   const read=orderReader(crm);
   const link=sqlite.prepare('SELECT identity_digest,linked_at,account_id FROM customer_links WHERE order_id=?');
   const pending=sqlite.prepare('SELECT identity_digest,expires,digest FROM customer_invites WHERE order_id=? AND expires>?');
-  const access=sqlite.prepare('SELECT order_id,identity_digest FROM customer_links WHERE account_id=?');
+  const access=sqlite.prepare('SELECT order_id,identity_digest,archive_works,archive_parts FROM customer_links WHERE account_id=?');
   function devices(accountId){
     const links=access.all(accountId);
     const orders=read(links.map(row=>row.order_id));
     const groups=new Map();
     const matching=links.map(row=>{
       const order=orders.get(row.order_id);
-      return order&&identity(order)===row.identity_digest?order:null;
-    }).filter(Boolean).sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt));
-    for(const order of matching){
+      return order&&identity(order)===row.identity_digest?{order,row}:null;
+    }).filter(Boolean).sort((a,b)=>Date.parse(b.order.createdAt)-Date.parse(a.order.createdAt));
+    for(const {order,row} of matching){
       const serial=text(order.serial),device=text(order.device)||'Устройство';
       // Two identical models with no serial may belong to different devices.
       const key=serial?JSON.stringify([device.toLowerCase(),serial.toLowerCase()]):'order:'+order.id;
       if(!groups.has(key))groups.set(key,{device,serial,orders:[]});
-      groups.get(key).orders.push(publicOrder(order));
+      groups.get(key).orders.push(publicOrder(order,row));
     }
     return [...groups.values()];
   }
@@ -101,6 +131,7 @@ export function ordersFor(crm,sqlite,limit){
     const value=text(code);
     if(!/^[a-zA-Z0-9_-]{24}$/.test(value))codeInvalid();
     const key=digest(value);
+    sqlite.prepare('DELETE FROM customer_invites WHERE expires<=?').run(Date.now());
     const invite=sqlite.prepare('SELECT order_id,identity_digest FROM customer_invites WHERE digest=? AND expires>?')
       .get(key,Date.now());
     if(!invite)codeInvalid();
@@ -111,29 +142,32 @@ export function ordersFor(crm,sqlite,limit){
       if(!sqlite.prepare('SELECT 1 FROM customer_sessions WHERE digest=? AND account_id=? AND expires>?')
         .get(user.key,user.id,now))fail(401,'Войдите заново.');
       const row=sqlite.prepare(`DELETE FROM customer_invites WHERE digest=? AND expires>?
-        RETURNING order_id,identity_digest,issued_by`).get(key,now);
+        RETURNING order_id,identity_digest,issued_by,archive_works,archive_parts`).get(key,now);
       if(!row||link.get(row.order_id))codeInvalid();
-      sqlite.prepare(`INSERT INTO customer_links (order_id,identity_digest,account_id,linked_at,issued_by)
-        VALUES (?,?,?,?,?)`).run(row.order_id,row.identity_digest,user.id,now,row.issued_by);
+      sqlite.prepare(`INSERT INTO customer_links (order_id,identity_digest,account_id,linked_at,issued_by,archive_works,archive_parts)
+        VALUES (?,?,?,?,?,?,?)`).run(row.order_id,row.identity_digest,user.id,now,row.issued_by,row.archive_works,row.archive_parts);
     });
   }
   function status(id,order){
     const linked=link.get(id),invite=linked?null:pending.get(id,Date.now());
     const existing=linked||invite;
     const fingerprint=order?identity(order):null;
-    const revision=digest(JSON.stringify([id,fingerprint,linked?.linked_at,linked?.account_id,invite?.digest]));
+    const revision=digest(JSON.stringify([id,fingerprint,linked?.linked_at,linked?.account_id,invite?.digest,archiveDraft(order)]));
     const info={...noAccess,revision,identityDigest:fingerprint};
     if(!existing)return info;
     if(existing.identity_digest!==fingerprint)return {...info,state:'stale'};
     return linked?{...info,state:'linked',linkedAt:timestamp(linked.linked_at)}
       :{...info,state:'pending',expiresAt:timestamp(invite.expires)};
   }
-  function manage(action,id,user,verify,revision){
+  function manage(action,id,user,verify,revision,archiveSummary){
     if(!text(id)||id.length>150||text(id)!==id)fail(400,'Выберите заказ.');
     const order=read([id]).get(id);
     if(!order&&action!=='revoke')fail(404,'Заказ не найден.');
     verify();
-    if(action==='order')return status(id,order);
+    if(action==='order'){
+      const draft=archiveDraft(order);
+      return {...status(id,order),...(draft?{archiveDraft:draft}:{})};
+    }
     return transaction(sqlite,()=>{
       if(revision!==status(id,order).revision)fail(409,'Данные изменились. Обновите заказ и проверьте доступ.');
       if(action==='revoke'){
@@ -142,10 +176,11 @@ export function ordersFor(crm,sqlite,limit){
         return status(id,order);
       }
       if(link.get(id))fail(409,'Заказ уже привязан. Сначала отзовите доступ.');
+      const summary=reviewedSummary(order,archiveSummary);
       const now=Date.now(),expires=now+30*60*1000,code=randomBytes(18).toString('base64url');
       sqlite.prepare('DELETE FROM customer_invites WHERE expires<=? OR order_id=?').run(now,id);
-      sqlite.prepare(`INSERT INTO customer_invites (order_id,digest,identity_digest,expires,issued_by)
-        VALUES (?,?,?,?,?)`).run(id,digest(code),identity(order),expires,user.id);
+      sqlite.prepare(`INSERT INTO customer_invites (order_id,digest,identity_digest,expires,issued_by,archive_works,archive_parts)
+        VALUES (?,?,?,?,?,?,?)`).run(id,digest(code),identity(order),expires,user.id,summary?.works??null,summary?.parts??null);
       return {...status(id,order),code};
     });
   }

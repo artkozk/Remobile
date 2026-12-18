@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import {existsSync,mkdtempSync,rmdirSync,unlinkSync} from 'node:fs';
+import {existsSync,mkdtempSync,readdirSync,rmdirSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openDatabase} from '../server/self-host/database.mjs';
 import {emptyState,executeCommand} from '../server/domain.mjs';
 import {createCustomerApi,customerCookieName} from '../server/portal/customer.mjs';
+import {restore,snapshot} from './portal-backup.mjs';
 
 // A new pair of files, never the configured CRM. The site has its own read-only
 // connection and shares a separate portal file with the staff API.
@@ -49,7 +50,9 @@ async function inspect(response,status){
 }
 async function customer(action,body,cookie='',status=200,ip=alice,headers={}){
   const res=await site.handle(request(origin+'/api/customer/'+action,body,cookie,headers),ip);
-  return inspect(res,status);
+  const result=await inspect(res,status);
+  assert.ok(!/sourceFields|archiveDraft|INTERNAL-ARCHIVE/.test(JSON.stringify(result.data)));
+  return result;
 }
 async function employee(action,body,status=200,actor=manager,beforeCommit){
   const res=await crm.staff(request(office+'/api/portal/'+action,body),actor,beforeCommit);
@@ -70,7 +73,127 @@ const archive=(order,completed=1)=>{
     .run(order.id,run,order.createdAt,JSON.stringify(order));
 };
 
+function checkOldSchema(){
+  const sqlite=new DatabaseSync(':memory:');
+  try{
+    sqlite.exec(`CREATE TABLE customer_invites (order_id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL,
+      identity_digest TEXT NOT NULL, expires INTEGER NOT NULL, issued_by TEXT NOT NULL);
+      CREATE TABLE customer_links (order_id TEXT PRIMARY KEY, identity_digest TEXT NOT NULL, account_id TEXT NOT NULL,
+        linked_at INTEGER NOT NULL, issued_by TEXT NOT NULL);`);
+    sqlite.prepare('INSERT INTO customer_invites VALUES (?,?,?,?,?)').run('pending',randomUUID(),randomUUID(),Date.now()+60000,manager.id);
+    sqlite.prepare('INSERT INTO customer_links VALUES (?,?,?,?,?)').run('linked',randomUUID(),randomUUID(),Date.now(),manager.id);
+    for(let i=0;i<2;i++)createCustomerApi({db,sqlite,origin});
+    for(const table of ['customer_invites','customer_links']){
+      const {n}=sqlite.prepare('SELECT count(*) n FROM '+table+' WHERE archive_works IS NULL AND archive_parts IS NULL').get();
+      assert.equal(n,1);
+    }
+  }finally{sqlite.close();}
+}
+
+async function checkArchiveReview(template,state,liveId,cookie){
+  // Start a new test window after the separate throttling assertions above.
+  portalA.exec('UPDATE customer_attempts SET expires=0');
+  const orderId=randomUUID();
+  const sourceFields={'Выполненные работы':'Чистка, проверка INTERNAL-ARCHIVE','Установленные запчасти':'INTERNAL-ARCHIVE поставщик',
+    'Комментарий':privateMarker};
+  const order={...template,id:orderId,number:'0015',sourceFields,workName:'Стоимость по архиву',
+    parts:[],workLines:[],laborKopeks:template.agreedKopeks};
+  const archiveSummary={works:'Проверка разъёма, чистка\nЗамена шлейфа',parts:'Шлейф с разъёмом'};
+  archive(order);
+  const draft=await current(orderId);
+  assert.deepEqual(draft.archiveDraft,{works:sourceFields['Выполненные работы'],parts:sourceFields['Установленные запчасти']});
+  const proposal={orderId,revision:draft.revision,archiveSummary};
+  const blankId=randomUUID();
+  archive({...order,id:blankId,number:'0017',sourceFields:{'Выполненные работы':'  ','Установленные запчасти':null}});
+  const blank=await current(blankId);
+  assert.ok(!Object.hasOwn(blank,'archiveDraft'));
+  await employee('invite',{orderId:blankId,revision:blank.revision,archiveSummary},400);
+  for(const actor of [{...owner,scope:'own'},{...admin,enabled:false},{...manager,role:'technician'}]){
+    await employee('order?orderId='+orderId,undefined,403,actor);
+    await employee('invite',proposal,403,actor);
+  }
+  for(const status of ['cancelled','lost','live']){
+    const id=status==='live'?liveId:randomUUID();
+    if(status!=='live')archive({...order,id,status,number:status});
+    const access=await current(id);
+    assert.ok(!Object.hasOwn(access,'archiveDraft'));
+    await employee('invite',{orderId:id,revision:access.revision,archiveSummary},400);
+  }
+  sourceFields['Выполненные работы']+=' изменено';
+  db.sqlite.prepare('UPDATE remobile_legacy SET data=? WHERE id=?').run(JSON.stringify(order),orderId);
+  await employee('invite',proposal,409);
+  const revision=(await current(orderId)).revision;
+  for(const invalid of [null,[],{works:'Проверка'},{works:' ',parts:''},{works:12,parts:''},{works:'x'.repeat(601),parts:''},
+      {works:'',parts:'x'.repeat(601)},{...archiveSummary,parts:'bad\u0000data'},{...archiveSummary,sourceFields}]){
+    await employee('invite',{orderId,revision,archiveSummary:invalid},400);
+  }
+  await employee('revoke',{orderId,revision,archiveSummary},400);
+  const findOrder=data=>data.devices.flatMap(device=>device.orders).find(o=>o.number===order.number);
+  const first=await modify('invite',orderId);
+  assert.ok(!Object.hasOwn(first,'archiveDraft'));
+  const initial=findOrder((await customer('claim',{code:first.code},cookie,200,bob)).data);
+  assert.ok(!Object.hasOwn(initial,'archiveSummary'));
+  assert.equal(initial.works[0].name,order.workName);
+  await modify('revoke',orderId);
+  const issue=async summary=>employee('invite',{orderId,revision:(await current(orderId)).revision,archiveSummary:summary},200,admin);
+  const replaced=await issue({works:'',parts:'Я'.repeat(600)});
+  await modify('invite',orderId);
+  const readInvite=()=>portalA.prepare('SELECT archive_works,archive_parts FROM customer_invites WHERE order_id=?').get(orderId);
+  assert.ok(Object.values(readInvite()).every(value=>value===null));
+  await customer('claim',{code:replaced.code},cookie,400,bob);
+  const expired=await issue(archiveSummary);
+  portalA.prepare('UPDATE customer_invites SET expires=0 WHERE order_id=?').run(orderId);
+  await customer('claim',{code:expired.code},cookie,400,bob);
+  assert.equal(readInvite(),undefined);
+  const approved=await issue(archiveSummary);
+  assert.ok(!Object.hasOwn(approved,'archiveSummary'));
+  assert.deepEqual(Object.values(readInvite()),[archiveSummary.works,archiveSummary.parts]);
+  const receipt=findOrder((await customer('claim',{code:approved.code},cookie,200,bob)).data);
+  assert.equal(readInvite(),undefined);
+  assert.deepEqual(receipt.archiveSummary,archiveSummary);
+  assert.deepEqual(receipt.works,[]);
+  assert.deepEqual(receipt.parts,[]);
+  assert.equal(receipt.totalKopeks,order.agreedKopeks);
+  const pendingId=randomUUID();
+  archive({...order,id:pendingId,number:'0016'});
+  await employee('invite',{orderId:pendingId,revision:(await current(pendingId)).revision,archiveSummary},200,owner);
+  const original=db.sqlite.prepare("SELECT data FROM remobile_workspaces WHERE id='real'").get().data;
+  await snapshot(portalFile,dir);
+  const copy=join(dir,readdirSync(dir).find(name=>name.endsWith('.sqlite.gz'))),target=join(dir,'restored.sqlite');
+  try{
+    await restore(copy,target);
+    const restored=new DatabaseSync(target,{readOnly:true});
+    try{
+      assert.equal(restored.prepare('SELECT count(*) n FROM customer_invites').get().n,0);
+      assert.equal(restored.prepare('SELECT count(*) n FROM customer_feedback').get().n,2);
+      const saved=restored.prepare('SELECT archive_works,archive_parts FROM customer_links WHERE order_id=?').get(orderId);
+      assert.deepEqual(Object.values(saved),[archiveSummary.works,archiveSummary.parts]);
+    }finally{restored.close();}
+  }finally{
+    unlinkSync(copy);
+    if(existsSync(target))unlinkSync(target);
+  }
+  await modify('revoke',pendingId);
+  assert.equal(db.sqlite.prepare("SELECT data FROM remobile_workspaces WHERE id='real'").get().data,original);
+  const working={...order,legacy:false,importSource:'LiveSklad'};
+  delete working.sourceFields;
+  state.orders.push(working);
+  save(state);
+  assert.ok(!Object.hasOwn(await current(orderId),'archiveDraft'));
+  assert.deepEqual(findOrder(await session(cookie)).archiveSummary,archiveSummary);
+  working.status='cancelled';
+  save(state);
+  assert.ok(!Object.hasOwn(findOrder(await session(cookie)),'archiveSummary'));
+  working.status='issued';
+  working.customer='Другой получатель';
+  save(state);
+  assert.equal(findOrder(await session(cookie)),undefined);
+  await modify('revoke',orderId);
+  assert.ok(!portalA.prepare('SELECT 1 FROM customer_links WHERE order_id=?').get(orderId));
+}
+
 try{
+  checkOldSchema();
   assert.throws(()=>createCustomerApi({db,sqlite:db.sqlite,origin}));
   assert.throws(()=>siteApi('http://external.invalid'));
   assert.equal(portalA.prepare('PRAGMA foreign_keys').get().foreign_keys,1);
@@ -265,10 +388,11 @@ try{
   await employee('feedback',{id},200,owner);
   assert.equal((await employee('feedback?offset=1')).items[0].processedAt,processed.processedAt);
   assert.equal(portalA.prepare('SELECT processed_by FROM customer_feedback WHERE id=?').get(id).processed_by,admin.id);
+  await checkArchiveReview(oldOrder,state,never,userB.cookie);
   portalA.prepare('UPDATE customer_sessions SET expires=0').run();
   assert.equal((await session(userB.cookie)).user,null);
   assert.equal(count('customer_accounts'),2);
-  console.log('Customer API OK: isolated storage, two clients, staff permissions, current and archived repairs, one-time codes, races, sessions, throttling and feedback.');
+  console.log('Customer API OK: isolated storage, two clients, staff permissions, archived summaries, migration and restore, one-time codes, races, sessions, throttling and feedback.');
 }finally{
   portalA.close();portalB.close();crmReader.close();db.close();
   for(const file of [crmFile,portalFile])for(const suffix of ['','-wal','-shm']){

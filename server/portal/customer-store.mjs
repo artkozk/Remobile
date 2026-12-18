@@ -29,13 +29,14 @@ export function migrate(sqlite){
     CREATE INDEX IF NOT EXISTS customer_attempts_expiry ON customer_attempts(expires);
     CREATE TABLE IF NOT EXISTS customer_invites (
       order_id TEXT PRIMARY KEY NOT NULL, digest TEXT UNIQUE NOT NULL,
-      identity_digest TEXT NOT NULL, expires INTEGER NOT NULL, issued_by TEXT NOT NULL
+      identity_digest TEXT NOT NULL, expires INTEGER NOT NULL, issued_by TEXT NOT NULL,
+      archive_works TEXT, archive_parts TEXT
     );
     CREATE INDEX IF NOT EXISTS customer_invites_expiry ON customer_invites(expires);
     CREATE TABLE IF NOT EXISTS customer_links (
       order_id TEXT PRIMARY KEY NOT NULL, identity_digest TEXT NOT NULL,
       account_id TEXT NOT NULL REFERENCES customer_accounts(id) ON DELETE CASCADE,
-      linked_at INTEGER NOT NULL, issued_by TEXT NOT NULL
+      linked_at INTEGER NOT NULL, issued_by TEXT NOT NULL, archive_works TEXT, archive_parts TEXT
     );
     CREATE INDEX IF NOT EXISTS customer_links_user ON customer_links(account_id);
     CREATE TABLE IF NOT EXISTS customer_feedback (
@@ -49,6 +50,15 @@ export function migrate(sqlite){
     if(!sqlite.prepare('PRAGMA table_info(customer_accounts)').all().some(column=>column.name==='consent_at')){
       sqlite.exec('ALTER TABLE customer_accounts ADD COLUMN consent_at TEXT');
     }
+    // Both services may start together. Keep the schema check and ALTER under
+    // the same write lock. Existing codes and links remain unpublished (NULL).
+    for(const table of ['customer_invites','customer_links']){
+      const columns=sqlite.prepare('PRAGMA table_info('+table+')').all();
+      for(const field of ['archive_works','archive_parts']){
+        if(!columns.some(column=>column.name===field))sqlite.exec('ALTER TABLE '+table+' ADD COLUMN '+field+' TEXT');
+      }
+    }
+    sqlite.prepare('DELETE FROM customer_invites WHERE expires<=?').run(Date.now());
   });
 }
 
