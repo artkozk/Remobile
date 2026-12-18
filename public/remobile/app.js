@@ -149,8 +149,6 @@ function renderRegion(selector){
   if(!next)return;
   const scroll=stableScroll(current.querySelector('.table-scroll'));
   if(selector==='.orders-panel'){
-    const location=template.content.querySelector('.queue-location');
-    if(location)root.querySelector('.queue-location')?.replaceWith(location);
     const counts=template.content.querySelectorAll('.desk-tab-count');
     root.querySelectorAll('.desk-tab-count').forEach((el,i)=>{if(counts[i])el.textContent=counts[i].textContent;});
   }
@@ -189,7 +187,7 @@ function show(config){
   if(config.type==='picker'){publicResult=null;publicError='';}
   if(config.type==='attach'){
     const source=config.source==='stock'?state.stock:config.source==='supplier'?(publicResult?.offers||[]):state.catalog;
-    const part=source.find(item=>item.id===config.id);
+    const part=source.find(item=>item.id===config.id&&(!config.supplierId||item.supplierId===config.supplierId));
     config.part=part?structuredClone(part):null;
     if(part?.source==='public-live'||config.source==='supplier'){
       config.expectedPriceKopeks=part?.price;config.supplierId=part?.supplierId;config.query=part?.query||config.query;
@@ -483,7 +481,37 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='order-work-remove'){const d=await mutate('order.workRemove',{orderId:id,lineId},'Работа удалена');if(d)show({type:'order',id});}
   else if(a==='order-part-receive')show({type:a,id,lineId});
   else if(a==='order-restore'){const d=await mutate('order.restore',{orderId:id},'Заказ восстановлен');if(d)show({type:'order',id});}
-  else if(a==='supplier-search'||a==='supplier-more')await lookupSuppliers(el.dataset.query||ui.q,el.dataset.order||'',{fresh:a==='supplier-search',complete:a==='supplier-more'});
+  else if(a==='file-page'&&ui.page==='parts'){
+    ui.filePage=Number(el.dataset.page);
+    renderRegion('#catalog-ledger');
+    const ledger=root.querySelector('#catalog-ledger');
+    if(ledger){
+      const scroll=ledger.querySelector('.table-scroll');
+      if(scroll)scroll.scrollTop=0;
+      ledger.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+    }
+  }
+  else if(a==='catalog-source'){
+    const context=open?.type==='picker'?open:ui;
+    context.catalogSource=el.dataset.filter;
+    refreshQuotePrices();
+  }
+  else if(a==='picker-reset'){
+    const picker=open?.type==='picker',context=picker?open:ui,repeat=!!context.component;
+    Object.assign(context,{catalogSource:'',component:'',grade:'',frame:''});
+    if(picker){open.q='';renderDrawer();}
+    else{ui.detailSearch='';renderRegion('#parts-model');}
+    (picker?drawer:root).querySelector('#picker-search')?.focus({preventScroll:true});
+    if(repeat){
+      const order=picker?state.orders.find(o=>o.id===open.id):null;
+      void lookupSuppliers(order?.device||ui.q,order?.id||'');
+    }
+  }
+  else if(a==='supplier-search'||a==='supplier-more'){
+    // A refresh after expansion must not silently narrow the request to page one.
+    const complete=a==='supplier-more'||publicResult?.expanded||publicResult?.suppliers.some(s=>s.fetchedPages>1);
+    await lookupSuppliers(el.dataset.query||ui.q,el.dataset.order||'',{fresh:true,complete});
+  }
   else if(a==='supplier-price-accept'){if(open?.latestOffer){const allocation=drawer.querySelector('[name="saleKopeks"]');if(amount(allocation?.value)===open.expectedPriceKopeks)allocation.value=open.latestOffer.price/100;open.expectedPriceKopeks=open.latestOffer.price;open.part=open.latestOffer;open.latestOffer=null;
     const sourceLabel=drawer.querySelector('[data-supplier-price]');if(sourceLabel)sourceLabel.textContent=supplierPriceInfo(open.part);
     updateSplit();drawer.querySelector('.form-error').textContent='Новая закупочная цена принята. Проверьте стоимость ремонта и сохраните.';}}
@@ -511,7 +539,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='payroll-add-line'){const draft=readPayrollDraft(drawer.querySelector('#payroll-form'));if(draft.length>=30){toast('Можно добавить до 30 работ.',true);return;}draft.push({id:'',employee:'',workName:'',method:'percent',rate:'',baseKopeks:'',amountKopeks:''});open.draft=draft;renderDrawer();}
   else if(a==='payroll-remove-line'){const draft=readPayrollDraft(drawer.querySelector('#payroll-form'));draft.splice(Number(el.dataset.index),1);open.draft=draft;renderDrawer();}
   else if(a==='order-stock-receipt')show({type:a,id});
-  else if(a==='order-parts'){const order=state.orders.find(item=>item.id===id);show({type:'picker',id,q:'',component:order?.serviceId||''});}else if(a==='show-suppliers'){open.showSuppliers=true;renderDrawer();}else if(a==='part-select')show({type:'attach',id,source,orderId:''});else if(a==='attach-form')show({type:'attach',id,source,orderId});
+  else if(a==='order-parts'){const order=state.orders.find(item=>item.id===id);show({type:'picker',id,q:'',component:order?.serviceId==='other'?'':order?.serviceId||''});}else if(a==='show-suppliers'){open.showSuppliers=true;renderDrawer();}else if(a==='part-select')show({type:'attach',id,source,orderId:''});else if(a==='attach-form')show({type:'attach',id,source,orderId});
   else if(a==='remove-part'){const d=await mutate('order.removePart',{orderId:id,lineId},'Деталь удалена из заказа');if(d)show({type:'order',id});}
   else if(a==='stock-intake')show({type:'stock-intake'});else if(a==='stock-detail')show({type:'stock',id});else if(a==='stock-writeoff')show({type:'writeoff',id});
   else if(a==='purchase-checkout')show({type:'procurement',id});
@@ -788,8 +816,9 @@ function refreshQuotePrices(){
   }));
   applyAccess(next,ui.session);
   if(next)prepareTables(next);
-  applyScroll(next?.querySelector('.quotes-scroll'),position);
+  if(target.dataset.catalog===next?.dataset.catalog)applyScroll(next?.querySelector('.quotes-scroll'),position);
   if(focus){
+    if(focus.id==='picker-source'){next?.querySelector('#picker-source')?.focus({preventScroll:true});return;}
     const same=[...(next?.querySelectorAll('button,a')||[])].find(el=>
       el.dataset.id===focus.dataset.id&&el.dataset.action===focus.dataset.action&&el.textContent===focus.textContent);
     same?.focus({preventScroll:true});
@@ -807,7 +836,7 @@ async function lookupSuppliers(query,orderId='',{fresh=false,complete=false}={})
   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(complete?35000:17000)]);
   const suppliers=[['smart48','Smart48'],['liberti','Liberty Parts']];
   const results=[];
-  publicResult=ui.publicResult={offers:[],suppliers:[]};
+  publicResult=ui.publicResult={offers:[],suppliers:[],expanded:!!complete};
   publicLoading=ui.publicLoading=true;publicError=ui.publicError='';
   refreshQuotePrices();
   await Promise.all(suppliers.map(async ([id,label])=>{
@@ -821,7 +850,7 @@ async function lookupSuppliers(query,orderId='',{fresh=false,complete=false}={})
       results.push({offers:[],suppliers:[{supplierId:id,supplier:label,status:'error'}]});
     }
     if(request!==supplierRequest||controller.signal.aborted)return;
-    publicResult=ui.publicResult={offers:results.flatMap(result=>result.offers),suppliers:results.flatMap(result=>result.suppliers)};
+    publicResult=ui.publicResult={offers:results.flatMap(result=>result.offers),suppliers:results.flatMap(result=>result.suppliers),expanded:!!complete};
     publicLoading=ui.publicLoading=results.length<suppliers.length;
     refreshQuotePrices();
   }));
@@ -833,17 +862,30 @@ async function lookupSuppliers(query,orderId='',{fresh=false,complete=false}={})
 }
 document.addEventListener('input',event=>{
   const target=event.target,context=open?.type==='picker'?open:ui.page==='parts'&&!dialog.open?ui:null;if(!context)return;
+  if(target.id==='file-query'){
+    ui.fileQuery=target.value;ui.filePage=0;
+    renderRegion('#catalog-ledger');
+    const scroll=root.querySelector('#catalog-ledger .table-scroll');
+    if(scroll)scroll.scrollTop=0;
+    return;
+  }
   if(target.id==='quote-labor'){if(target.value==='')delete context.quoteLaborKopeks;else{const value=Number(target.value.replace(',','.'));if(Number.isFinite(value)&&value>=0)context.quoteLaborKopeks=Math.round(value*100);}refreshQuotePrices();}
   if(target.id==='picker-search'){if(context===ui)ui.detailSearch=target.value;else open.q=target.value;clearTimeout(searchTimer);searchTimer=setTimeout(refreshQuotePrices,120);}
   if(target.id==='main-search'&&context===ui){
     stopSupplierRequest();publicResult=ui.publicResult=null;publicError=ui.publicError='';
+    let model='';
+    try{model=canonicalDevice(ui.q);}catch{ /* Wait for a complete model. */ }
+    if(model!==ui.partsModel){
+      Object.assign(ui,{partsModel:model,component:'',catalogSource:'',grade:'',frame:'',detailSearch:''});
+      delete ui.quoteLaborKopeks;
+    }
     supplierTimer=setTimeout(()=>{if(ui.page==='parts'&&!dialog.open&&ui.q.length>=2)void lookupSuppliers(ui.q);},300);
   }
 });
 document.addEventListener('change',event=>{
   const context=open?.type==='picker'?open:ui.page==='parts'&&!dialog.open?ui:null;
   if(!context)return;
-  const key=({'picker-component':'component','picker-grade':'grade','picker-frame':'frame'})[event.target.id];
+  const key=({'picker-component':'component','picker-grade':'grade','picker-frame':'frame','picker-source':'catalogSource'})[event.target.id];
   if(!key)return;
   context[key]=event.target.value;
   if(key==='component'){
