@@ -14,10 +14,17 @@ function receiveAction(b){
 }
 
 export function purchasesView(s,u){
+  const query=String(u.q??'').trim();
+  // A copied document number must not match a supplier's reference or a SKU.
+  const direct=query.match(/^З\s*[\p{Pd}−]\s*(\d+)$/iu)?.[1].replace(/^0+(?=\d)/,'');
+  const text=norm(query);
   const rows=s.purchases.filter(b=>{
     const due=['ordered','partial','received'].includes(b.status)&&purchaseTotal(b)>purchasePaid(s,b.id);
     const matches=u.purchaseStatus==='due'&&due||u.purchaseStatus==='all'||u.purchaseStatus===b.status||u.purchaseStatus==='active'&&['draft','ordered','partial'].includes(b.status);
-    return matches&&norm([b.supplier,b.reference,b.number,...b.lines.map(line=>line.name)].join(' ')).includes(norm(u.q));
+    if(!matches)return false;
+    if(direct!==undefined)return String(b.number)===direct;
+    return norm([b.supplier,b.reference,b.number,...b.lines.map(line=>line.name)].join(' ')).includes(text)
+      ||b.lines.some(line=>norm(line.sku).includes(text));
   });
   const tabs=[['active','Активные'],['draft','Черновики'],...(u.purchaseStatus==='due'?[['due','К оплате']]:[]),['received','Полученные'],['all','Все закупки']];
   return pageHeading('Закупки','')+`
