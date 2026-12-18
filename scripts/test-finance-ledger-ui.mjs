@@ -33,6 +33,7 @@ async function open(browser,width){
   const session=userSession({id:'owner',name:'Владелец',role:'owner',scope:'all'},{masters:()=>[]});
   const state={...emptyState(),legacyCounts:{transactions:3},transactions:structuredClone(current)};
   const phone=width<600,requests=[];
+  let denyRefresh=false;
   const page=await browser.newPage({viewport:{width,height:phone?844:1050},isMobile:phone,hasTouch:phone,
     locale:'ru-RU',timezoneId:'Europe/Moscow',serviceWorkers:'block',reducedMotion:'reduce'});
   page.setDefaultTimeout(4500);
@@ -44,6 +45,10 @@ async function open(browser,width){
       assert.equal(url.origin,origin);
       if(url.pathname==='/api/workspace'){
         const history=url.searchParams.get('view')==='history';
+        if(denyRefresh&&!url.searchParams.has('view')){
+          denyRefresh=false;
+          return route.fulfill({status:503,json:{error:'Учебный сбой обновления'}});
+        }
         return route.fulfill({json:workspaceResponse({state,revision:7},session,history)});
       }
       if(url.pathname==='/api/finance/history'){
@@ -72,7 +77,7 @@ async function open(browser,width){
     if(phone)await press(page.locator('[data-action=mobile]:visible').first());
     await press(page.locator('nav [data-action=finance-section][data-tab='+tab+']:visible').first());
   }
-  return {page,requests,press,navigate};
+  return {page,requests,press,navigate,failRefresh:()=>{denyRefresh=true;}};
 }
 
 async function measure(page,section,selector,maxWidth){
@@ -97,7 +102,7 @@ async function measure(page,section,selector,maxWidth){
 }
 
 async function review(browser,width){
-  const {page,requests,press,navigate}=await open(browser,width);
+  const {page,requests,press,navigate,failRefresh}=await open(browser,width);
   const view=page.locator('#workspace-view');
   const source=id=>'[data-action=archive-record][data-id="'+id+'"]';
   const recent=view.locator('.cash-workspace');
@@ -140,6 +145,20 @@ async function review(browser,width){
   await expectRows(current);
   await select('source','legacy');
   await expectRows(legacy);
+  if(width>600){
+    failRefresh();
+    const refresh=page.locator('[data-action=refresh]:visible').first();
+    await press(refresh);
+    await page.getByText('Учебный сбой обновления').waitFor();
+    await press(page.locator('[data-action=export-finance]'));
+    await page.getByText(/Для полной выгрузки/).waitFor();
+    await expectRows(legacy);
+    await press(refresh);
+    await page.getByText('Общая база обновлена').waitFor();
+    await journal.locator(source(wage.id)).waitFor();
+    assert.equal(await page.locator('#finance-source').inputValue(),'legacy');
+    await expectRows(legacy);
+  }
   assert.equal(await journal.locator('[data-action=finance-reverse]').count(),0);
   await select('direction','in');
   await expectRows([income]);

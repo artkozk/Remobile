@@ -81,10 +81,13 @@ function toast(message,error=false){const el=document.createElement('div');el.cl
 async function api(options={},query=''){const res=await apiFetch('/api/workspace?mode='+mode+query,{cache:'no-store',...options});let data;try{data=await res.json();}catch{throw new Error('Сервер не вернул данные. Проверьте подключение и обновите страницу.');}if(res.status===401){throw new Error('Войдите заново.');}if(data.session)ui.session=data.session;if(res.status===409&&data.state){state=data.state;revision=data.revision;ui.archiveReady=true;render(true);throw new Error('Данные изменились у другого сотрудника. База обновлена. Проверьте данные и повторите действие.');}if(!res.ok)throw Object.assign(new Error(data.error||'Не удалось выполнить действие.'),{code:data.code,latestOffer:data.latestOffer,latestPriceKopeks:data.latestPriceKopeks});return data;}
 async function load(){
   const version=++loadVersion,initial=mode==='real'&&!state;
-  historyFetch?.abort();clearLedger();
+  historyFetch?.abort();
   try{
     const d=await api({},initial?'&view=active':'');
     if(version!==loadVersion)return;
+    // Replace both data sources together. A failed refresh must not silently
+    // export a shorter list than the one the operator is still looking at.
+    clearLedger(false);
     state=d.state;revision=d.revision;loadError='';ui.archiveReady=!initial;ui.archiveError='';
     render(Boolean(renderedPage));
     if(initial)requestAnimationFrame(()=>setTimeout(()=>void loadHistory(version),100));
@@ -120,10 +123,10 @@ function stableScroll(element){
 }
 function applyScroll(element,position){if(element&&position){element.scrollLeft=position[0];element.scrollTop=position[1];}}
 let ledgerFetch;
-function clearLedger(){
+function clearLedger(resetFilters=true){
   ledgerFetch?.abort();ledgerFetch=null;
   ui.ledger=null;ui.ledgerError=false;ui.ledgerLoading=false;
-  ui.financeSource='';ui.financeCategory='';ui.financePage=0;
+  if(resetFilters){ui.financeSource='';ui.financeCategory='';ui.financePage=0;}
 }
 function needsLedger(){
   return mode==='real'&&['finance','payroll'].includes(ui.page)&&canPage(ui.session,'finance')&&state?.legacyCounts?.transactions>0;
@@ -693,7 +696,9 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='export-orders')csvDownload('Remobile-заказы.csv',[['Заказ','Дата','Клиент','Телефон','Устройство','Неисправность','Статус','Мастер','Сумма, ₽','Оплачено, ₽'],...filteredOrders(state,ui).map(o=>[o.number,o.createdAt,o.customer,o.phone,o.device,o.fault,STATUS[o.status].label,o.master,total(o)/100,paid(state,o.id)/100])]);
   else if(a==='export-stock')csvDownload('Remobile-склад.csv',[['Артикул','Деталь','Модель','Остаток','Доступно','Закупка, ₽','Расположение'],...state.stock.map(p=>[p.sku,p.name,p.model,p.quantity,available(state,p),p.unitCost/100,p.location])]);
   else if(a==='export-finance'){
-    if(ui.ledgerLoading||ui.ledgerError)return;
+    if(loadError||ui.ledgerLoading||ui.ledgerError||needsLedger()&&!ui.ledger){
+      toast('Для полной выгрузки обновите базу и дождитесь загрузки истории.',true);return;
+    }
     csvDownload('Remobile-финансы.csv',[['Дата','Назначение','Статья','Касса','Направление','Сумма, ₽','Источник','Документ','Получатель'],
       ...focusedTransactions(state,ui).map(t=>[t.at,t.description,t.category,t.legacy?accountLabel(t):t.account,t.direction,t.amount/100,
         t.legacy?'Лайвсклад':'Remobile',t.document||'',t.recipient||''])]);
