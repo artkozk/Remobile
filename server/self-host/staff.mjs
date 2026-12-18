@@ -30,18 +30,37 @@ export function createStaff(sqlite,ownerUsername){
   const fetchName=sqlite.prepare('SELECT '+fields+',password_hash AS hash FROM remobile_staff WHERE username=?');
   const byId=id=>fetchId.get(id);
   const byUsername=user=>nameKey(user)===loginKey?null:fetchName.get(nameKey(user));
+  const ownerAmbiguous=()=>Boolean(fetchName.get(loginKey));
   const masters=()=>sqlite.prepare("SELECT name FROM remobile_staff WHERE enabled=1 AND role='technician' ORDER BY name_key").all().map(row=>row.name);
+
+  function profile(body,id='',owner=false){
+    const role=body.role;
+    if(!roles.includes(role))throw new StaffError('Выберите роль сотрудника.');
+    const name=typeof body.name==='string'?body.name.normalize('NFKC').trim().replace(/\s+/gu,' '):'';
+    const key=nameKey(name);
+    if(!key||key==='не назначен'||name.length>100||/[,\p{C}]/u.test(name))throw new StaffError('Укажите имя до 100 символов без запятой.');
+    const pending=sqlite.prepare('SELECT 1 FROM remobile_staff_invitations WHERE name_key=? AND expires>?').get(key,Date.now());
+    if(pending&&owner){
+      throw new StaffError('Для этого имени уже есть приглашение. Используйте другое имя или отмените приглашение.');
+    }
+    if(pending||sqlite.prepare('SELECT id FROM remobile_staff WHERE name_key=? AND id<>?').get(key,id)){
+      throw new StaffError('Имя уже занято. Добавьте фамилию, чтобы не перепутать заказы.');
+    }
+    const scope=role==='technician'?body.scope??'own':'all';
+    if(!['own','all'].includes(scope))throw new StaffError('Выберите доступ к заказам.');
+    return {name,key,role,scope};
+  }
 
   function list(actor){
     if(!privileged(actor))forbidden();
     const counts=new Map(sqlite.prepare('SELECT account_id,count(*) AS n FROM remobile_sessions WHERE expires>? GROUP BY account_id').all(Date.now()).map(row=>[row.account_id,row.n]));
     const users=[{id:'owner',username:ownerUsername,name:'Владелец',role:'owner',enabled:true,scope:'all',revision:0},
       ...sqlite.prepare('SELECT '+fields+' FROM remobile_staff ORDER BY enabled DESC,name_key').all()];
-    const history=sqlite.prepare('SELECT actor,username,action,role,scope,at FROM remobile_staff_log ORDER BY id DESC LIMIT 20').all();
+    const history=sqlite.prepare("SELECT actor,username,action,role,scope,at FROM remobile_staff_log WHERE ?='owner' OR action NOT IN ('invite','cancelInvite') ORDER BY id DESC LIMIT 20").all(actor.role);
     return {users:users.map(user=>({...user,enabled:Boolean(user.enabled),sessions:counts.get(user.id)||0})),history};
   }
 
-  function change(actor,body){
+  function change(actor,body,{registration=false}={}){
     if(!privileged(actor))forbidden();
     if(!body||!['create','update','disable','enable','revoke'].includes(body.action)){
       throw new StaffError('Выберите действие с сотрудником.');
@@ -59,16 +78,6 @@ export function createStaff(sqlite,ownerUsername){
     }
     if(username===loginKey||create&&byUsername(username))throw new StaffError('Этот логин уже занят.');
     if(!create&&body.username!==undefined&&body.username!==prev.username)throw new StaffError('Логин нельзя изменить.');
-    const role=edit?body.role:prev.role;
-    if(!roles.includes(role))throw new StaffError('Выберите роль сотрудника.');
-    const name=edit&&typeof body.name==='string'?body.name.normalize('NFKC').trim().replace(/\s+/gu,' '):edit?'':prev.name;
-    const key=nameKey(name);
-    if(!key||key==='не назначен'||name.length>100||/[,\p{C}]/u.test(name))throw new StaffError('Укажите имя до 100 символов без запятой.');
-    if(sqlite.prepare('SELECT id FROM remobile_staff WHERE name_key=? AND id<>?').get(key,id)){
-      throw new StaffError('Имя уже занято. Добавьте фамилию, чтобы не перепутать заказы.');
-    }
-    const scope=!edit?prev.scope:role==='technician'?body.scope??'own':'all';
-    if(!['own','all'].includes(scope))throw new StaffError('Выберите доступ к заказам.');
     const enabled=action==='disable'?0:action==='enable'||create?1:prev.enabled;
     const reset=create||action==='update'&&body.password!==undefined&&body.password!=='';
     const hash=reset?credentials(body):prev.hash;
@@ -76,6 +85,7 @@ export function createStaff(sqlite,ownerUsername){
     // Synchronous savepoint keeps account, revoked sessions and audit trail together.
     sqlite.exec('SAVEPOINT staff_change');
     try{
+      const {name,key,role,scope}=profile(edit?body:prev,id,actor.role==='owner');
       if(create){
         sqlite.prepare('INSERT INTO remobile_staff (id,username,name,name_key,role,scope,password_hash,updated_at) VALUES (?,?,?,?,?,?,?,?)')
           .run(id,username,name,key,role,scope,hash,at);
@@ -86,13 +96,13 @@ export function createStaff(sqlite,ownerUsername){
         sqlite.prepare('DELETE FROM remobile_sessions WHERE account_id=?').run(id);
       }
       sqlite.prepare('INSERT INTO remobile_staff_log (actor,username,action,role,scope,at) VALUES (?,?,?,?,?,?)')
-        .run(actor.username,username,reset&&!create?'reset':action,role,scope,at);
+        .run(registration?username:actor.username,username,registration?'register':reset&&!create?'reset':action,role,scope,at);
       sqlite.exec('RELEASE staff_change');
     }catch(error){
       sqlite.exec('ROLLBACK TO staff_change; RELEASE staff_change');
       throw error;
     }
-    return {id,...list(actor)};
+    return registration?{id}:{id,...list(actor)};
   }
-  return {byId,byUsername,masters,list,change};
+  return {byId,byUsername,ownerAmbiguous,masters,list,profile,change};
 }

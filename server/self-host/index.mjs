@@ -23,11 +23,13 @@ import {periodFor,summarizePeriods} from '../../public/remobile/report-data.js';
 import {preparePurchase} from '../procurement.mjs';
 import {readJSON,json} from '../http.mjs';
 import {startBridge} from './bridge.mjs';
+import {createInvitations} from './invitations.mjs';
+import {loginPage} from './login-page.mjs';
 const root=fileURLToPath(new URL('../../public/',import.meta.url));
-const loginPage=`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Вход · Remobile</title><link rel="stylesheet" href="/remobile/styles.css"><link rel="stylesheet" href="/remobile/workspace.css"><body><main class="login-shell"><form id="login-form" method="post" action="/api/login"><h1><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24">Remobile</h1><label class="field"><span>Имя пользователя</span><input name="username" autocomplete="username" required></label><label class="field"><span>Пароль</span><input name="password" type="password" autocomplete="current-password" required></label><p id="login-error" role="alert"></p><button class="btn primary" type="submit">Войти</button></form></main><script type="module" src="/remobile/login.js"></script></body></html>`;
 export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin,localOnly=false}){
   const staff=createStaff(db.sqlite,username);
   const auth=createAuth({username,hash,secret,staff,sqlite:db.sqlite,clientOrigin:localOnly?origin:'',secure:origin.startsWith('https:')});
+  const invitations=createInvitations({sqlite:db.sqlite,staff,username,hash,secret});
   return async function handle(request,{ip='local'}={}){
     const origin=getOrigin();
     const url=new URL(request.url),path=url.pathname,mode=url.searchParams.get('mode')||'real';
@@ -40,13 +42,17 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
         if(result.cookie)response.headers.set('Set-Cookie',result.cookie);
         return response;
       }
+      if(path==='/api/register'&&request.method==='POST'){
+        if(url.search&&url.search!=='?mode=real')throw new StaffError('Регистрация доступна только в рабочей базе.');
+        return json(invitations.register(await readJSON(request,5000),ip));
+      }
       if(path==='/api/logout'&&request.method==='POST'){
         if(!auth.logout(request)&&localOnly)return json({error:'Войдите заново.',code:'sign_in_required'},401);
         const response=json({ok:true});
         response.headers.set('Set-Cookie',auth.logoutCookie);
         return response;
       }
-      const publicAsset=['/remobile/styles.css','/remobile/workspace.css','/remobile/http-client.js','/remobile/login.js','/remobile/logo.svg',
+      const publicAsset=['/remobile/login.css','/remobile/styles.css','/remobile/workspace.css','/remobile/http-client.js','/remobile/login.js','/remobile/logo.svg',
         '/remobile/roboto-cyrillic.woff2','/remobile/roboto-latin.woff2','/remobile/roboto-latin-ext.woff2',
         '/fonts/inter-latin.woff2','/fonts/inter-latin-ext.woff2','/fonts/inter-cyrillic.woff2'].includes(path);
       if(path==='/login')return new Response(loginPage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
@@ -75,6 +81,12 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
           beforeCommit();
           return json(result);
         }
+        return json({error:'Действие не поддерживается.'},405);
+      }
+      if(path==='/api/staff/invitations'){
+        if(url.search&&url.search!=='?mode=real')throw new StaffError('Приглашения доступны только в рабочей базе.');
+        if(request.method==='GET')return json(invitations.list(user));
+        if(request.method==='POST')return json(invitations.change(user,await readBody(5000)));
         return json({error:'Действие не поддерживается.'},405);
       }
       if(path==='/api/staff'){

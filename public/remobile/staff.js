@@ -59,7 +59,7 @@ export function mountStaff(view,session,{toast,mode,onChange}){
   const panel=view.querySelector('#staff-panel');
   if(!panel||!session||!canPage(session,'settings'))return;
   panel.className='staff-panel panel settings-layout spaced';
-  if(mode==='demo'){
+  if(mode!=='real'){
     panel.innerHTML='<h2>Сотрудники</h2><p class="muted">Управление доступом доступно только в рабочей базе.</p>';
     return;
   }
@@ -67,7 +67,7 @@ export function mountStaff(view,session,{toast,mode,onChange}){
 }
 
 
-const changes={create:'Добавлен',update:'Изменены права или имя',reset:'Изменены данные и пароль',revoke:'Завершены сеансы',disable:'Доступ закрыт',enable:'Доступ открыт'};
+const changes={invite:'Выдано приглашение',cancelInvite:'Приглашение отменено',register:'Регистрация по приглашению',create:'Добавлен',update:'Изменены права или имя',reset:'Изменены данные и пароль',revoke:'Завершены сеансы',disable:'Доступ закрыт',enable:'Доступ открыт'};
 const messages={create:'Сотрудник добавлен',update:'Данные сотрудника сохранены',disable:'Доступ закрыт',enable:'Доступ открыт',revoke:'Сеансы завершены'};
 const hints={
   technician:'Меняет этап ремонта, добавляет комментарии, работы и детали. Видит остатки и прайсы. Без контактов клиента, оплат и выдачи.',
@@ -75,8 +75,9 @@ const hints={
   admin:'Получает полный доступ к данным сервиса, финансам, импорту и экспорту. Управляет приёмщиками и мастерами.',
 };
 
-async function staffRequest(body){
-  const res=await apiFetch('/api/staff',{cache:'no-store',...(body?{
+const invitationPath='/api/staff/invitations';
+async function staffRequest(body,path='/api/staff'){
+  const res=await apiFetch(path,{cache:'no-store',...(body?{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
   }:{})});
   if(res.status===401){throw new Error('Войдите заново.');}
@@ -99,26 +100,27 @@ function staffRow(user,session){
   </li>`;
 }
 
-function editForm(user,session){
+function editForm(user,session,invite=false){
   const roles=session.role==='owner'?['technician','manager','admin']:['technician','manager'];
   const role=user?.role||'technician';
   const scope=user?.role==='technician'?user.scope:'own';
   const toggle=user?.enabled?'disable':'enable';
   return `<form id="staff-form" autocomplete="off">
-    <h3>${user?'Изменить сотрудника':'Новый сотрудник'}</h3>
+    <h3>${invite?'Пригласить сотрудника':user?'Изменить сотрудника':'Новый сотрудник'}</h3>
+    ${invite?'<p>Сотрудник сам задаст логин и пароль. Одноразовый код действует 24 часа.</p>':''}
     <div class="form-grid">
       <label class="field"><span>Имя в заказах</span><input name="name" value="${e(user?.name)}" maxlength="100" placeholder="Имя и фамилия" required></label>
-      <label class="field"><span>Логин</span><input name="username" value="${e(user?.username)}" minlength="3" maxlength="100" autocomplete="off" spellcheck="false" ${user?'readonly':'required'}></label>
+      ${invite?'':`<label class="field"><span>Логин</span><input name="username" value="${e(user?.username)}" minlength="3" maxlength="100" autocomplete="off" spellcheck="false" ${user?'readonly':'required'}></label>`}
       <label class="field"><span>Роль</span><select name="role">${options(roles.map(key=>[key,labels[key]]),role)}</select></label>
       <label class="field" data-staff-scope><span>Заказы мастера</span><select name="scope">${options([['own','Только свои'],['all','Все заказы']],scope)}</select></label>
-      <label class="field wide"><span>${user?'Новый пароль':'Пароль'}</span><input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password" placeholder="${user?'Пусто — без изменений':'От 12 символов'}" ${user?'':'required'}></label>
+      ${invite?'':`<label class="field wide"><span>${user?'Новый пароль':'Пароль'}</span><input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password" placeholder="${user?'Пусто — без изменений':'От 12 символов'}" ${user?'':'required'}></label>`}
     </div>
     <p class="staff-desc"></p>
     <p class="muted" data-staff-note>Имя связывает мастера с заказами. Проверьте совпадение со старыми записями. Переименование не изменит прежние заказы.</p>
     ${user?'<p class="muted">После сохранения сотруднику нужно будет войти заново.</p>':''}
     <div role="alert" class="form-error"></div>
     <div class="staff-actions">
-      <button class="btn primary" type="submit">${user?'Сохранить':'Добавить'}</button>
+      <button class="btn primary" type="submit">${invite?'Создать приглашение':user?'Сохранить':'Добавить'}</button>
       <button class="btn" type="button" data-staff="cancel">Отмена</button>
       ${user?`<button class="btn sm ${user.enabled?'danger-text':''}" type="button" data-staff="${toggle}">${user.enabled?'Отключить':'Включить'}</button>
         ${user.enabled?'<button class="btn sm" type="button" data-staff="revoke">Завершить сеансы</button>':''}`:''}
@@ -145,10 +147,54 @@ function confirmation(action,user){
   </form>`;
 }
 
+function invitationRow(invitation){
+  const {id,name,role,scope,expiresAt}=invitation;
+  return `<li class="staff-row" data-invitation="${e(id)}">
+    <strong>${e(name)}</strong>
+    <div>${e(labels[role])}<small>${role==='technician'?scope==='own'?'Свои заказы':'Все заказы':''}</small></div>
+    <small>До ${e(date(expiresAt,true))} мск</small>
+    <button type="button" class="btn sm danger-text" data-staff="cancelInvite" aria-label="Отменить приглашение · ${e(name)}">Отменить</button>
+  </li>`;
+}
+
+function showCode(editor,{invitation,code}){
+  editor.innerHTML=`<div class="staff-code">
+    <h3>Приглашение · ${e(invitation.name)}</h3>
+    <p>${e(labels[invitation.role])}${invitation.role==='technician'?invitation.scope==='all'?' · все заказы':' · только свои заказы':''}</p>
+    <p>Передайте код лично сотруднику. Он действует до ${e(date(invitation.expiresAt,true))} мск. После закрытия код больше не показывается.</p>
+    <code data-invitation-code tabindex="0"></code>
+    <div class="staff-actions">
+      <button type="button" class="btn primary" data-invitation-copy>Скопировать код</button>
+      <button type="button" class="btn" data-staff="refresh">Готово</button>
+    </div>
+    <p role="status"></p>
+  </div>`;
+  const output=editor.querySelector('[data-invitation-code]');
+  output.textContent=code;
+  const copy=editor.querySelector('[data-invitation-copy]');
+  copy.focus();
+  copy.onclick=async()=>{
+    const status=editor.querySelector('[role="status"]');
+    try{
+      await navigator.clipboard.writeText(output.textContent);
+      status.textContent='Код скопирован.';
+    }catch{
+      const selection=window.getSelection();
+      selection.selectAllChildren(output);
+      status.textContent='Скопируйте выделенный код вручную.';
+    }
+  };
+}
+
 async function renderStaff(panel,session,toast,onChange){
   panel.innerHTML='<h2>Сотрудники</h2><p role="status">Загружаем сотрудников…</p>';
-  let data;
-  try{data=await staffRequest();}
+  const owner=session.role==='owner';
+  let data,invites;
+  try{
+    [data,invites]=await Promise.all([
+      staffRequest(),owner?staffRequest(null,invitationPath).catch(()=>null):null,
+    ]);
+  }
   catch(error){
     panel.innerHTML=`<h2>Сотрудники</h2><p class="form-error" role="alert">${e(error.message)}</p>
       <button class="btn sm" type="button">Повторить</button>`;
@@ -159,35 +205,60 @@ async function renderStaff(panel,session,toast,onChange){
   let active=null,action='',pending=false;
   function showList(){
     panel.innerHTML=`<div class="panel-heading"><h2>Сотрудники</h2>
-      <button type="button" class="btn sm" data-staff="create">${icon('plus','sm')}Добавить сотрудника</button></div>
+      <div class="staff-actions">
+        ${owner?'<button type="button" class="btn sm primary" data-staff="invite">Пригласить сотрудника</button>':''}
+        <button type="button" class="btn sm" data-staff="create">${icon('plus','sm')}Добавить сотрудника</button>
+        <button type="button" class="btn sm" data-staff="refresh" aria-label="Обновить список" title="Обновить список">${icon('refresh','sm')}</button>
+      </div></div>
       <div class="staff-editor"></div>
+      ${owner&&!invites?'<p role="alert" class="form-error">Не удалось загрузить приглашения. Обновите список.</p>':''}
+      ${invites?.invitations.length?`<section class="staff-invitations"><h3>Ожидают регистрации</h3>
+        <ul class="staff-list">${invites.invitations.map(invitationRow).join('')}</ul></section>`:''}
       <ul class="staff-list">${data.users.map(user=>staffRow(user,session)).join('')}</ul>
       ${data.history.length?`<details class="staff-log"><summary>Последние изменения доступа</summary>
         <ol>${data.history.map(entry=>`<li><time>${e(date(entry.at,true))}</time>
-          <span>${e(entry.actor)} · ${e(changes[entry.action])} · ${e(entry.username)} (${e(labels[entry.role])}${entry.role==='technician'?entry.scope==='all'?', все заказы':', свои заказы':''})</span></li>`).join('')}</ol>
+          <span>${entry.action==='register'?'':e(entry.actor)+' · '}${e(changes[entry.action])} · ${e(entry.username)} (${e(labels[entry.role])}${entry.role==='technician'?entry.scope==='all'?', все заказы':', свои заказы':''})</span></li>`).join('')}</ol>
         </details>`:''}`;
     active=null;action='';
   }
   showList();
+  const masters=data.users.filter(user=>user.enabled&&user.role==='technician').map(user=>user.name);
+  onChange(masters);
   panel.onclick=event=>{
     const button=event.target.closest('[data-staff]');
     if(!button||pending)return;
     action=button.dataset.staff;
+    if(action==='refresh'){
+      void renderStaff(panel,session,toast,onChange);
+      return;
+    }
     if(action==='cancel'){
-      const id=active?.id;
+      const id=active?.username?active.id:null;
       showList();
       panel.querySelector(id?'[data-account="'+CSS.escape(id)+'"] button':'[data-staff="create"]')?.focus();
       return;
     }
     const editor=panel.querySelector('.staff-editor');
-    if(action==='create'||action==='update'){
+    if(['create','update','invite'].includes(action)){
       const id=button.closest('[data-account]')?.dataset.account;
       active=data.users.find(user=>user.id===id);
-      editor.innerHTML=editForm(active,session);
+      editor.innerHTML=editForm(active,session,action==='invite');
       const form=editor.querySelector('form');
       form.elements.role.onchange=()=>updateHint(form);
       updateHint(form);
       form.elements.name.focus();
+    }else if(action==='cancelInvite'){
+      const id=button.closest('[data-invitation]').dataset.invitation;
+      active=invites.invitations.find(item=>item.id===id);
+      editor.innerHTML=`<form id="staff-form">
+        <h3>Отменить приглашение?</h3>
+        <p>${e(active.name)} · ${e(labels[active.role])}</p>
+        <p>Сотрудник не сможет зарегистрироваться по этому коду.</p>
+        <div role="alert" class="form-error"></div>
+        <div class="staff-actions"><button class="btn primary" type="submit">Отменить приглашение</button>
+          <button class="btn" type="button" data-staff="cancel">Назад</button></div>
+      </form>`;
+      editor.querySelector('[data-staff="cancel"]').focus();
     }else{
       editor.innerHTML=confirmation(action,active);
       editor.querySelector('[data-staff="cancel"]').focus();
@@ -205,6 +276,17 @@ async function renderStaff(panel,session,toast,onChange){
     pending=true;
     for(const input of form.elements)input.disabled=true;
     try{
+      if(action==='invite'){
+        const result=await staffRequest({...body,action:'create'},invitationPath);
+        if(panel.isConnected)showCode(panel.querySelector('.staff-editor'),result);
+        return;
+      }
+      if(action==='cancelInvite'){
+        await staffRequest({action:'cancel',id:active.id},invitationPath);
+        toast('Приглашение отменено');
+        await renderStaff(panel,session,toast,onChange);
+        return;
+      }
       data=await staffRequest(body);
       const reload=action!=='revoke';
       toast(messages[action]);

@@ -18,7 +18,7 @@ export function userSession(user,staff){
   return {...user,permissions,masters};
 }
 export function checkRoute(user,path){
-  if(path==='/api/suppliers/smart48/status'&&user.role!=='owner')forbidden();
+  if(['/api/suppliers/smart48/status','/api/staff/invitations'].includes(path)&&user.role!=='owner')forbidden();
   if(privileged(user)||!path.startsWith('/api/'))return;
   if(['/api/session','/api/workspace','/api/pricing','/api/suppliers'].includes(path))return;
   if(user.role==='manager'&&path==='/api/procurement')return;

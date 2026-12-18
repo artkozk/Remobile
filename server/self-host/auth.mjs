@@ -41,10 +41,31 @@ function sessionRegistry(sqlite){
   };
 }
 
+// Login and invitation redemption get separate buckets so that a mistyped
+// invitation cannot lock the owner out of the service on a shared connection.
+export function attemptLimit(){
+  const attempts=new Map();
+  return {
+    allow(ip,at){
+      let entry=attempts.get(ip);
+      if(!entry||at-entry.at>=60000){
+        if(attempts.size>=1000)attempts.delete(attempts.keys().next().value);
+        entry={at,count:0};
+        attempts.set(ip,entry);
+      }
+      if(entry.count>=5)return false;
+      entry.count++;
+      return true;
+    },
+    clear:ip=>attempts.delete(ip),
+  };
+}
+
 export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,sqlite,clientOrigin=''}){
   if(!username||!hash||!secret||secret.length<32)throw new Error('Configure owner and session secret before starting.');
   const owner={id:'owner',username,name:username,role:'owner',scope:'all',enabled:true,hash};
-  const attempts=new Map(),sessions=sessionRegistry(sqlite);
+  const attempts=attemptLimit(),sessions=sessionRegistry(sqlite);
+  const ownerLogin=username.trim().toLowerCase();
   // A cookie is shared by all ports on the same host. For local SSH access
   // a second, origin-scoped value must accompany every protected API request.
   const cookieName=clientOrigin?'remobile_session_'+(new URL(clientOrigin).port||'default'):'remobile_session';
@@ -75,19 +96,18 @@ export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,
     return {id,username,name,role,scope};
   }
   function login(user,password,ip){
-    const at=now(),old=attempts.get(ip);
-    if(old&&at-old.at<60000&&old.count>=5)return {status:429,error:'Слишком много попыток. Повторите через минуту.'};
-    if(!old||at-old.at>=60000){
-      if(attempts.size>1000)attempts.delete(attempts.keys().next().value);
-      attempts.set(ip,{at,count:0});
-    }
-    attempts.get(ip).count++;
-    const account=user===username?owner:typeof user==='string'&&user.length<=100?staff?.byUsername(user):null;
+    const at=now();
+    if(!attempts.allow(ip,at))return {status:429,error:'Слишком много попыток. Повторите через минуту.'};
+    // Keep the exact environment login authoritative after a configuration
+    // change. Only permit an alias when it cannot denote a staff account.
+    const isOwner=user===username||Boolean(ownerLogin&&typeof user==='string'&&
+      user.trim().toLowerCase()===ownerLogin&&!staff?.ownerAmbiguous());
+    const account=isOwner?owner:typeof user==='string'&&user.trim().length<=100?staff?.byUsername(user):null;
     // Use the same scrypt work factor for unknown and disabled accounts.
     if(typeof password!=='string'||password.length>200||!passwordMatches(password,account?.hash||hash)||!account?.enabled){
       return {status:401,error:'Проверьте имя пользователя и пароль.'};
     }
-    attempts.delete(ip);
+    attempts.clear(ip);
     const expires=at+sessionAgeSeconds*1000;
     const value=Buffer.from(JSON.stringify(clientOrigin?{expires}:{user:account.username,expires})).toString('base64url');
     const nonce=randomBytes(32).toString('base64url');

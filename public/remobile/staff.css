@@ -27,3 +27,23 @@
   .staff-editor form{padding:12px}
   .staff-editor .form-grid{grid-template-columns:1fr}
 }
+
+.staff-panel .panel-heading .staff-actions {min-width:0}
+.staff-panel .staff-actions .btn {max-inline-size:100%;white-space:normal}
+.staff-invitations {margin-block:16px;border-bottom:1px solid var(--border)}
+.staff-invitations h3 {color:var(--text-secondary)}
+.staff-code {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:12px;
+  padding:16px;margin-block:12px;
+  border:1px solid var(--active-border);border-radius:var(--radius-card);
+}
+.staff-code code {
+  justify-self:start;max-width:100%;padding:8px;
+  font:500 15px/1.5 monospace;background:var(--active-bg);
+  border-radius:var(--radius);overflow-wrap:anywhere;user-select:all;
+}
+.staff-code [role=status]:empty {display:none}
+@media (max-width:680px) {
+  .staff-invitations .btn {justify-self:end}
+  .staff-code {padding:12px}
+}

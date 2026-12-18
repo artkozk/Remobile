@@ -45,6 +45,10 @@ async function exerciseSource(db){
   const add=await call(app,'/api/staff',owner,{action:'create',username:'test-tech',name:'Тестовый мастер',password,role:'technician'});
   assert.equal(add.status,200);
   const tech=await login(app,'test-tech');
+  const invitation=await call(app,'/api/staff/invitations',owner,{action:'create',name:'Ожидает регистрации',role:'manager'});
+  assert.equal(invitation.status,200);
+  const {code}=await invitation.json();
+  assert.ok(code);
   let {state}=await loadWorkspace(db,'real',false);
   state.settings.employees=employees;
   db.sqlite.prepare('UPDATE remobile_workspaces SET data=? WHERE id=?').run(JSON.stringify(state),'real');
@@ -82,7 +86,7 @@ async function exerciseSource(db){
   }]});
   const snapshot=await loadWorkspace(db,'real',false);
   const json=await (await createBackupResponse(db,'real')).text();
-  assert.ok(!json.includes(password)&&!json.includes(config.hash)&&!json.includes(config.secret));
+  assert.ok(!json.includes(password)&&!json.includes(config.hash)&&!json.includes(config.secret)&&!json.includes(code));
   assert.doesNotMatch(json,/remobile_staff|remobile_sessions|password_hash/);
   writeFileSync(path('data.json'),json);
   // A raw legacy snapshot may include cookies valid at the time it was taken.
@@ -97,8 +101,9 @@ async function exerciseSource(db){
   assert.ok(!files.includes('remobile-2000-01-01T00-00-00-000Z.sqlite.gz'));
   assert.equal((await call(app,'/api/session',owner)).status,200);
   assert.equal((await call(app,'/api/session',tech)).status,200);
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM remobile_staff_invitations').get().n,1);
   assert.deepEqual(await loadWorkspace(db,'real',false),snapshot);
-  return {owner,tech,orderId,backup:files.at(-1),snapshot};
+  return {owner,tech,orderId,backup:files.at(-1),snapshot,code};
 }
 
 async function verify(name,source,full){
@@ -106,8 +111,9 @@ async function verify(name,source,full){
   try{
     assert.equal(db.sqlite.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
     assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM remobile_sessions').get().n,0);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM remobile_staff_invitations').get().n,0);
     assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM remobile_staff').get().n,full?1:0);
-    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM remobile_staff_log').get().n,full?1:0);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM remobile_staff_log').get().n,full?2:0);
     assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM remobile_imports WHERE completed=0').get().n,1);
     assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM remobile_legacy').get().n,2);
     const data=await loadWorkspace(db,'real',false),{state}=data;
@@ -126,6 +132,7 @@ async function verify(name,source,full){
     const app=createApplication({db,...config});
     // Same signing key as before rollback. No previous session can come back.
     for(const headers of [source.owner,source.tech])assert.equal((await call(app,'/api/session',headers)).status,401);
+    assert.equal((await call(app,'/api/register',{},{code:source.code,username:'resurrected',password})).status,400);
     const owner=await login(app,config.username);
     const csv=await (await call(app,'/api/transfer/export?kind=clients',owner)).text();
     const duplicate=await (await call(app,'/api/transfer/preview?kind=clients',owner,csv)).json();
@@ -148,7 +155,10 @@ try{
   try{source=await exerciseSource(db);}finally{db.close();}
   writeFileSync(path('unzipped.sqlite'),gunzipSync(readFileSync(path(source.backup))));
   const copied=openDatabase(path('unzipped.sqlite'));
-  try{assert.equal(copied.sqlite.prepare('SELECT COUNT(*) n FROM remobile_sessions').get().n,0);}finally{copied.close();}
+  try{
+    assert.equal(copied.sqlite.prepare('SELECT COUNT(*) n FROM remobile_sessions').get().n,0);
+    assert.equal(copied.sqlite.prepare('SELECT COUNT(*) n FROM remobile_staff_invitations').get().n,0);
+  }finally{copied.close();}
   for(const [input,target,full] of [
     [source.backup,'from-archive.sqlite',true],['older.sqlite','from-legacy.sqlite',true],
     ['data.json','from-json.sqlite',false],['data.json','initialised.sqlite',false],

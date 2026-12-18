@@ -26,8 +26,9 @@ try{
   const snapshot=new DatabaseSync(copy);
   try{
     snapshot.exec('PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON');
-    if(snapshot.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='remobile_sessions'").get()){
-      snapshot.exec('DELETE FROM remobile_sessions');
+    const present=snapshot.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?");
+    for(const table of ['remobile_sessions','remobile_staff_invitations']){
+      if(present.get(table))snapshot.exec('DELETE FROM '+table);
     }
     if(snapshot.prepare('PRAGMA integrity_check').get().integrity_check!=='ok')throw Error('Invalid SQLite snapshot');
   }finally{snapshot.close();}

@@ -75,8 +75,8 @@ function finish(path,backup){
     let report;
     try{
       if(backup)importBackup(sqlite,backup);
-      // Older database snapshots can contain previously valid cookies.
-      sqlite.exec('DELETE FROM remobile_sessions');
+      // Older snapshots can contain revoked sessions or already used invitations.
+      sqlite.exec('DELETE FROM remobile_sessions; DELETE FROM remobile_staff_invitations');
       const row=sqlite.prepare("SELECT revision,data FROM remobile_workspaces WHERE id='real'").get();
       ensure(row,'Missing real workspace.');
       const state=JSON.parse(row.data);
