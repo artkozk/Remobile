@@ -1,8 +1,64 @@
 // Supplier search spelling is normalized before making a public GET request.
 const alias={айфон:'iphone',айфоне:'iphone',ифон:'iphone',iphon:'iphone',iphnoe:'iphone',самсунг:'samsung',самсун:'samsung',галакси:'galaxy',сяоми:'xiaomi',ксяоми:'xiaomi',ксиаоми:'xiaomi',редми:'redmi',поко:'poco',хуавей:'huawei',хуавэй:'huawei',хонор:'honor',онор:'honor',реалми:'realme',реалме:'realme',текно:'tecno',инфиникс:'infinix',виво:'vivo',оппо:'oppo',пиксель:'pixel',гугл:'google',промакс:'pro max',про:'pro',макс:'max',мини:'mini',плюс:'plus',ультра:'ultra',лайт:'lite',display:'дисплей',battery:'аккумулятор',connector:'разъем',housing:'корпус',glass:'стекло'};
 Object.assign(alias,{samunsung:'samsung',xiaoimi:'xiaomi',xiomi:'xiaomi',realmi:'realme',ult:'ultra',ulta:'ultra',ultr:'ultra'});
+// These spellings are for device input and search only. Never apply them to
+// login names, credentials, document identifiers or accounting keys.
+Object.assign(alias,{
+  самсунк:'samsung',samsug:'samsung',гэлэкси:'galaxy',
+  эпл:'apple',эппл:'apple',аппл:'apple',эйпл:'apple',айпад:'ipad',айпэд:'ipad',макбук:'macbook',вотч:'watch',
+  сиаоми:'xiaomi',сяйоми:'xiaomi',шаоми:'xiaomi',
+  асер:'acer',эйсер:'acer',асус:'asus',азус:'asus',блэкберри:'blackberry',блэквью:'blackview',блеквью:'blackview',
+  дуги:'doogee',додж:'doogee',эйчпи:'hp',леново:'lenovo',маршал:'marchel',мси:'msi',нокиа:'nokia',ванплас:'oneplus',
+  ванплюс:'oneplus',уанплас:'oneplus',сони:'sony',супра:'supra',тсл:'tcl',иксбокс:'xbox',зте:'zte',зтэ:'zte',
+  yandex:'яндекс',пиксел:'pixel',техно:'tecno',айфоун:'iphone',
+  infnix:'infinix',хувей:'huawei',риалми:'realme',рилми:'realme',
+  ноут:'note',ноте:'note',фолд:'fold',флип:'flip',прайм:'prime',
+});
 const brands=['iphone','samsung','xiaomi','redmi','poco','huawei','honor','realme','tecno','infinix','vivo','oppo','pixel','google','apple','galaxy'];
 const ru='йцукенгшщзхъфывапролджэячсмитьбю',en='qwertyuiop[]asdfghjkl;\'zxcvbnm,.';
+const extraBrands=['acer','asus','blackberry','blackview','doogee','hp','lenovo','marchel','msi','nokia','oneplus','sony','supra','tcl','xbox','яндекс','zte'];
+const makers=new Set([...brands,...extraBrands]);
+const keys=(from,to)=>new Map([...from].map((c,i)=>[c,to[i]]));
+const toEnglish=keys(ru+'ё',en+'`'),toRussian=keys(en+'`',ru+'ё');
+const changeLayout=(text,keymap)=>[...text].map(c=>keymap.get(c)??c).join('');
+export function keyboardVariants(value){
+  const text=String(value??'').trim().toLowerCase();
+  return [...new Set([text,changeLayout(text,toEnglish),changeLayout(text,toRussian)])];
+}
+
+// Build exact lookup tables once, including mistyped keyboard layouts. Prefix
+// completion is only for suggesting/searching, never for rewriting a saved value.
+const spelling=new Map(),prefixes=new Map();
+for(const name of [...makers,...Object.values(alias),'ipad','macbook','watch','fold','flip','note','prime','fe','air']){
+  spelling.set(name,name);
+}
+for(const [word,name] of Object.entries(alias))spelling.set(word,name);
+for(const [word,name] of [...spelling]){
+  for(const key of keyboardVariants(word)){
+    if(!spelling.has(key))spelling.set(key,name);
+    if(!makers.has(name))continue;
+    for(let i=3;i<key.length;i++){
+      const prefix=key.slice(0,i);
+      if(!prefixes.has(prefix))prefixes.set(prefix,name);
+      else if(prefixes.get(prefix)!==name)prefixes.set(prefix,null);
+    }
+  }
+}
+
+export function exactDeviceBrand(value){
+  const key=spelling.get(String(value??'').trim().toLowerCase());
+  return makers.has(key)?key:'';
+}
+
+const searchWords=/[\p{L}]+/gu;
+function deviceWords(value,complete){
+  return value.replace(searchWords,word=>spelling.get(word)||(complete&&prefixes.get(word))||word);
+}
+export function deviceSearchVariants(value){
+  const layouts=keyboardVariants(value);
+  return [...new Set([...layouts,...layouts.map(text=>deviceWords(text,true))])];
+}
+
 const translit={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ж:'zh',з:'z',и:'i',й:'i',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'ts',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'};
 const tokens=s=>s.replace(/([\p{L}])([0-9])/gu,'$1 $2').replace(/([0-9])([\p{L}])/gu,'$1 $2').match(/[\p{L}\p{N}]+/gu)||[];
 const samsungPlus=value=>value.replace(/(\b[samf]\s*\d{1,3}[a-z]?)\+/gi,'$1 plus').replace(/(\b[samf]\s*\d{1,3}[a-z]?)\s+\+\s*$/gi,'$1 plus');
@@ -34,23 +90,34 @@ export function matchesSamsungVariant(device,model,name){
 }
 function oneEdit(a,b){if(Math.abs(a.length-b.length)>1)return false;if(a===b)return true;for(let i=0;i<Math.max(a.length,b.length);i++){if(a[i]===b[i])continue;return a.slice(i+1)===b.slice(i+1)||a.slice(i+1)===b.slice(i)||a.slice(i)===b.slice(i+1)||(a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2));}return true;}
 export function normalizeDeviceBrandWord(word){
-  const name=alias[word]||word;
+  const name=Object.hasOwn(alias,word)?alias[word]:word;
   if(brands.includes(name))return name;
   if(name.length<4)return word;
   const matches=brands.filter(brand=>oneEdit(name,brand));
   return matches.length===1?matches[0]:word;
 }
-function normalizeWords(value){return tokens(value).map(t=>normalizeDeviceBrandWord(t)).map(t=>alias[t]||({а:'a',с:'c',м:'m',ф:'f',х:'x',р:'p'})[t]||t);}
+function normalizeWords(value){
+  const words=tokens(value).map(normalizeDeviceBrandWord);
+  const samsung=words.includes('samsung')||words.includes('galaxy');
+  return words.map((word,i)=>{
+    const code=/^\d+$/.test(words[i+1]);
+    if(code&&samsung&&word==='с')return 's';
+    if(code&&['ы','ь','я'].includes(word))return toEnglish.get(word);
+    if(code&&word==='ф'&&samsung)return 'a';
+    return spelling.get(word)||({а:'a',с:'c',м:'m',ф:'f',х:'x',р:'p'})[word]||word;
+  });
+}
 export function normalizeSupplierQuery(input){
   if(typeof input!=='string'||input.length>120)throw new Error('Введите модель или артикул длиной до 120 символов.');
   const raw=samsungPlus(input.normalize('NFKC').trim().toLowerCase().replace(/ё/g,'е'));
-  const layout=[...raw].map(c=>ru.includes(c)?en[ru.indexOf(c)]:c).join('');
-  const reverseLayout=[...raw].map(c=>en.includes(c)?ru[en.indexOf(c)]:c).join('');
+  // Choose the most recognisable layout before repairing individual words.
+  // Otherwise the F/A and S/C keys in model numbers can be misinterpreted.
   const latin=[...raw].map(c=>translit[c]??c).join('');
-  const variants=[raw,layout,reverseLayout,latin].map(normalizeWords);
-  const rank=v=>v.filter(w=>brands.includes(w)).length;
-  const best=variants.reduce((a,b)=>rank(b)>rank(a)?b:a);
-  const text=best.join(' ').replace(/\b([asmfzxp]) (\d+)\b/g,'$1$2').replace(/\b([45]) g\b/g,'$1g').replace(/\bapple (?=\d)/g,'iphone ').trim();
+  const variants=[...new Set([...keyboardVariants(raw),latin])];
+  const rank=v=>tokens(v).reduce((score,word)=>score+(makers.has(normalizeDeviceBrandWord(word))?4:0),0);
+  const bestLayout=variants.map(text=>({text,score:rank(text)})).reduce((a,b)=>b.score>a.score?b:a).text;
+  const best=normalizeWords(bestLayout);
+  const text=best.join(' ').replace(/\b([asmfzxp]) (\d+)\b/g,'$1$2').replace(/\b([samf]\d{1,3}) ([a-z])\b/g,'$1$2').replace(/\b([45]) g\b/g,'$1g').replace(/\bapple (?=\d)/g,'iphone ').trim();
   if(text.length<2)throw new Error('Укажите модель или артикул минимум из двух символов.');
   return text;
 }
@@ -62,7 +129,9 @@ export function canonicalDevice(input){
   const iphone=/\b(?:apple\s+)?iphone\s+(\d{1,2}|se)(?:\s+(pro\s+max|pro|plus|mini|air|e))?(?![a-z0-9])/i.exec(value);
   if(iphone)return 'iphone '+iphone[1]+(iphone[2]?' '+iphone[2]:'');
   const samsung=/\b(?:samsung\s+)?(?:galaxy\s+)?([samfz]\d{1,3}[a-z]?)(?:\s+(ultra|plus|fe|lite|edge))?(?:\s+([45]g))?\b/i.exec(value);
-  if(samsung)return 'samsung '+samsung[1]+(samsung[2]?' '+samsung[2]:'')+(samsung[3]?' '+samsung[3]:'');
+  // A known maker outranks an ambiguous short code such as Lenovo Tab M10 or OPPO A54.
+  const otherMaker=value.split(' ').some(word=>makers.has(word)&&word!=='samsung'&&word!=='galaxy');
+  if(samsung&&!otherMaker)return 'samsung '+samsung[1]+(samsung[2]?' '+samsung[2]:'')+(samsung[3]?' '+samsung[3]:'');
   const pixel=/\b(?:google\s+)?pixel\s+(\d{1,2}[a-z]?)(?:\s+(pro(?:\s+(?:xl|fold))?|xl|fold))?\b/i.exec(value);
   if(pixel)return 'pixel '+pixel[1]+(pixel[2]?' '+pixel[2]:'');
   return value.replace(/\b(?:дисплей|экран|аккумулятор|акб|батарея|замена|ремонт|крышка|корпус|разъем|для|ориг|original|soft|hard|oled|incell|черный|черная|зеленый|зеленая|green|black|white)\b/giu,' ').replace(/\b\d+\s*(?:gb|tb|гб|тб)\b/giu,' ').replace(/\s+/g,' ').trim();
