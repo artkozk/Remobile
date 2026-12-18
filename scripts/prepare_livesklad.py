@@ -262,12 +262,18 @@ def transaction(r):
     return doc, at, data, [doc, data['category'], data['recipient'], data['description']]
 
 
-def check_sheet(kind, path, check, dates, *, history_notes=None, open_advances=False):
+def check_sheet(kind, path, check, dates, *, history_notes=None, open_advances=False, order_review=None):
     build = {'orders': order, 'stock': stock, 'transactions': transaction}[kind]
     records, seen = [], {}
     entries = [] if kind == 'transactions' and history_notes is not None else None
     for n, row, extra in sections(path, kind, check, dates):
         try:
+            # Only the separate reconciliation tool supplies this callback.
+            # Rows put on hold never become pending import records.
+            if kind == 'orders' and order_review is not None:
+                row = order_review(n, row)
+                if row is None:
+                    continue
             code, sort_at, data, search = build(row, open_advances=open_advances) if kind == 'orders' else build(row)
             location = row.get('Локация', '')
             if kind == 'stock':
