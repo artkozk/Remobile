@@ -103,7 +103,7 @@ function orderReader(crm){
   };
 }
 
-export function ordersFor(crm,sqlite,limit){
+export function ordersFor(crm,sqlite,limit,identifiers){
   const read=orderReader(crm);
   const link=sqlite.prepare('SELECT identity_digest,linked_at,account_id FROM customer_links WHERE order_id=?');
   const pending=sqlite.prepare('SELECT identity_digest,expires,digest FROM customer_invites WHERE order_id=? AND expires>?');
@@ -125,9 +125,7 @@ export function ordersFor(crm,sqlite,limit){
     }
     return [...groups.values()];
   }
-  function claim(user,code,ip){
-    limit('code-ip:'+ip,20);
-    limit('code-account:'+user.id,8);
+  function prepareClaim(code){
     const value=text(code);
     if(!/^[a-zA-Z0-9_-]{24}$/.test(value))codeInvalid();
     const key=digest(value);
@@ -137,15 +135,27 @@ export function ordersFor(crm,sqlite,limit){
     if(!invite)codeInvalid();
     const order=read([invite.order_id]).get(invite.order_id);
     if(!order||identity(order)!==invite.identity_digest)codeInvalid();
-    transaction(sqlite,()=>{
+    // Both entry points consume the same one-time grant. Binding an ID never
+    // copies another account's links, even after the original repair was revoked.
+    return (accountId,expectedId)=>{
       const now=Date.now();
-      if(!sqlite.prepare('SELECT 1 FROM customer_sessions WHERE digest=? AND account_id=? AND expires>?')
-        .get(user.key,user.id,now))fail(401,'Войдите заново.');
+      const number=expectedId?identifiers.existing(order):identifiers.ensure(order);
+      if(!number||expectedId&&number.customer_id!==expectedId||!identifiers.bind(number,accountId))codeInvalid();
       const row=sqlite.prepare(`DELETE FROM customer_invites WHERE digest=? AND expires>?
         RETURNING order_id,identity_digest,issued_by,archive_works,archive_parts`).get(key,now);
-      if(!row||link.get(row.order_id))codeInvalid();
+      if(!row||row.order_id!==order.id||row.identity_digest!==identity(order)||link.get(row.order_id))codeInvalid();
       sqlite.prepare(`INSERT INTO customer_links (order_id,identity_digest,account_id,linked_at,issued_by,archive_works,archive_parts)
-        VALUES (?,?,?,?,?,?,?)`).run(row.order_id,row.identity_digest,user.id,now,row.issued_by,row.archive_works,row.archive_parts);
+        VALUES (?,?,?,?,?,?,?)`).run(row.order_id,row.identity_digest,accountId,now,row.issued_by,row.archive_works,row.archive_parts);
+    };
+  }
+  function claim(user,code,ip){
+    limit('code-ip:'+ip,20);
+    limit('code-account:'+user.id,8);
+    const connect=prepareClaim(code);
+    transaction(sqlite,()=>{
+      if(!sqlite.prepare('SELECT 1 FROM customer_sessions WHERE digest=? AND account_id=? AND expires>?')
+        .get(user.key,user.id,Date.now()))fail(401,'Войдите заново.');
+      connect(user.id);
     });
   }
   function status(id,order){
@@ -153,7 +163,8 @@ export function ordersFor(crm,sqlite,limit){
     const existing=linked||invite;
     const fingerprint=order?identity(order):null;
     const revision=digest(JSON.stringify([id,fingerprint,linked?.linked_at,linked?.account_id,invite?.digest,archiveDraft(order)]));
-    const info={...noAccess,revision,identityDigest:fingerprint};
+    const customerId=identifiers.existing(order)?.customer_id;
+    const info={...noAccess,revision,identityDigest:fingerprint,...(customerId?{customerId}:{})};
     if(!existing)return info;
     if(existing.identity_digest!==fingerprint)return {...info,state:'stale'};
     return linked?{...info,state:'linked',linkedAt:timestamp(linked.linked_at)}
@@ -169,14 +180,28 @@ export function ordersFor(crm,sqlite,limit){
       return {...status(id,order),...(draft?{archiveDraft:draft}:{})};
     }
     return transaction(sqlite,()=>{
+      if(action==='ensure-id'){
+        const number=identifiers.ensure(order),linked=link.get(id);
+        // A pre-upgrade, explicit link is proof for this one repair. Never
+        // extend access based on a phone number or a name match.
+        if(linked?.identity_digest===identity(order)&&!identifiers.bind(number,linked.account_id)){
+          fail(409,'Номер уже относится к другому кабинету. Проверьте получателя.');
+        }
+        return {customerId:number.customer_id,identityDigest:identity(order)};
+      }
       if(revision!==status(id,order).revision)fail(409,'Данные изменились. Обновите заказ и проверьте доступ.');
       if(action==='revoke'){
+        const linked=link.get(id);
+        if(linked&&order&&linked.identity_digest===identity(order)){
+          identifiers.bind(identifiers.ensure(order),linked.account_id);
+        }
         sqlite.prepare('DELETE FROM customer_invites WHERE order_id=?').run(id);
         sqlite.prepare('DELETE FROM customer_links WHERE order_id=?').run(id);
         return status(id,order);
       }
       if(link.get(id))fail(409,'Заказ уже привязан. Сначала отзовите доступ.');
       const summary=reviewedSummary(order,archiveSummary);
+      identifiers.ensure(order);
       const now=Date.now(),expires=now+30*60*1000,code=randomBytes(18).toString('base64url');
       sqlite.prepare('DELETE FROM customer_invites WHERE expires<=? OR order_id=?').run(now,id);
       sqlite.prepare(`INSERT INTO customer_invites (order_id,digest,identity_digest,expires,issued_by,archive_works,archive_parts)
@@ -184,5 +209,5 @@ export function ordersFor(crm,sqlite,limit){
       return {...status(id,order),code};
     });
   }
-  return {devices,claim,manage};
+  return {devices,claim,prepareClaim,manage};
 }

@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {json,readJSON} from '../http.mjs';
 import {CustomerError,accountsFor,fail,limitAttempts,migrate,timestamp,transaction} from './customer-store.mjs';
 import {ordersFor} from './customer-orders.mjs';
+import {identifiersFor} from './customer-identifiers.mjs';
 
 export {customerCookieName} from './customer-store.mjs';
 
@@ -95,10 +96,12 @@ export function createCustomerApi({db,sqlite,origin}){
   migrate(sqlite);
   const limit=limitAttempts(sqlite);
   const accounts=accountsFor(sqlite,origin,limit);
-  const orders=ordersFor(db.sqlite,sqlite,limit);
+  const identifiers=identifiersFor(sqlite);
+  const orders=ordersFor(db.sqlite,sqlite,limit,identifiers);
   const feedback=feedbackFor(sqlite,limit);
   function profile(user,cookie){
-    const response=json(user?{user:{login:user.login},devices:orders.devices(user.id)}:guest);
+    const customerId=user&&identifiers.main(user.id);
+    const response=json(user?{user:{login:user.login,...(customerId?{customerId}:{})},devices:orders.devices(user.id)}:guest);
     if(cookie)response.headers.set('Set-Cookie',cookie);
     return response;
   }
@@ -113,6 +116,11 @@ export function createCustomerApi({db,sqlite,origin}){
     if(action==='feedback'){
       const body=await fields(request,['name','contact','message','consent','website']);
       return json(feedback.send(body,ip));
+    }
+    if(action==='activate'){
+      const body=await fields(request,['customerId','code','password','consent']);
+      const signed=await accounts.activate(body,ip,accounts.session(request),orders);
+      return profile(signed,signed.cookie);
     }
     if(action==='login'||action==='register'){
       const body=await fields(request,action==='register'?['login','password','consent']:['login','password']);
@@ -153,6 +161,10 @@ export function createCustomerApi({db,sqlite,origin}){
     }
     if(request.method==='GET'&&action==='order'){
       return json(orders.manage(action,url.searchParams.get('orderId'),user,verify));
+    }
+    if(request.method==='POST'&&action==='ensure-id'){
+      const {orderId}=await fields(request,['orderId']);
+      return json(orders.manage(action,orderId,user,verify));
     }
     if(request.method==='POST'&&['invite','revoke'].includes(action)){
       const allowed=action==='invite'?['orderId','revision','archiveSummary']:['orderId','revision'];

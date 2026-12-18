@@ -17,6 +17,16 @@ export function migrate(sqlite){
       id TEXT PRIMARY KEY NOT NULL, login TEXT NOT NULL, login_key TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL, created_at INTEGER NOT NULL, consent_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS customer_identifiers (
+      customer_id TEXT PRIMARY KEY NOT NULL CHECK(length(customer_id)=8 AND customer_id NOT GLOB '*[^0-9]*' AND substr(customer_id,1,1)<>'0'),
+      identity_key TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL,
+      account_id TEXT REFERENCES customer_accounts(id), bound_at INTEGER,
+      is_primary INTEGER NOT NULL DEFAULT 0 CHECK(is_primary IN (0,1))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS customer_primary_number ON customer_identifiers(account_id) WHERE is_primary=1;
+    CREATE TRIGGER IF NOT EXISTS customer_reserved_alias BEFORE INSERT ON customer_accounts
+      WHEN EXISTS (SELECT 1 FROM customer_identifiers WHERE customer_id=NEW.login_key AND account_id IS NOT NEW.id)
+      BEGIN SELECT RAISE(IGNORE); END;
     CREATE TABLE IF NOT EXISTS customer_sessions (
       digest TEXT PRIMARY KEY NOT NULL, account_id TEXT NOT NULL REFERENCES customer_accounts(id) ON DELETE CASCADE,
       expires INTEGER NOT NULL
@@ -129,7 +139,8 @@ export function accountsFor(sqlite,origin,limit){
   const cookie=(token,age)=>name+'='+token+'; '+scope+'; HttpOnly; SameSite=Strict; Max-Age='+age;
   const sessionByKey=sqlite.prepare(`SELECT a.id,a.login FROM customer_accounts a
     JOIN customer_sessions s ON a.id=s.account_id WHERE s.digest=? AND s.expires>?`);
-  const byLogin=sqlite.prepare('SELECT id,login,password_hash FROM customer_accounts WHERE login_key=?');
+  const byLogin=sqlite.prepare(`SELECT id,login,password_hash FROM customer_accounts WHERE login_key=? OR
+    id=(SELECT account_id FROM customer_identifiers WHERE customer_id=?) LIMIT 2`);
   const storedPassword=sqlite.prepare('SELECT password_hash FROM customer_accounts WHERE id=?');
   const dropSession=sqlite.prepare('DELETE FROM customer_sessions WHERE digest=?');
   function session(request){
@@ -161,6 +172,7 @@ export function accountsFor(sqlite,origin,limit){
     const key=login.toLowerCase(),password=body.password;
     if(register){
       if(body.consent!==true)fail(400,'Для регистрации подтвердите согласие на обработку данных.');
+      if(/^\d{8}$/.test(login))fail(400,'Восьмизначный номер выдаёт сервис. Для регистрации выберите другой логин.');
       validatePassword(password);
       const passwordHash=await hash(password);
       const id=randomUUID();
@@ -172,8 +184,9 @@ export function accountsFor(sqlite,origin,limit){
         return {id,login,cookie:issue(id,previous)};
       });
     }
-    limit('account-login:'+key,8,60);
-    const user=byLogin.get(key);
+    const matchesLogin=byLogin.all(key,key);
+    const user=matchesLogin.length===1?matchesLogin[0]:null;
+    limit('account-login:'+(user?.id||key),8,60);
     const deny=()=>fail(401,'Проверьте логин и пароль.');
     if(typeof password!=='string'||password.length>128||!password.isWellFormed()||
         !await matches(password,user?.password_hash)||!user)deny();
@@ -181,6 +194,29 @@ export function accountsFor(sqlite,origin,limit){
       // A concurrent password change must invalidate a login still finishing scrypt.
       if(storedPassword.get(user.id)?.password_hash!==user.password_hash)deny();
       return {id:user.id,login:user.login,cookie:issue(user.id,previous)};
+    });
+  }
+  async function activate(body,ip,previous,orders){
+    limit('activate-ip:'+ip,8,600);
+    const {password,customerId,code}=body;
+    if(body.consent!==true)fail(400,'Для активации подтвердите согласие на обработку данных.');
+    if(typeof customerId!=='string'||!/^[1-9]\d{7}$/.test(customerId))fail(400,'Введите 8 цифр ID клиента.');
+    limit('activate-id:'+customerId,6,60);
+    if(typeof code==='string')limit('activate-code:'+code.trim(),6,60);
+    validatePassword(password);
+    const passwordHash=await hash(password);
+    // Re-read the code and CRM recipient after scrypt. Neither an obsolete code
+    // nor a failed session write may strand a new account or consume the invite.
+    const connect=orders.prepareClaim(code);
+    return transaction(sqlite,()=>{
+      const id=randomUUID(),now=Date.now();
+      // Reserve the login only after the grant has bound this ID. This private
+      // temporary key cannot be entered through a login form or survive rollback.
+      sqlite.prepare(`INSERT INTO customer_accounts (id,login,login_key,password_hash,created_at,consent_at)
+        VALUES (?,?,?,?,?,?)`).run(id,customerId,'~'+id,passwordHash,now,timestamp(now));
+      connect(id,customerId);
+      sqlite.prepare('UPDATE customer_accounts SET login_key=? WHERE id=?').run(customerId,id);
+      return {id,login:customerId,cookie:issue(id,previous)};
     });
   }
   async function changePassword(user,body,ip){
@@ -201,5 +237,5 @@ export function accountsFor(sqlite,origin,limit){
       return issue(user.id);
     });
   }
-  return {session,signIn,changePassword,logout};
+  return {session,signIn,activate,changePassword,logout};
 }

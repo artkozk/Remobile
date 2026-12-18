@@ -11,11 +11,12 @@ import {restore,snapshot} from './portal-backup.mjs';
 
 // A new pair of files, never the configured CRM. The site has its own read-only
 // connection and shares a separate portal file with the staff API.
-const dir=mkdtempSync(join(tmpdir(),'remobile-customer-test-'));
-const crmFile=join(dir,'synthetic.sqlite'),portalFile=join(dir,'customer.sqlite');
+const memory=process.argv.includes('--memory');
+const dir=memory?null:mkdtempSync(join(tmpdir(),'remobile-customer-test-'));
+const crmFile=memory?':memory:':join(dir,'synthetic.sqlite'),portalFile=memory?':memory:':join(dir,'customer.sqlite');
 const db=openDatabase(crmFile);
-const crmReader=new DatabaseSync(crmFile,{readOnly:true});
-const portalA=new DatabaseSync(portalFile),portalB=new DatabaseSync(portalFile);
+const crmReader=memory?db.sqlite:new DatabaseSync(crmFile,{readOnly:true});
+const portalA=new DatabaseSync(portalFile),portalB=memory?portalA:new DatabaseSync(portalFile);
 const origin='http://127.0.0.8:12234',office='http://127.0.0.9:12235';
 const manager={id:randomUUID(),role:'manager',scope:'all'};
 const owner={id:'owner',role:'owner',scope:'all'};
@@ -158,21 +159,7 @@ async function checkArchiveReview(template,state,liveId,cookie){
   archive({...order,id:pendingId,number:'0016'});
   await employee('invite',{orderId:pendingId,revision:(await current(pendingId)).revision,archiveSummary},200,owner);
   const original=db.sqlite.prepare("SELECT data FROM remobile_workspaces WHERE id='real'").get().data;
-  await snapshot(portalFile,dir);
-  const copy=join(dir,readdirSync(dir).find(name=>name.endsWith('.sqlite.gz'))),target=join(dir,'restored.sqlite');
-  try{
-    await restore(copy,target);
-    const restored=new DatabaseSync(target,{readOnly:true});
-    try{
-      assert.equal(restored.prepare('SELECT count(*) n FROM customer_invites').get().n,0);
-      assert.equal(restored.prepare('SELECT count(*) n FROM customer_feedback').get().n,2);
-      const saved=restored.prepare('SELECT archive_works,archive_parts FROM customer_links WHERE order_id=?').get(orderId);
-      assert.deepEqual(Object.values(saved),[archiveSummary.works,archiveSummary.parts]);
-    }finally{restored.close();}
-  }finally{
-    unlinkSync(copy);
-    if(existsSync(target))unlinkSync(target);
-  }
+  if(!memory)await checkSnapshot(orderId,archiveSummary);
   await modify('revoke',pendingId);
   assert.equal(db.sqlite.prepare("SELECT data FROM remobile_workspaces WHERE id='real'").get().data,original);
   const working={...order,legacy:false,importSource:'LiveSklad'};
@@ -192,6 +179,24 @@ async function checkArchiveReview(template,state,liveId,cookie){
   assert.ok(!portalA.prepare('SELECT 1 FROM customer_links WHERE order_id=?').get(orderId));
 }
 
+async function checkSnapshot(orderId,archiveSummary){
+  await snapshot(portalFile,dir);
+  const copy=join(dir,readdirSync(dir).find(name=>name.endsWith('.sqlite.gz'))),target=join(dir,'restored.sqlite');
+  try{
+    await restore(copy,target);
+    const restored=new DatabaseSync(target,{readOnly:true});
+    try{
+      assert.equal(restored.prepare('SELECT count(*) n FROM customer_invites').get().n,0);
+      assert.equal(restored.prepare('SELECT count(*) n FROM customer_feedback').get().n,2);
+      const saved=restored.prepare('SELECT archive_works,archive_parts FROM customer_links WHERE order_id=?').get(orderId);
+      assert.deepEqual(Object.values(saved),[archiveSummary.works,archiveSummary.parts]);
+    }finally{restored.close();}
+  }finally{
+    unlinkSync(copy);
+    if(existsSync(target))unlinkSync(target);
+  }
+}
+
 try{
   checkOldSchema();
   assert.throws(()=>createCustomerApi({db,sqlite:db.sqlite,origin}));
@@ -209,6 +214,7 @@ try{
     return state.orders[0].id;
   };
   const shared=intake('Смартфон','TEST-01'),other=intake('Планшет','TEST-02'),never=intake(privateMarker,'TEST-03');
+  const contested=intake('Смартфон','TEST-04');
   save(state);
   const oldOrder={...state.orders.find(o=>o.id===shared),id:randomUUID(),number:'0007',legacy:true,createdAt:'2024-02-01T10:00:00Z',
     status:'issued',issuedAt:'2024-02-05T11:00:00Z',priceConfirmed:true,agreedKopeks:509905,laborKopeks:209905,
@@ -228,10 +234,10 @@ try{
     await employee('feedback',undefined,403,user);
   }
   await employee('invite?mode=demo',{orderId:shared},403);
-  const first=await current(shared);
+  const first=await current(contested);
   assert.equal(first.state,'none');
-  await employee('invite',{orderId:shared,revision:first.revision},401,manager,()=>{throw Error(privateMarker);});
-  await employee('invite',{orderId:shared},409);
+  await employee('invite',{orderId:contested,revision:first.revision},401,manager,()=>{throw Error(privateMarker);});
+  await employee('invite',{orderId:contested},409);
   assert.equal(count('customer_invites'),0);
   await customer('register',profileA,'',403,alice,{origin:office});
   await customer('register',profileA,'',403,alice,{'sec-fetch-site':'same-site'});
@@ -263,14 +269,14 @@ try{
   await customer('feedback',undefined,userA.cookie,404);
   await inspect(await site.handle(request(origin+'/api/portal/feedback'),alice),404);
 
-  const firstCode=await modify('invite',shared,200,owner);
+  const firstCode=await modify('invite',contested,200,owner);
   assert.equal(firstCode.state,'pending');
   assert.equal(firstCode.code.length,24);
   assert.ok(Date.parse(firstCode.expiresAt)>Date.now());
-  assert.ok(!Object.hasOwn(await current(shared),'code'));
+  assert.ok(!Object.hasOwn(await current(contested),'code'));
   assert.ok(!JSON.stringify(portalA.prepare('SELECT * FROM customer_invites').get()).includes(firstCode.code));
-  await employee('invite',{orderId:shared,revision:first.revision},409);
-  const replacement=await modify('invite',shared,200,admin);
+  await employee('invite',{orderId:contested,revision:first.revision},409);
+  const replacement=await modify('invite',contested,200,admin);
   await customer('claim',{code:firstCode.code},userA.cookie,400);
   portalA.exec(`CREATE TEMP TRIGGER fail_link BEFORE INSERT ON customer_links BEGIN
     SELECT RAISE(ABORT,'SELECT SQL Error'); END`);
@@ -285,10 +291,10 @@ try{
   assert.equal((await session(winner.cookie)).devices[0].orders[0].totalKopeks,null);
   assert.equal((await session(loser.cookie)).devices.length,0);
   await customer('claim',{code:replacement.code},winner.cookie,400);
-  await employee('revoke',{orderId:shared,revision:replacement.revision},409);
-  assert.equal((await current(shared)).state,'linked');
-  await modify('invite',shared,409);
-  await modify('revoke',shared);
+  await employee('revoke',{orderId:contested,revision:replacement.revision},409);
+  assert.equal((await current(contested)).state,'linked');
+  await modify('invite',contested,409);
+  await modify('revoke',contested);
   assert.equal((await session(winner.cookie)).devices.length,0);
   await customer('claim',{code:replacement.code},loser.cookie,400);
   const claim=async(orderId,account,ip)=>{
@@ -392,11 +398,14 @@ try{
   portalA.prepare('UPDATE customer_sessions SET expires=0').run();
   assert.equal((await session(userB.cookie)).user,null);
   assert.equal(count('customer_accounts'),2);
-  console.log('Customer API OK: isolated storage, two clients, staff permissions, archived summaries, migration and restore, one-time codes, races, sessions, throttling and feedback.');
+  console.log('Customer API OK: isolated storage, two clients, staff permissions, archived summaries, migration, one-time codes, races, sessions, throttling and feedback.',memory?'In-memory only.':'File restore verified.');
 }finally{
-  portalA.close();portalB.close();crmReader.close();db.close();
-  for(const file of [crmFile,portalFile])for(const suffix of ['','-wal','-shm']){
-    if(existsSync(file+suffix))unlinkSync(file+suffix);
+  portalA.close();db.close();
+  if(!memory){
+    portalB.close();crmReader.close();
+    for(const file of [crmFile,portalFile])for(const suffix of ['','-wal','-shm']){
+      if(existsSync(file+suffix))unlinkSync(file+suffix);
+    }
+    rmdirSync(dir);
   }
-  rmdirSync(dir);
 }
