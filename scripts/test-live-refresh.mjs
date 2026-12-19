@@ -35,8 +35,8 @@ function order(number,status,price,deposit,location='А'){
 }
 const stock=(code,quantity)=>record('stock',code,'','',{sourceCode:code,sku:code,name:secret,quantity,
   unitCost:120050,saleKopeks:200000,supplier:'',sourceFields:{'Код':code,'Наименование':secret,'Остаток':String(quantity)}});
-const entry=(document,signedKopeks,at=stamp)=>record('transactions',document,'',at,{at,document,signedKopeks,
-  category:secret,cashbox:'Касса',method:'Карта',sourceFields:{'Статья':secret}},[at,signedKopeks,'касса','карта']);
+const entry=(document,signedKopeks,at=stamp,method='Карта',category=secret)=>record('transactions',document,'',at,{at,document,signedKopeks,
+  category,cashbox:'Касса',method,sourceFields:{'Статья':category}},[at,signedKopeks,'касса',method.toLowerCase()]);
 function copyEntry(original,n){
   const row=structuredClone(original);
   row.id=row.data.id='ls-transactions-'+digest(['history-v1',original.id,digest(original),n]);
@@ -126,6 +126,16 @@ try{
   assert.equal(preview.sections[2].after.units,'8');
   assert.equal(preview.sections[2].after.costKopeks,'960400');
   assert.deepEqual(preview.sections[1].addedTotals,{incomeKopeks:280050,expenseKopeks:0});
+  const testCash=refresh(sqlite,pack(section('transactions',[...ledger,
+    entry('0011',1050,'2026-12-19T21:05:00Z','Наличными','Перевод между кассами'),
+    entry('0012',-2075,'2026-12-19T20:55:00Z','По карте')]))).sections[0].ledger;
+  assert.equal(testCash.day,'2026-12-20');
+  assert.deepEqual(testCash.inserted.cash,{count:1,incomeKopeks:1050,expenseKopeks:0,transfers:1});
+  assert.deepEqual(testCash.inserted.bank,{count:1,incomeKopeks:0,expenseKopeks:2075,transfers:0});
+  assert.equal(testCash.all.other.count,3);
+  assert.equal(testCash.inserted.other.count,0);
+  assert.deepEqual(testCash.lastDay.cash,testCash.inserted.cash);
+  assert.equal(testCash.lastDay.bank.count,0);
   const options=confirm(preview);
   const flags=['--apply','--revision',String(options.revision),'--sha256',options.sha256,
     '--archive-sha256',options.archiveSha256,'--workspace-sha256',options.workspaceSha256];

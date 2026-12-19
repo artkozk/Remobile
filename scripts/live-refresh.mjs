@@ -7,6 +7,7 @@ import {dirname,isAbsolute} from 'node:path';
 import {isDeepStrictEqual as equal} from 'node:util';
 import {validateBatch} from '../server/legacy-import.mjs';
 import {ACTIVE,total} from '../public/remobile/shared.js';
+import {projectHistory} from '../public/remobile/finance-history.js';
 
 const limit=40_000_000;
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -181,6 +182,31 @@ function totals(kind,rows){
   return {incomeKopeks,expenseKopeks};
 }
 
+// The same account mapping and Moscow dates as the finance UI. These numbers
+// include internal transfers. They are never used as an opening balance.
+function ledgerReview(records,added){
+  const bucket=()=>({count:0,incomeKopeks:0,expenseKopeks:0,transfers:0});
+  const group=()=>({cash:bucket(),bank:bucket(),other:bucket()});
+  const all=group(),inserted=group(),lastDay=group(),ids=new Set(added.map(r=>r.id));
+  const history=projectHistory(records.map(({id,data:{at,method,category,signedKopeks}})=>
+    ({id,at,method,category,signedKopeks})));
+  const day=history[0]?.day||'';
+  function count(group,t){
+    const row=group[t.account];
+    row.count++;
+    if(t.kind==='transfer')row.transfers++;
+    const key=t.direction==='in'?'incomeKopeks':'expenseKopeks';
+    row[key]+=t.amount;
+    check(Number.isSafeInteger(row[key]),'Превышена точность итогов по способу оплаты.');
+  }
+  for(const entry of history){
+    count(all,entry);
+    if(ids.has(entry.id))count(inserted,entry);
+    if(entry.day===day)count(lastDay,entry);
+  }
+  return {all,inserted,day,lastDay};
+}
+
 function inspectSection(before,set){
   const {kind,records}=set;
   const {state}=before;
@@ -253,6 +279,7 @@ function inspectSection(before,set){
       if(row.id!==key||keys.get(key)!==1)block('ambiguousTransaction');
     }
     report.addedTotals=totals(kind,additions);
+    report.ledger=ledgerReview(records,additions);
   }else{
     const live=new Map(state.stock.map(p=>[p.id,p]));
     const other=state.stock.filter(p=>!old.has(p.id));
