@@ -210,6 +210,10 @@ function account(staffLogin){
   const returnToLogin='<button type="button" class="auth-link" data-tab="login">У меня уже есть пароль</button>';
   return `<div class="wrap account-page"><div id="account" aria-busy="true">
     <h1>${staffLogin?'Вход в Remobile':'Кабинет клиента'}</h1><p role="status">Проверяем вход…</p>
+    <form class="boot-retry" method="get">
+      <p>Проверка затянулась. Проверьте подключение к интернету и попробуйте ещё раз.</p>
+      <button class="btn" type="submit">Повторить</button>
+    </form>
     <noscript>Для входа в кабинет включите JavaScript. Каталог и цены открыты без входа.</noscript></div>
     <template id="auth-view"><div class="sign-layout">
       <section><h1 id="auth-title">${staffLogin?'Вход в Remobile':'Кабинет клиента'}</h1>

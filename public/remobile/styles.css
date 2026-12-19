@@ -116,6 +116,11 @@ button, input, select, textarea { color: inherit; font: inherit; }
 button, summary { cursor: pointer; }
 button:disabled, input:disabled, select:disabled { cursor: default; }
 [hidden] { display: none !important; }
+/* The retry link must still work when the module graph fails to load. */
+.boot-retry { animation: wait-for-workspace 10s step-end; }
+.boot-retry .btn { margin-top: 12px; min-height: 44px; }
+@keyframes wait-for-workspace { from, to { visibility: hidden; position: absolute; } }
+@media (scripting: none) { .boot-retry { animation: none; } }
 :where(button, a, summary, input, textarea, select, [tabindex]):focus-visible { outline: 2px solid var(--focus-visible); outline-offset: 2px; }
 .icon { inline-size: 16px; block-size: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .icon.sm { inline-size: 14px; block-size: 14px; }

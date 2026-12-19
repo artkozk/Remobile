@@ -180,6 +180,10 @@ details[open] summary .icon{transform:rotate(90deg)}
 details>a{padding-block:18px}
 /* Customer authentication and history */
 .account-page{padding:60px 0 84px;min-height:calc(100vh - 180px)}
+/* Keep a native GET available even when account.js never arrives. */
+.boot-retry{animation:wait-for-account 10s step-end;max-width:440px;margin-top:16px;justify-items:start}
+@keyframes wait-for-account{from,to{visibility:hidden;position:absolute}}
+@media(scripting:none){.boot-retry{animation:none}}
 .sign-layout{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(40px,7vw,100px);max-width:980px;margin-inline:auto}
 .sign-layout .lead{margin:14px 0 22px;font-size:16px}
 .sign-layout aside{border-radius:16px;overflow:hidden;background:var(--soft);padding:0 28px 28px}

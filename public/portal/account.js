@@ -2,6 +2,7 @@ import {customer,problem,identity,signIn} from './site.js';
 
 const byId=id=>document.getElementById(id);
 const root=byId('account');
+const pendingAccess=root.querySelector('.boot-retry');
 const updateTabs=typeof BroadcastChannel==='function'?new BroadcastChannel('remobile-customer'):null;
 let active=0, signed=false, sending=false;
 const price=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2});
@@ -112,14 +113,17 @@ function show(data,message=''){
 async function refresh(clear=false){
   if(sending||loginRequested())return;
   const run=++active;
-  if(clear)root.replaceChildren(el('p','Проверяем вход…'));
+  if(clear){
+    root.replaceChildren(el('p','Проверяем вход…'));
+    if(pendingAccess)root.append(pendingAccess.cloneNode(true));
+  }
   root.setAttribute('aria-busy','true');
   try{
     const reply=await customer('session');
     if(run===active)show(reply);
   }catch(err){
     if(run!==active)return;
-    const retry=el('button','Попробовать ещё раз','btn light');
+    const retry=el('button','Повторить','btn light');
     retry.dataset.action='refresh';
     const actions=el('div','','retry-access');
     actions.append(retry);
@@ -167,6 +171,8 @@ async function post(action,body,form){
   }
 }
 root.addEventListener('submit',event=>{
+  // The empty GET form keeps the current path and #login without resending credentials.
+  if(event.target.matches('.boot-retry'))return;
   event.preventDefault();
   const f=event.target;
   const {login,customerId,password,confirm,oldPassword,code,accept}=Object.fromEntries(new FormData(f));

@@ -83,7 +83,10 @@ async function load(){
   const version=++loadVersion,initial=mode==='real'&&!state;
   historyFetch?.abort();
   try{
-    const d=await api({},initial?'&view=active':'');
+    // Bound only the opening GET, including an explicit switch of workspace.
+    // An in-progress command, open draft or background refresh must be left alone.
+    const opening=!state&&typeof AbortSignal.timeout==='function'?{signal:AbortSignal.timeout(30000)}:{};
+    const d=await api(opening,initial?'&view=active':'');
     if(version!==loadVersion)return;
     // Replace both data sources together. A failed refresh must not silently
     // export a shorter list than the one the operator is still looking at.
@@ -92,7 +95,13 @@ async function load(){
     render(Boolean(renderedPage));
     if(initial)requestAnimationFrame(()=>setTimeout(()=>void loadHistory(version),100));
     if(ui.page==='reports')void refreshReport();if(ui.page==='overview')void refreshOverview();
-  }catch(err){if(version!==loadVersion)return;loadError=err.message;if(!state)root.innerHTML='<div class="error-screen"><h1>Не удалось открыть Remobile</h1><p>'+e(loadError)+'</p><button class="btn primary" data-action="refresh">Обновить</button></div>';else toast(err.message,true);}
+  }catch(err){
+    if(version!==loadVersion)return;
+    loadError=err.message;
+    if(state){toast(loadError,true);return;}
+    if(err instanceof TypeError||err.name==='TimeoutError')loadError='Не удалось загрузить данные. Проверьте подключение к интернету и попробуйте ещё раз.';
+    root.innerHTML='<div class="error-screen"><h1>Не удалось открыть Remobile</h1><p>'+e(loadError)+'</p><button class="btn primary" data-action="refresh">Повторить</button></div>';
+  }
 }
 async function loadHistory(version){
   if(version!==loadVersion||ui.archiveReady)return;
