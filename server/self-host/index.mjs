@@ -23,7 +23,7 @@ import {loadPricingHistory} from '../pricing-history.mjs';
 import {canonicalDevice} from '../../public/remobile/device-model.js';
 import {periodFor,summarizePeriods} from '../../public/remobile/report-data.js';
 import {preparePurchase} from '../procurement.mjs';
-import {readJSON,json} from '../http.mjs';
+import {readJSON,json,matchesHost} from '../http.mjs';
 import {startBridge} from './bridge.mjs';
 import {createInvitations} from './invitations.mjs';
 import {loginPage,invitationPage} from './login-page.mjs';
@@ -213,7 +213,7 @@ export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data
   const listener=(handler,baseFor,restricted,office=false)=>createServer({headersTimeout:12000,requestTimeout:60000},async(req,res)=>{
     try{
       const base=baseFor();
-      if((restricted&&req.headers.host!==new URL(base).host)||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||
+      if((restricted&&!matchesHost(req.headers.host,new URL(base)))||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||
         (office&&req.headers['sec-fetch-site']==='cross-site'&&req.url.startsWith('/api/'))){
         res.writeHead(403,{'Cache-Control':'no-store'});res.end('Forbidden');return;
       }

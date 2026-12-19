@@ -18,12 +18,15 @@ def check(ok, label):
         raise SystemExit('Check failed: ' + label)
 
 
-def request(host, path, status=200, *, dest=None, origin=None, secure=True):
+def request(host, path, status=200, *, dest=None, origin=None, secure=True, authority=None):
     label = host + path
     conn = (http.client.HTTPSConnection(host, timeout=12, context=CONTEXT)
             if secure else http.client.HTTPConnection(host, timeout=12))
     try:
-        conn.request('GET', path, headers={'Origin': origin} if origin else {})
+        headers = {'Origin': origin} if origin else {}
+        if authority:
+            headers['Host'] = authority
+        conn.request('GET', path, headers=headers)
         if secure:
             expires = ssl.cert_time_to_seconds(conn.sock.getpeercert()['notAfter'])
             check(expires > time.time(), label + ' certificate')
@@ -60,6 +63,11 @@ def main():
     request(HOST, '/login')
     request(HOST, '/office/', 302, dest=BASE + '/cabinet/#login')
     request(HOST, '/remobile/http-client.js')
+    for path in ('/', '/cabinet/', '/remobile/http-client.js'):
+        request(HOST, path, authority=HOST + ':443')
+    request(HOST, '/office/', 302, dest=BASE + '/cabinet/#login', authority=HOST + ':443')
+    request(HOST, '/api/session', 401, authority=HOST + ':443')
+    print('Explicit HTTPS port accepted on public, office and session routes.', flush=True)
     request(HOST, '/api/workspace', 401)
     request(HOST, '/api/session', 401)
     request(HOST, '/api/session', 403, origin='https://other.invalid')

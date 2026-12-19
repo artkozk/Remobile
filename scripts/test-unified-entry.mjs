@@ -71,6 +71,20 @@ try{
   assert.equal((await office('/remobile/http-client.js')).status,200);
   assert.equal((await office('/api/login',{username,password},{origin:'https://other.invalid'})).status,403);
   assert.equal((await office('/api/session',null,{host:'other.invalid'})).status,403);
+  for(const name of [host,host+':443',host.toUpperCase()+':443']){
+    const headers={host:name};
+    assert.equal((await site('/cabinet/',null,headers)).status,200);
+    assert.equal((await site('/api/customer/signed-in',null,headers)).status,200);
+    assert.equal((await office('/office/',null,headers)).headers.location,origin+'/cabinet/#login');
+    assert.equal((await office('/api/session',null,headers)).status,401);
+    assert.equal((await office('/remobile/http-client.js',null,headers)).status,200);
+    assert.equal((await office('/api/sign-in',{login:username,password},{...headers,origin:'https://other.invalid'})).status,403);
+  }
+  for(const name of ['other.invalid',host+':80',host+':8443',host+'.invalid',host+':0443']){
+    const headers={host:name,'x-forwarded-host':host};
+    assert.equal((await site('/cabinet/',null,headers)).status,403);
+    assert.equal((await office('/office/',null,headers)).status,403);
+  }
   const signed=await office('/api/sign-in',{login:username,password});
   assert.equal(signed.status,200);
   assert.equal(signed.json().scope,'staff');

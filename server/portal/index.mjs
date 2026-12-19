@@ -3,6 +3,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {isIP} from 'node:net';
 import {readFile} from 'node:fs/promises';
 import {gzipSync} from 'node:zlib';
+import {setTimeout as delay} from 'node:timers/promises';
+import {matchesHost} from '../http.mjs';
 import {openPortal} from './storage.mjs';
 import {customerCookieName} from './customer.mjs';
 import {render,paths,searchItems,oldMedia} from './site.mjs';
@@ -38,14 +40,17 @@ export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,port=Numb
   if(origin!==base.origin||(!local&&base.protocol!=='https:')||base.username||base.password||!dbPath||!portalDbPath)
     throw Error('A fixed portal origin and separate stores are required');
   const db={sqlite:new DatabaseSync(dbPath,{readOnly:true})};
-  db.sqlite.exec('PRAGMA busy_timeout=5000; PRAGMA query_only=ON');
-  db.sqlite.prepare('SELECT revision FROM remobile_workspaces LIMIT 1').get();
-  const api=openPortal({db,dbPath,portalDbPath,origin});
+  let api;
+  try{
+    db.sqlite.exec('PRAGMA busy_timeout=5000; PRAGMA query_only=ON');
+    db.sqlite.prepare('SELECT revision FROM remobile_workspaces LIMIT 1').get();
+    api=openPortal({db,dbPath,portalDbPath,origin});
+  }catch(error){db.sqlite.close();throw error;}
   const cookiePrefix=customerCookieName(origin)+'=';
   const sitemap='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
     paths.map(path=>'<url><loc>'+origin+encodeURI(path)+'</loc></url>').join('')+'</urlset>';
   async function handle(req){
-    if(req.headers.host!==base.host||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||req.url.length>2048)return error(403);
+    if(!matchesHost(req.headers.host,base)||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||req.url.length>2048)return error(403);
     const url=new URL(req.url,origin);
     const path=url.pathname;
     if(url.origin!==origin)return error(403);
@@ -109,8 +114,21 @@ export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,port=Numb
   server.once('close',()=>{api.close();db.sqlite.close();});
   return server;
 }
+// A read-only process can start just before the CRM has created the WAL
+// sidecars. Retry only an unavailable SQLite file, with a bounded delay.
+// Never create a substitute workspace or relax filesystem permissions.
+export async function startWhenReady(start=startPortal,sleep=delay){
+  const waits=[100,200,400,800,1000];
+  for(let n=0;;n++){
+    try{return start();}
+    catch(error){
+      if(error.code!=='ERR_SQLITE_ERROR'||error.errcode!==14||n>=waits.length)throw error;
+      await sleep(waits[n]);
+    }
+  }
+}
 if(import.meta.main){
   process.umask(0o077);
-  const server=startPortal();
+  const server=await startWhenReady();
   for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>server.close());
 }
