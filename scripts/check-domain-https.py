@@ -8,7 +8,8 @@ import time
 
 HOST = 'e-rd.ru'
 WWW = 'www.' + HOST
-IP = '155.212.186.109'
+IP = '152.228.125.236'
+OLD_BOOKMARK = '155.212.186.109'
 BASE = 'https://' + HOST
 CONTEXT = ssl.create_default_context()
 
@@ -45,8 +46,11 @@ def request(host, path, status=200, *, dest=None, origin=None, secure=True, auth
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--domain-only', action='store_true',
-                        help='Check both public names and redirects, omitting only the former IP bookmark.')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--domain-only', action='store_true',
+                      help='Check both current public names (default).')
+    mode.add_argument('--legacy-bookmark', action='store_true',
+                      help='Also check the old IP redirect only while that host is still operated.')
     args = parser.parse_args()
     for name in (HOST, WWW):
         addresses = {info[4][0] for info in socket.getaddrinfo(name, 443, type=socket.SOCK_STREAM)}
@@ -79,10 +83,10 @@ def main():
         request(name, path, 308, dest=BASE + path, secure=False)
     request(WWW, path, 308, dest=BASE + path)
     print('Both HTTP redirects and HTTPS www passed.', flush=True)
-    if args.domain_only:
+    if not args.legacy_bookmark:
         print('Previous numeric IP bookmark was not tested.')
         return
-    request(IP, '/office/', 308, dest=BASE + '/office/')
+    request(OLD_BOOKMARK, '/office/', 308, dest=BASE + '/office/')
     print('Previous numeric IP bookmark passed.')
 
 
