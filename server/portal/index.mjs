@@ -10,7 +10,7 @@ import {customerCookieName} from './customer.mjs';
 import {render,paths,searchItems,oldMedia} from './site.mjs';
 
 const types={css:'text/css',js:'text/javascript',woff2:'font/woff2',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',svg:'image/svg+xml',avif:'image/avif',ico:'image/x-icon'};
-const publicFile=/^\/(?:portal\/(?:site\.css|site\.js|account\.js|media\/[a-zA-Z0-9._-]+\.(?:png|webp|jpe?g|avif|ico))|fonts\/inter-(?:cyrillic|latin|latin-ext)\.woff2)$/;
+const publicFile=/^\/(?:portal\/(?:(?:site|original|workshop)\.css|site\.js|account\.js|media\/[a-zA-Z0-9._-]+\.(?:png|webp|jpe?g|avif|ico))|fonts\/inter-(?:cyrillic|latin|latin-ext)\.woff2)$/;
 const security={
   'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'referrer-policy':'no-referrer','x-content-type-options':'nosniff','x-frame-options':'DENY',
@@ -87,7 +87,9 @@ export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,port=Numb
     }
     if(!path.endsWith('/')&&(paths.includes(path+'/')||path==='/cabinet'))return Response.redirect(origin+path+'/',308);
     const found=paths.includes(path)||path==='/cabinet/';
-    return response(render(found?path:null,origin,{staffLogin}),'text/html',found?200:404);
+    const widgetPage=path==='/'||path==='/kontakty/';
+    const headers=widgetPage?{'content-security-policy':security['content-security-policy']+'; frame-src https://yandex.ru'}:{};
+    return response(render(found?path:null,origin,{staffLogin}),'text/html',found?200:404,headers);
   }
   const server=createServer({requestTimeout:15000,headersTimeout:10000,maxHeaderSize:12288},async(req,res)=>{
     try{

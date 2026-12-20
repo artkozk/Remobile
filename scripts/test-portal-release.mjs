@@ -45,13 +45,16 @@ try{
     const html=res.bytes.toString();
     assert.equal(res.headers['cache-control'],'no-store');
     assert.match(res.headers['content-security-policy'],/frame-ancestors 'none'/);
+    assert.equal(res.headers['content-security-policy'].includes('frame-src https://yandex.ru'),
+      page.path==='/'||page.path==='/kontakty/',page.path);
     assert.equal(res.headers['x-robots-tag'],'noindex, nofollow');
     assert(html.includes('href="/cabinet/"'));
     if(page.path==='/cabinet/'){
       assert.ok(html.includes('action="/api/customer/login"'));
       assert.ok(!html.includes('/api/sign-in')&&!html.includes('/login#register'));
     }
-    if(page.kind==='model')assert.equal(html.split('class="rate service"').length-1,page.services.length,page.path);
+    if(page.kind==='model')for(const layout of ['desktop','mobile'])
+      assert.equal(html.split('data-service="'+layout+'"').length-1,page.services.length,page.path+' '+layout);
     for(const [,value] of html.matchAll(/(?:src|href)="([^"]*)"/g)){
       const url=new URL(value,origin);
       if(url.origin===origin)links.add(url.pathname);
@@ -71,7 +74,7 @@ try{
   const sitemap=(await get('/sitemap.xml')).bytes.toString();
   for(const url of known)assert(sitemap.includes(origin+url+'</loc>'));
   assert(!sitemap.includes('/cabinet'));
-  for(const path of ['/api/workspace','/api/portal/feedback','/login','/remobile/app.js','/portal/customer.mjs','/portal/catalog.json'])
+  for(const path of ['/api/workspace','/api/portal/feedback','/login','/remobile/app.js','/portal/customer.mjs','/portal/catalog.json','/portal/workshop.json'])
     assert.equal((await get(path)).code,404);
   assert.equal((await get('/api/customer/register',{},{origin:'http://127.0.0.3:12161'})).code,403);
   assert.equal((await get('/api/customer/register',{value:'x'.repeat(25000)})).code,413);

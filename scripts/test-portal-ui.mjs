@@ -204,13 +204,15 @@ async function exercise(){
   assert.equal(home.headers()['cache-control'],'no-store');
   const css=await page.request.get(origin+'/portal/site.css',{maxRedirects:0});
   assert.equal(css.headers()['cache-control'],'no-cache');
+  await page.click('#open-search');
   await page.fill('#query','айфон 13 про макс');
   await page.locator('#matches [role=option]',{hasText:model}).first().waitFor();
   await page.press('#query','ArrowDown');
   await page.press('#query','Enter');
   await page.waitForURL(origin+'/remont-telefonov/iphone/iphone-13-pro-max/');
-  assert.ok((await page.locator('h1').innerText()).includes(model));
-  const rate=page.locator('.service',{hasText:'Замена экрана (оригинал)'});
+  assert.ok((await page.locator('h1:visible').innerText()).includes(model));
+  const rate=page.locator('[data-service="desktop"]',{hasText:'Замена экрана (оригинал)'});
+  await rate.evaluate(el=>{const group=el.closest('details');if(group)group.open=true;});
   assert.equal((await rate.locator('.amount').innerText()).replace(/\s+/gu,' '),'от 2 500 ₽');
   stage='feedback';
   for(const [name,value] of Object.entries(enquiry))await page.fill('#feedback [name='+name+']',value);

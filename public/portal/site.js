@@ -1,17 +1,48 @@
 const get=id=>document.getElementById(id);
-const menu=document.querySelector('.menu'),nav=get('nav');
+const menu=document.querySelector('.menu'),drawer=get('mobile-menu'),nav=drawer||get('nav');
 function toggleMenu(open){
   menu.setAttribute('aria-expanded',String(open));
   nav.classList.toggle('open',open);
+  if(drawer){
+    drawer.classList.toggle('hidden',!open);
+    if(open)get('mobile-menu-close').focus();
+  }
+}
+function dismissMenu(){
+  toggleMenu(false);
+  menu.focus();
 }
 menu.addEventListener('click',()=>toggleMenu(!nav.classList.contains('open')));
-document.addEventListener('click',event=>{if(!menu.contains(event.target))toggleMenu(false);});
+get('mobile-menu-close')?.addEventListener('click',dismissMenu);
+document.addEventListener('click',event=>{
+  if(nav.classList.contains('open')&&!menu.contains(event.target)&&(!nav.contains(event.target)||event.target.closest('a')))toggleMenu(false);
+});
 document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&nav.classList.contains('open')){toggleMenu(false);menu.focus();}
+  if(event.key==='Escape'&&nav.classList.contains('open'))dismissMenu();
 });
 document.addEventListener('focusin',event=>{
   if(!menu.contains(event.target)&&!nav.contains(event.target))toggleMenu(false);
 });
+if(drawer)matchMedia('(min-width:1024px)').addEventListener('change',()=>toggleMenu(false));
+
+// Only load the specific map or review panel after the visitor asks for it.
+const widgets={
+  reviews:'https://yandex.ru/maps-reviews-widget/125606884933?comments',
+  map:'https://yandex.ru/map-widget/v1/org/remobile/125606884933/?ll=39.551896%2C52.588516&z=17'
+};
+for(const button of document.querySelectorAll('button[data-widget]')){
+  button.addEventListener('click',()=>{
+    const kind=button.dataset.widget;
+    const frame=document.createElement('iframe');
+    frame.title=button.textContent;
+    frame.className='widget-frame '+kind;
+    frame.referrerPolicy='no-referrer';
+    frame.sandbox='allow-scripts allow-same-origin allow-popups';
+    frame.src=widgets[kind];
+    button.replaceWith(frame);
+    frame.focus();
+  });
+}
 
 export async function customer(action,body){
   const res=await fetch('/api/customer/'+action,{
@@ -55,16 +86,12 @@ const normalized=value=>value.trim().toLowerCase().replace(/айфон/g,'iphone
   .replace(/самсунг/g,'samsung').replace(/сяоми|ксиаоми/g,'xiaomi').replace(/макбук/g,'macbook')
   .replace(/плейстейшен|плейстейшн|^пс|^ps(?=\s*[345])/g,'playstation').replace(/про/g,'pro').replace(/макс/g,'max')
   .replace(/[\s.()_+/-]+/g,'');
-const filter=get('filter-model');
-if(filter){
-  const tiles=[...document.querySelectorAll('.tiles .tile')];
-  filter.addEventListener('input',()=>{
-    for(const t of tiles)t.hidden=!normalized(t.querySelector('h3').textContent).includes(normalized(filter.value));
-    get('no-model').hidden=tiles.some(t=>!t.hidden);
-  });
-}
 const input=get('query');
 if(input){
+  const panel=get('search-panel');
+  get('open-search').addEventListener('click',()=>{panel.showModal();input.focus();});
+  get('close-search').addEventListener('click',()=>panel.close());
+  panel.addEventListener('click',event=>{if(event.target===panel)panel.close();});
   const form=input.form, list=get('matches'),status=get('match-count');
   let selected=-1,groups=null,loading=null;
   const close=()=>{
@@ -82,7 +109,7 @@ if(input){
   }
   function show(items){
     selected=-1;list.replaceChildren();input.removeAttribute('aria-activedescendant');
-    if(!items.length)items=[{name:groups?'Модель не найдена. Спросить мастера':'Не удалось загрузить список. К каталогу',path:groups?'#repair-form':'#catalog'}];
+    if(!items.length)items=[{name:groups?'Модель не найдена. Спросить мастера':'Не удалось загрузить список. К каталогу',path:groups?'/#contact-form':'/#catalog'}];
     for(const item of items){
       const a=document.createElement('a');
       a.href=item.path;a.id='option-'+list.children.length;a.setAttribute('role','option');a.tabIndex=-1;
@@ -92,7 +119,7 @@ if(input){
       list.append(a);
     }
     input.setAttribute('aria-expanded','true');list.hidden=false;
-    status.textContent=items[0].path.startsWith('#')?items[0].name:'Вариантов в подсказке — '+items.length;
+    status.textContent=items[0].path.startsWith('/#')?items[0].name:'Вариантов в подсказке — '+items.length;
   }
   async function search(){
     if(!groups){
@@ -115,27 +142,34 @@ if(input){
   }
   function jump(){
     const option=list.children[Math.max(0,selected)];
-    if(option){close();location.assign(option.href);}
+    if(option){close();panel.close();location.assign(option.href);}
   }
   input.addEventListener('input',search);
   input.addEventListener('focus',()=>{if(input.value)search();});
   form.addEventListener('submit',async event=>{
     event.preventDefault();
-    if(!normalized(input.value)){close();location.hash='catalog';return;}
+    if(!normalized(input.value)){close();panel.close();location.assign('/#catalog');return;}
     if(list.hidden){input.focus();await search();}
     if(!list.hidden)jump();
   });
   input.addEventListener('keydown',event=>{
-    if(event.key==='Escape'){event.preventDefault();close();return;}
+    if(event.key==='Escape'){
+      event.preventDefault();
+      if(list.hidden)panel.close();else close();
+      return;
+    }
     if(!['ArrowDown','ArrowUp'].includes(event.key))return;
     event.preventDefault();
     if(list.hidden){search();return;}
     const count=list.children.length;
     choose(event.key==='ArrowDown'?(selected+1)%count:selected<=0?count-1:selected-1);
   });
-  list.addEventListener('click',()=>close());
+  list.addEventListener('click',()=>{close();panel.close();});
   document.addEventListener('pointerdown',event=>{if(!form.contains(event.target))close();});
   document.addEventListener('focusin',event=>{if(!form.contains(event.target))close();});
+}
+if(location.hash==='#repair-form'){
+  location.replace(get('contact-form')?'#contact-form':'/#contact-form');
 }
 const feedback=get('feedback');
 if(feedback){
@@ -146,8 +180,7 @@ if(feedback){
     submit.disabled=true;err.textContent='';
     try{
       const {name,contact,service,message,consent,website}=fields;
-      if(!message.trim()){err.textContent='Опишите проблему.';return;}
-      await customer('feedback',{name,contact,message:service+'\n'+message.trim(),consent:Boolean(consent),website});
+      await customer('feedback',{name,contact,message:[service,message.trim()].filter(Boolean).join('\n'),consent:Boolean(consent),website});
       feedback.reset();feedback.hidden=true;get('thanks').hidden=false;get('thanks').focus();
     }catch(error){err.textContent=problem(error);}
     finally{submit.disabled=false;}
@@ -157,7 +190,7 @@ if(feedback){
   });
 }
 
-const gallery=document.querySelector('.gallery dialog');
+const gallery=get('photo-panel');
 if(gallery){
   for(const anchor of document.querySelectorAll('.photos a'))anchor.addEventListener('click',event=>{
     if(event.ctrlKey||event.metaKey||event.shiftKey)return;
