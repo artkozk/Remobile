@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Remobile · Приёмка смены 21 декабря</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px clamp(14px,4vw,48px) 48px;max-width:1220px;color:#1b273b;background:#fff;font:15px/1.5 "Segoe UI",Arial,sans-serif}
+header,nav,.report{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #ced5df;padding-bottom:12px}header b{font-size:20px;letter-spacing:-.7px;color:#1556ad}
+h1{font-size:clamp(23px,3vw,32px);letter-spacing:-.7px;margin:22px 0 4px}p{margin:6px 0}main>p{max-width:87ch}
+small,.hint,header span,.evidence{color:#4d5e75;font-size:14px}.report{background:#f2f6fc;padding:14px 18px;margin:18px 0 12px;border-left:3px solid #1556ad}
+nav{background:#fff;position:sticky;top:0;padding:10px 0;margin-top:8px;border-block:1px solid #d5dce5;z-index:1}
+button,select,textarea{font:inherit;color:inherit;background:#fff;border:1px solid #b8c5d5;border-radius:5px;padding:8px;max-width:100%}button,select{cursor:pointer;min-height:40px}
+button{padding-inline:13px;font-weight:600}button:hover{background:#f0f5ff}#save{background:#1457b2;border-color:#1457b2;color:#fff}
+#save:hover{background:#10448a}:focus-visible{outline:2px solid #185ab7;outline-offset:2px}textarea{display:block;width:100%;margin-top:7px;resize:vertical;min-height:58px;font-size:14px}
+section{display:grid;grid-template-columns:32px minmax(0,1.05fr) minmax(0,1.15fr) 205px;gap:16px;padding:20px 0;border-bottom:1px solid #d5dce5;break-inside:avoid}
+[hidden]{display:none}h2{font-size:17px;line-height:1.28;margin:0 0 5px}section>span{font-variant-numeric:tabular-nums;color:#4d5e75}section b{font-weight:600}section select{width:100%}
+section[data-result=fail] select{color:#a42321;border-color:#b53d3d}section[data-result=pass] select{color:#116439;border-color:#258657}
+.critical{font-size:13px;color:#874100;font-weight:600}.actions{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:870px){section{grid-template-columns:26px 1fr;gap:8px}section>div{grid-column:2}nav{position:static}section select{width:auto}textarea{min-height:50px}}
+@media print{body{padding:0;font:10pt/1.32 Arial}nav,button,textarea,select,#persist,.hint{display:none}section,section[hidden]{display:grid;grid-template-columns:22px 1fr 1fr 120px;padding:10px 0;gap:10px}h2{font-size:11pt}.evidence,.critical,header span{font-size:9pt}.record{display:block!important;white-space:pre-wrap;overflow-wrap:anywhere}.report{margin:10px 0}}
+</style>
+<header><b>Remobile</b><span>21 декабря 2026 · Рабочая версия 518098a</span></header>
+<main>
+<h1>Приёмка первой смены</h1>
+<p>Эталон для сравнения — старые «Заказы» на первом фото и верхний гарантийный талон. Проверяем привычное расположение и работу сервиса. Состав данных и дополнительные возможности Remobile могут отличаться.</p>
+<p><strong>Сначала пройдите пункты 02, 12 и 13.</strong> Если очередь, выдача или печать мешают работе, запишите конкретное отличие до показа клиенту. Все пробные операции проводите в учебной базе. На рабочей базе только сверяйте факты.</p>
+<div class="report" role="status"><strong id="verdict"></strong><span id="counts"></span></div>
+<p class="hint">Для первого показа выберите «Очередь, выдача и талон». Для решения о запуске предлагаю 16 обязательных проверок. Во всех 18 пунктах оценку ставит сервис. Технические результаты приведены под условиями приёмки.</p>
+<nav aria-label="Управление листом">
+<label>Показать <select id="filter"><option value="all">Все пункты</option><option value="show">Очередь, выдача и талон</option><option value="priority">Обязательные к запуску</option><option value="todo">Без решения</option><option value="fail">Нужны исправления</option><option value="pass">Приняты</option></select></label>
+<div class="actions"><button id="print">Печать всех пунктов</button><button id="save">Скачать результаты</button></div>
+</nav>
+<p class="hint" id="persist">Отметки сохраняются в этом браузере. Скачайте заполненную копию для передачи. Не вводите телефоны, пароли и данные клиентов.</p>
+<div id="items"></div><p id="none" hidden>Под этот фильтр пока нет пунктов.</p>
+</main>
+<script id="data" type="application/json">
+[["01","Вход и доступ",1,"Открыть e-rd.ru на рабочем компьютере и телефоне. Войти сотрудником, затем в другом профиле открыть кабинет учебного клиента.","Одна форма входа. Сотрудник попадает в рабочую очередь. Клиент видит только свои устройства. Гость не получает заказы по прямой ссылке.","На серверной копии проверены вход, изоляция и выход. Нужна проверка из сети сервиса."],
+["02","Очередь как на старом фото",1,"Поставить привычный масштаб Windows и браузера. Открыть «Все заказы», затем «Готовые», вернуться. Положить рядом первое фото старого Лайвсклада.","На первом экране узнаваемы меню слева, заголовок, «Создать», поиск, отборы и непрерывный список. Шапка над своими колонками. Имя над телефоном. Мастер находит заказ без подсказки.","Сверялись фотографии до обновления. Порядок записей и набор колонок Remobile сохранены. Сходство оценивает заказчик."],
+["03","Высота и выравнивание",1,"При масштабе 100% проверить окно 1280×720, 1366×768 и 1920×1080. Взять обычный номер A с шестью цифрами, двухстрочного клиента и модель Samsung Galaxy A54.","В контрольной строке 51 ± 1 пиксель. Значок остаётся рядом с номером. Оси номера и статуса, границы заголовка и ячейки совпадают с допуском 1 пиксель. Длинный текст может переноситься, но не закрывает соседей.","На образце в 1280 px было 68 px. Получено 51 px на пяти контрольных ширинах. Проверены отложенная история, граница страницы, поиск и отбор."],
+["04","Главная и переходы",1,"Из очереди открыть «Главную», «Склад», «Прайсы», «Заказы». На низком окне дойти до последнего события. Повторить с длинной моделью.","Левое меню сохраняет место и состав при одной роли. Низ доступен прокруткой. Нет обрезанных сумм и действий. На 1920 px сводка и список заканчиваются на одной линии.","Главная проверена на пяти размерах. Было свободно 393 px справа. Потеря текста на компьютере заказчика пока не воспроизведена."],
+["05","Сверка перед сменой",1,"Сверить последние три заказа, перенос оплаты, две отложенные записи и отдельное исправление старой оплаты. Отдельно открыть историю кассовых операций.","На дату выгрузки 3 111 заказов принято из 3 113, две спорные строки на 2 500 ₽ вынесены на сверку. В истории 7 066 операций. Рабочая оплата учитывается один раз.","Повторный импорт в режиме чтения не нашёл изменений. У подтверждённого исправления остался долг 3 500 ₽. Две отложенные строки не закрыты."],
+["06","Открытие кассы",1,"Владелец сверяет наличные и счёт непосредственно перед первой операцией. Открыть «Настройки → Кассы и копия». Не вводить примерные суммы.","У каждого счёта есть подтверждённый начальный остаток. К нему добавлены только последующие приходы и вычтены расходы. Деньги из старой истории не задвоены.","При сверке оба начальных остатка ещё не заданы. Фактические суммы подтверждает владелец."],
+["07","Приёмка устройства",1,"В учебной базе найти клиента, ввести «сам», проверить Tab, затем код SM-A525F и ввод с неверной раскладкой. Оформить ремонт за 3 500 ₽ с авансом 500 ₽.","Система предлагает Samsung и верную модель либо запрашивает уточнение. Нет тихой замены спорной модели. Выбран тот же клиент, один заказ, оплачено 500 ₽, осталось 3 000 ₽.","Проведение и защита от дублей проверены отдельно. Эту последовательность ввода проверяет приёмщик."],
+["08","Подбор дисплея",1,"В учебном заказе сравнить оригинал, Service Pack, копию и OLED без пометки. Указать свою сумму, дождаться ответа второго поставщика.","В каждой доступной группе первыми идут заявленные оригиналы и Service Pack, далее остальные. Внутри группы итог клиенту убывает. Маркировка и источник читаются. Ручная сумма и строка под указателем сохраняются.","Проверены неоднозначные обозначения, запоздалый оригинал и пропадание результатов. В девяти окнах сдвиг 0 px. Подлинность подтверждает поставщик."],
+["09","Прайсы и источники",1,"Открыть «Прайсы» без CSV. Нажать на складскую позицию, вернуться, ввести модель и выбрать источник. Проверить время, тип цены и наличие.","Свободный остаток и цена детали без работ видны до поиска. Склад, файл и поставщики различимы. Цена кабинета не подменяется публичной. Неизвестный остаток не равен нулю.","Без моделей в 161 позиции проверен запасной путь в карточку. Последний срез на 18:14 МСК — 7 и 10 публичных предложений. Полнота каталогов и индивидуальная цена не подтверждены."],
+["10","Закупка под ремонт",1,"На учебных данных выбрать вариант поставщика, связать с заказом, открыть «Закупки → Черновики». Проверить частичную поставку, остаток и резерв.","Выбор создаёт черновик. До фактической приёмки свободный склад не растёт. Повторное подтверждение не удваивает товар. Система сама ничего не заказывает у поставщика.","В рабочей базе пока нет закупок. Проверены объяснение пустого списка и переходы. Нужен проход сотрудника на учебной поставке."],
+["11","Пополнение своего склада",1,"В учебной базе через «Склад → Поступление» внести 4 штуки без оплаты. Продать две, списать одну. Повторить запрос, сверить движения.","Свободна 1 штука. В журнале один приход, одна продажа и одно списание. Нет выплаты поставщику. Документ закупки не принимают повторно этим же путём.","На синтетических данных проверены остаток и повторы. Открытие формы из закупок и права проверены отдельно."],
+["12","Выдача и расчёт",1,"В заказе из пункта 07 нажать справа внизу «Выдать». Закрыть расчёт. Снова открыть, провести остаток 3 000 ₽. Проверить вторую вкладку.","Первое открытие и отмена не списывают деньги или детали. После подтверждения оплачено 3 500 ₽, долг 0 ₽. У выданного заказа нет повторной выдачи. Мастер без права расчёта не видит кнопку.","На семи размерах проверены видимость кнопки и роли. Учёт и повтор запроса отдельно проверены на временной базе."],
+["13","Бумажный талон",1,"Поставить реальный код и гарантию в учебном заказе. Распечатать короткую гарантию на A4 в масштабе 100% без колонтитулов. Сравнить с верхним талоном на фото.","Читаются адрес, телефон сервиса, модель, наименование, реальный срок, суммы и подписи. Ничего не обрезано. Нет внутренних комментариев, закупки и одноразового кода. Условия одобрены сервисом.","PDF короткого талона занимает один лист. Проверено 5 видов документов, комплект и 85 строк. У архивного итога нет кода и срока. Бумажная приёмка не проводилась."],
+["14","Возврат и конец смены",1,"На учебной продаже со скидкой проверить ноль, частичный возврат и повтор из старой вкладки. Сверить остатки, оба счёта и журнал за день.","Нулевая и повторная операции не проводятся. Итого возвратов в точности равно цене со скидкой. Остатки восстанавливаются по количеству, сумма по способу оплаты.","Сценарии округления, конкуренции вкладок, повторов и перезапуска SQLite пройдены на копии. Денег из рабочей кассы не возвращали."],
+["15","Резервная копия",1,"До показа сверить время резервных копий CRM и кабинета. Восстановить обе в отдельном каталоге. При откате интерфейса оставить базу текущей.","Копии читаются, внешние ключи и целостность в норме. Совпадают восемь проверяемых таблиц. Заказы, полученные после копии, не затираются.","Контрольное восстановление выполнено после сверки в 18:33 МСК. Боевую базу не подменяли."],
+["16","Финансы и зарплата",0,"На привычном мониторе открыть «Кассы», «Зарплата» и «Транзакции». Из суммы перейти к документу. Проверить отсутствие начислений и длинную фамилию.","Поиск, счётчик и строки списка стоят рядом. Нет бессмысленно растянутых полей. Видны источник и период. Зарплата не включена дважды.","Проверен учёт истории. Визуальная приёмка трёх экранов на рабочем месте остаётся открытой."],
+["17","Остальные разделы",0,"Пройти продажи, клиентов, аналитику, архив, настройки и помощь. На каждом экране выполнить основное действие с клавиатуры и отменить.","Видны фокус и основное действие. После возврата не потеряны контекст и прокрутка. Подсказки объясняют пустой список и причину отказа.","Полное совпадение всех разделов с прежним интерфейсом не подтверждено. Записать отдельные дефекты по разделам."],
+["18","Самостоятельная смена",1,"Приёмщик проводит один учебный ремонт от первой записи до вручения талона, мастер выполняет свой этап, владелец сверяет кассу и склад. Разработчик не подсказывает.","Сотрудники не ищут отсутствующую кнопку и не переходят в старую CRM для недостающего действия. Заказчик отдельно подтверждает очередь, талон и готовность работать.","Решение принимает сервис. Технический прогон не заменяет этот пункт."]]
+</script>
+<script id="saved" type="application/json">{}</script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const criteria=JSON.parse(byId('data').textContent);
+const snapshot=JSON.parse(byId('saved').textContent);
+const key='remobile.review.518098a.'+(snapshot.id||'original');
+let state=snapshot.rows||{};
+try {state=JSON.parse(localStorage.getItem(key))||state;}catch{}
+const labels={todo:'Без решения',fail:'Исправить',pass:'Принято'};
+function create(tag,content,cls){
+ const el=document.createElement(tag);
+ if(content)el.textContent=content;
+ if(cls)el.className=cls;
+ return el;
+}
+function persist(){
+ try { localStorage.setItem(key,JSON.stringify(state)); }
+ catch { byId('persist').textContent='Локальная память недоступна. Скачайте результаты до закрытия страницы.'; }
+}
+function refresh(){
+ let accepted=0,blocking=0,failed=0,shown=0;
+ const filter=byId('filter').value;
+ for(const [id,,critical] of criteria){
+  const el=byId('item-'+id),result=state[id].result;
+  el.dataset.result=result;
+  el.hidden=!(filter==='all'||filter===result||filter==='priority'&&critical||filter==='show'&&['02','12','13'].includes(id));
+  el.querySelector('.record').textContent=labels[result]+'\n'+state[id].note;
+  if(!el.hidden)shown++;
+  if(result==='pass')accepted++;
+  if(result==='fail')failed++;
+  if(critical&&result!=='pass')blocking++;
+ }
+ byId('none').hidden=!!shown;
+ byId('verdict').textContent=blocking?'К запуску осталось подтвердить '+blocking+' из '+criteria.filter(r=>r[2]).length+' обязательных пунктов':
+   accepted===criteria.length?'Приняты все пункты':'Обязательные пункты приняты. Общая приёмка открыта';
+ byId('counts').textContent='Принято '+accepted+' из '+criteria.length+'  ·  Исправить '+failed+'  ·  Без решения '+(criteria.length-accepted-failed);
+}
+for(const [id,title,critical,action,expect,evidence] of criteria){
+ const row=create('section'),a=create('div'),b=create('div'),c=create('div');
+ row.id='item-'+id;
+ a.append(create('h2',title));
+ if(critical)a.append(create('div','Обязательно к запуску','critical'));
+ a.append(create('p',action));
+ b.append(create('b','Условие приёмки'),create('p',expect),create('p',evidence,'evidence'));
+ const select=create('select'),note=create('textarea');
+ select.setAttribute('aria-label','Решение по пункту '+id);
+ for(const [value,text] of Object.entries(labels))select.add(new Option(text,value));
+ const v=state[id]||{};
+ select.value=Object.hasOwn(labels,v.result)?v.result:'todo';
+ note.value=typeof v.note==='string'?v.note:'';
+ state[id]={result:select.value,note:note.value};
+ note.rows=2;note.placeholder='Что исправить, где и при каком масштабе';note.setAttribute('aria-label','Замечание к пункту '+id);
+ select.onchange=()=>{state[id].result=select.value;persist();refresh();};
+ note.oninput=()=>{state[id].note=note.value;persist();refresh();};
+ const record=create('div','','record');record.hidden=true;
+ c.append(select,note,record);
+ row.append(create('span',id),a,b,c);byId('items').append(row);
+}
+byId('filter').onchange=refresh;
+byId('print').onclick=()=>window.print();
+byId('save').onclick=()=>{
+ const root=document.documentElement.cloneNode(true);
+ root.querySelector('#items').replaceChildren();
+ root.querySelector('#saved').textContent=JSON.stringify({id:Date.now(),rows:state}).replaceAll('<','\\u003c');
+ const url=URL.createObjectURL(new Blob(['<!doctype html>\n',root.outerHTML],{type:'text/html;charset=utf-8'}));
+ const a=create('a');a.href=url;a.download='Remobile-приёмка-результаты.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+refresh();
+</script></html>
