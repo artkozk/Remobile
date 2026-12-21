@@ -188,4 +188,22 @@
   #print-area .order-print .receipt-cabinet + .signatures { border-top: 0; padding-top: 0; }
   #print-area .order-print .signatures{margin-top:4mm}
   #print-area .order-print .receipt-totals{break-inside:avoid}
+  #print-area .order-print-warranty{font:10.5pt/1.26 Arial,sans-serif;color:#000}
+  #print-area .order-print-warranty h2{font-size:12pt;border-color:#111;padding-bottom:1mm;margin-bottom:3mm}
+  #print-area .order-print-warranty .receipt-head{font:inherit;margin-bottom:3mm}
+  #print-area .order-print-warranty .receipt-logo{font-size:29pt;line-height:1.04}
+  #print-area .order-print-warranty :is(.receipt-contacts,.receipt-client) p{grid-template-columns:33mm minmax(0,1fr);gap:1mm;margin:.4mm 0}
+  #print-area .order-print-warranty :is(.receipt-contacts,.receipt-client) span{font-weight:700}
+  #print-area .order-print-warranty :is(.receipt-contacts,.receipt-client) b{font-weight:400}
+  #print-area .order-print-warranty .receipt-client{min-height:0;margin:0 0 2.5mm;line-height:inherit}
+  #print-area .order-print-warranty .receipt-table :is(td,th){font:9.5pt/1.18 Arial,sans-serif;padding:.5mm .8mm;border-color:#111}
+  #print-area .order-print-warranty .receipt-table thead th{font-weight:bold;width:13%}
+  #print-area .order-print-warranty .receipt-table thead th:first-child{width:4%}
+  #print-area .order-print-warranty .receipt-table thead th:nth-child(2){width:7%}
+  #print-area .order-print-warranty .receipt-table thead th:nth-child(3){width:auto}
+  #print-area .order-print-warranty .receipt-table thead th:nth-child(4){width:11%}
+  #print-area .order-print-warranty .receipt-table thead th:nth-child(5){width:8%}
+  #print-area .order-print-warranty .receipt-table .receipt-totals tr:last-child :is(td,th){font-weight:bold}
+  #print-area .order-print-warranty :is(.signatures,.receipt-terms){font:9.5pt/1.3 Arial,sans-serif}
+  #print-area .order-print-warranty .signatures small{font-size:9pt}
 }

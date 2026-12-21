@@ -1,5 +1,6 @@
 // Static CRM files and synthetic responses are served by Playwright routing.
-// No listening sockets, actual credentials, printer, database or saved PDFs.
+// No listening sockets, real credentials, printer or database. The optional
+// REMOBILE_WARRANTY_PDF writes only the fictional example.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
@@ -41,6 +42,22 @@ for(const kind of kinds){
 }
 assert.ok(markup('intake').includes('Образец условий.'));
 assert.ok(markup('warranty').includes('Оригинальная гарантия.'));
+const branch=emptyState();
+const sample={...order,number:'ОБРАЗЕЦ',customer:'Учебный клиент',device:'Samsung A54',serial:'',kit:'',color:'',
+  workName:'Стоимость по архиву',importSource:'LiveSklad',workCode:'',warranty:'',parts:[],agreedKopeks:200000};
+const warranty=printMarkup(branch,sample,'warranty');
+assert.match(warranty,/Победы, 106А/);
+assert.match(warranty,/224-40-40/);
+assert.match(warranty,/Ремонт<\/td><td>—<\/td>/);
+assert.doesNotMatch(warranty,/Стоимость по архиву|Дата выдачи|30 дней|WORK-01|указана в таблице/);
+assert.equal(warranty.split('№ ОБРАЗЕЦ').length,2);
+noSecrets(warranty);
+for(const changes of [{name:'Другой'},{city:'Москва'},{address:'Адрес'},{phone:'Другой номер'}]){
+  assert.doesNotMatch(printMarkup({...branch,settings:{...branch.settings,...changes}},sample,'warranty'),/106А|224-40-40/);
+}
+assert.doesNotMatch(printMarkup(branch,sample,'warranty','demo'),/106А|224-40-40/);
+assert.match(markup('warranty'),/Примерная/);
+assert.doesNotMatch(markup('warranty'),/Победы, 106А/);
 assert.match(markup('act'),/Шесть тысяч двести рублей 16 копеек/);
 assert.match(markup('settlement'),/Скидка<\/th><td>200,00/);
 assert.match(markup('settlement'),/Остаток к оплате:<\/b> 0/);
@@ -179,6 +196,12 @@ try{
     assert.equal(await pages(),kind==='package'?3:1,kind);
     assert.equal(await page.evaluate(()=>document.querySelector('#print-area').scrollWidth>innerWidth+1),false);
   }
+  await put(warranty);
+  assert.equal(await pages(),1);
+  const widths=await page.locator('#print-area thead th').evaluateAll(cols=>cols.map(c=>c.clientWidth));
+  assert.ok(widths[2]>300&&widths[2]>6*widths[1]&&widths[5]>=85,JSON.stringify(widths));
+  assert.deepEqual(await page.locator('#print-area :is(th,td,p)').evaluateAll(cells=>cells.filter(c=>c.scrollWidth>c.clientWidth+1).map(c=>c.tagName)),[]);
+  if(process.env.REMOBILE_WARRANTY_PDF)await page.pdf({path:process.env.REMOBILE_WARRANTY_PDF,format:'A4',preferCSSPageSize:true,printBackground:true});
   const many={...order,workLines:Array.from({length:85},(_,i)=>({name:'Длинная строка '+i+' '+('Я'.repeat(65)),quantity:1,price:200}))};
   await put(printMarkup(state,many,'warranty','real',undefined,account));
   assert.ok((await pages())>=2);
