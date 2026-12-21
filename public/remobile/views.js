@@ -98,15 +98,34 @@ function filePrices(catalog,u){
     </div></details>`;
 }
 
-export function partsView(s,u){
-  const models=[...new Set(s.stock.map(p=>String(p.model||'').trim()).filter(Boolean))].slice(0,6);
-  const start=`<div class="quote-start"><h2>Расчёт стоимости ремонта</h2>
-    <p>Введите модель устройства. Сравните остатки на складе, цены из файлов и предложения поставщиков.</p>
+function priceStart(s,u){
+  const models=[...new Set(s.stock.flatMap(p=>String(p.model||'').split('|').map(m=>m.trim())).filter(Boolean))].slice(0,6);
+  const held={orders:s.orders.filter(o=>o.parts?.length)};
+  const sample=[];
+  for(const p of s.stock){
+    const free=available(held,p);
+    if(free>0)sample.push(`<button type="button" class="price-example" data-action="stock-detail" data-id="${e(p.id)}">
+      <span>${e(p.name)}<small>${e(p.sku||'Без артикула')}</small></span><span>${free} шт.</span>
+      <strong>${Number.isSafeInteger(p.saleKopeks)&&p.saleKopeks>0?rub(p.saleKopeks):'Нет цены'}</strong></button>`);
+    if(sample.length===6)break;
+  }
+  const files=filePrices(s.catalog,u);
+  return `<div class="quote-start"><h2>Расчёт стоимости ремонта</h2>
+    <p>Введите модель, например Samsung Galaxy A52. Сравните свой склад, Smart48 и «Либерти» с учётом стоимости работы.</p>
     ${models.length?`<h3>Модели на складе</h3><div class="row-actions">${models.map(model=>
-      btn('quote-model',e(model),`data-model="${e(model)}"`,'sm')).join('')}</div>`:''}</div>`;
+      btn('quote-model',e(model),`data-model="${e(model)}"`,'sm')).join('')}</div>`:''}
+    ${files?'':'<p>Прайсы из файлов пока не загружены. Для поиска у поставщиков файл не нужен.</p>'}
+    </div>${files}
+    ${sample.length?`<section class="price-stock"><div class="detail-section-head"><h2>В наличии на складе</h2>
+      ${btn('nav','Весь склад · '+s.stock.length,'data-page="stock"','sm action-link')}</div>
+      <div class="price-example price-head"><span>Запчасть / артикул</span><span>Свободно</span><span>Без работы</span></div>
+      ${sample.join('')}</section>`:''}`;
+}
+
+export function partsView(s,u){
   return pageHeading('Прайсы','',btn('catalog-import',icon('upload')+'Загрузить прайс','','primary'))+
     `<section class="quote-workspace"><div class="table-toolbar">${search(u.q,'Модель устройства',true)}</div>
-      <div id="parts-model">${u.q.trim()?modelCatalog(s,u.q,u.detailSearch||'',u):start+filePrices(s.catalog,u)}</div></section>`;
+      <div id="parts-model">${u.q.trim()?modelCatalog(s,u.q,u.detailSearch||'',u):priceStart(s,u)}</div></section>`;
 }
 
 export function clientGroups(s){return groupedClients(s);}

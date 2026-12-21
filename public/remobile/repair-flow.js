@@ -1,4 +1,4 @@
-import {partSummary,partReference,partLabel,comparisonNote} from './part-comparison.js';
+import {partSummary,partReference,partLabel,comparisonNote,displayGroup,compareDisplays,readingOffers} from './part-comparison.js';
 import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
 import {inferPartDeviceType,serviceOptions} from './device-types.js';
 import {estimateRepair,partGrade,partFrame,GRADE_LABELS} from './pricing.js';
@@ -125,18 +125,10 @@ export function modelCatalog(s,device,q='',config={}){
   const entries=[...found.stock.map(part=>({part,source:'stock'})),...found.offers.map(part=>({part,source:'catalog'})),...live.map(part=>({part,source:'supplier'}))];
   const filtered=entries.filter(({part})=>(!component||partService(part)===component)&&(!config.grade||partGrade(part)===config.grade)&&(!config.frame||partFrame(part)===config.frame));
   const withParts={orders:s.orders.filter(order=>order.parts?.length)};
-  const visible=filtered.filter(entry=>!config.catalogSource||sourceKey(entry)===config.catalogSource).map(({part,source})=>{
-    const quantity=source==='stock'?available(withParts,part):part.stock;
-    const unavailable=source==='supplier'?part.availability!=='in_stock'||quantity===0:!(quantity>0);
-    return {part,source,quantity,unavailable,summary:partSummary(part)};
-  });
-  const priority=['display','battery','housing','charging','camera','speaker','glass','joystick','other'];
-  visible.sort((a,b)=>Number(a.unavailable)-Number(b.unavailable)||Number(b.source==='stock')-Number(a.source==='stock')||
-    priority.indexOf(partService(a.part))-priority.indexOf(partService(b.part))||
-    (a.part.price??a.part.saleKopeks??a.part.unitCost)-(b.part.price??b.part.saleKopeks??b.part.unitCost));
-  let selectable=0;
-  const rows=visible.map(({part:p,source,quantity,unavailable,summary})=>{
+  const visible=filtered.filter(entry=>!config.catalogSource||sourceKey(entry)===config.catalogSource).map(({part:p,source})=>{
     const own=source==='stock';
+    const quantity=own?available(withParts,p):p.stock;
+    const unavailable=source==='supplier'?p.availability!=='in_stock'||quantity===0:!(quantity>0);
     const price=own?(p.saleKopeks??p.unitCost):p.price;
     const quote=Number.isSafeInteger(price)&&price>=0?estimateRepair({
       device:model,part:p,source,defaultLaborKopeks:s.settings.defaultLabor,manualLaborKopeks:config.quoteLaborKopeks??null,
@@ -144,10 +136,20 @@ export function modelCatalog(s,device,q='',config={}){
     }):null;
     const stale=source==='supplier'&&(p.stale||p.expiresAt&&Date.parse(p.expiresAt)<=Date.now());
     const blocked=!quote?'Нет цены':quote.blocked?'Не устанавливаем на iPhone':unavailable?(own?'Нет свободных':'Недоступно'):stale?'Обновите цену':'';
+    const service=partService(p);
+    return {part:p,source,own,service,quantity,unavailable,summary:partSummary(p),quote,blocked,
+      group:service==='display'?displayGroup(p):null,price:quote?.repairKopeks??-1};
+  });
+  const priority=['display','battery','housing','charging','camera','speaker','glass','joystick','other'];
+  visible.sort((a,b)=>Number(a.unavailable)-Number(b.unavailable)||Number(b.own)-Number(a.own)||
+    priority.indexOf(a.service)-priority.indexOf(b.service)||
+    (a.service==='display'?Number(!!a.blocked)-Number(!!b.blocked)||compareDisplays(a,b):
+      (a.part.price??a.part.saleKopeks??a.part.unitCost)-(b.part.price??b.part.saleKopeks??b.part.unitCost)));
+  let selectable=0;
+  const rows=visible.map(({part:p,source,own,service,quantity,unavailable,summary,quote,blocked})=>{
     if(!blocked)selectable++;
     const inOrder=alreadyInOrder(o,p,source);
     const label=blocked||(inOrder?'Добавить ещё':config.order?(own?'В резерв':'В заказ и корзину'):'Выбрать вариант');
-    const service=partService(p);
     const availability=availabilityText(p,source,quantity);
     const detail=[partReference(p)||'Без артикула',SERVICE_TYPES[service]].join(' · ');
     const when=p.checkedAt||p.updatedAt||p.importedAt;
@@ -184,8 +186,44 @@ export function modelCatalog(s,device,q='',config={}){
   return detected+'<div class="catalog-filters form-grid">'+field('Вид ремонта','<select id="picker-component">'+options([['','Все детали'],...serviceOptions(o.deviceType)],component)+'</select>')+field('Уточнить',input('query',q,'text','id="picker-search" placeholder="Цвет, код, артикул, название"'))+'</div><details class="intake-more"><summary>Дополнительные фильтры</summary><div class="form-grid">'+field('Качество','<select id="picker-grade">'+options([['','Все варианты'],...Object.entries(GRADE_LABELS)],config.grade||'')+'</select>')+field('Рамка','<select id="picker-frame">'+options([['','Любая'],['with','С рамкой'],['without','Без рамки']],config.frame||'')+'</select>')+field('Цена работы, ₽',input('quoteLaborKopeks',config.quoteLaborKopeks===undefined?'':config.quoteLaborKopeks/100,'number','id="quote-labor" min="0" step="0.01" placeholder="Автоматически"'))+'</div></details>'+results;
 }
 
-// Приход второго прайса не должен менять строку под указателем. При явной
-// смене фильтров заново применяем обычную сортировку из modelCatalog.
+// При обновлении прайса последние строки временно исчезают. Браузер
+// сдвигает прокрутку вверх, если под выбранной деталью кончилась таблица.
+// До удаления строк сохраняем только видимую часть внизу. На телефоне
+// прокручивается вся страница, на компьютере — сама таблица.
+function keepVisibleBottom(before,after,reading){
+  const table=before.closest('table'),pane=table.closest('.quotes-scroll');
+  const previous=pane.querySelector('[data-offer-gap]');
+  if(!reading||(!previous&&before.rows.length<=after.rows.length)){
+    previous?.remove();
+    return;
+  }
+  // На планшете низ самой таблицы может оказаться ниже окна. Для её
+  // внутренней прокрутки важна вся высота контейнера, включая эту часть.
+  const nested=pane.scrollTop>0;
+  const bottom=Math.min(innerHeight,pane.closest('.drawer-content')?.getBoundingClientRect().bottom??Infinity);
+  const height=Math.ceil(nested?pane.scrollTop+pane.clientHeight:Math.min(bottom,pane.getBoundingClientRect().bottom)-table.getBoundingClientRect().top);
+  if(height<=0)return;
+  const gap=previous||document.createElement('div');
+  gap.dataset.offerGap='';
+  gap.setAttribute('aria-hidden','true');
+  gap.style.height=height+'px';
+  if(!previous){
+    pane.append(gap);
+    // Убираем запас, как только сотрудник прокрутил таблицу обратно.
+    const observer=new IntersectionObserver(([entry])=>{
+      if(!entry.isIntersecting){gap.remove();observer.disconnect();}
+    },{root:nested?pane:null});
+    observer.observe(gap);
+  }
+  return ()=>{
+    const missing=height-table.offsetHeight;
+    if(missing>0)gap.style.height=missing+'px';
+    else gap.remove();
+  };
+}
+
+// При поступлении следующего прайса объединяем выдачу по цене, пока
+// пользователь не начал выбирать строку. Смена фильтра обновляет весь список.
 export function updateCatalogResults(target,html){
   const fragment=document.createElement('template');
   fragment.innerHTML=html;
@@ -204,6 +242,9 @@ export function updateCatalogResults(target,html){
     if(!old.isEqualNode(replacement))old.replaceWith(replacement);
   }
   const pending=new Map([...after.rows].map(row=>[row.dataset.offer,row]));
+  const reading=readingOffers(before);
+  const displayOrder=!reading&&after.querySelector('[data-service="display"]')?[...pending.keys()]:null;
+  const restoreBottom=keepVisibleBottom(before,after,reading);
   for(const row of [...before.rows]){
     const match=pending.get(row.dataset.offer);
     if(!match){row.remove();continue;}
@@ -219,6 +260,14 @@ export function updateCatalogResults(target,html){
     row.className=match.className;
   }
   before.append(...pending.values());
+  restoreBottom?.();
+  if(displayOrder){
+    const saved=new Map([...before.rows].map(row=>[row.dataset.offer,row]));
+    displayOrder.forEach((key,i)=>{
+      const row=saved.get(key);
+      if(before.rows[i]!==row)before.insertBefore(row,before.rows[i]||null);
+    });
+  }
   const note=next.querySelector('.part-match-note');
   target.querySelector('.part-match-note')?.remove();
   if(note)target.append(note);

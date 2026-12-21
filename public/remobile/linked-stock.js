@@ -1,4 +1,4 @@
-import {partSummary,partReference,partLabel,comparisonNote} from './part-comparison.js';
+import {partSummary,partReference,partLabel,comparisonNote,displayGroup,compareDisplays,readingOffers} from './part-comparison.js';
 import {apiFetch} from './http-client.js';
 import {adaptiveScore} from './adaptive-search.js';
 import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
@@ -123,6 +123,16 @@ function renderRecommendations(form,id,rows,selection){
   const section=form.querySelector('#'+id+'-results'),list=form.querySelector('#'+id+'-choices');
   section.hidden=!rows.length;
   const offers=rows.map(row=>({...row,summary:partSummary(row.part)}));
+  // Keep the automatic quote and the actual selection independent from
+  // presentation. The cheapest compatible estimate is still the default.
+  if(offers.length&&partService(offers[0].part)==='display'){
+    for(const offer of offers)offer.group=displayGroup(offer.part);
+    offers.sort(compareDisplays);
+    if(list.childElementCount&&readingOffers(list)){
+      const current=new Map([...list.querySelectorAll('button[data-id]')].map((button,i)=>[button.dataset.id,i]));
+      offers.sort((a,b)=>(current.get(a.key)??current.size)-(current.get(b.key)??current.size));
+    }
+  }
   const row=({part,key,note,price,source,summary})=>{
     const selected=selection===key,own=source==='stock';
     const caption=partReference(part,own?part.location:part.supplier);
@@ -147,7 +157,7 @@ function renderRecommendations(form,id,rows,selection){
   const focused=list.contains(document.activeElement)?document.activeElement.dataset.id:null;
   list.innerHTML=html;list.dataset.content=html;
   const details=list.querySelector('details');
-  if(details)details.open=Boolean(expanded)||rows.slice(3).some(row=>row.key===selection);
+  if(details)details.open=Boolean(expanded)||offers.slice(3).some(row=>row.key===selection);
   if(focused)[...list.querySelectorAll('button')].find(button=>button.dataset.id===focused)?.focus({preventScroll:true});
 }
 

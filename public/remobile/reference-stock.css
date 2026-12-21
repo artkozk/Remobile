@@ -40,6 +40,25 @@
 .quote-workspace .quote-start { padding:15px; border:1px solid var(--stock-frame); border-radius:4px; }
 .quote-workspace .quote-start h2 { font:500 16px/22px var(--font); }
 .quote-workspace .quote-start h3 { font:500 13px/18px var(--font); }
+.quote-workspace .price-stock { max-inline-size:980px; margin-block-start:18px; }
+.price-stock .detail-section-head { gap:8px; flex-wrap:wrap; margin-block-end:6px; }
+.price-stock h2 { font:500 16px/22px var(--font); }
+.price-stock .price-example {
+  display:grid; grid-template-columns:minmax(0,1fr) 92px 114px; gap:12px; align-items:center;
+  text-align:end; inline-size:100%; min-block-size:44px; padding:6px 12px;
+  font:inherit; background:var(--surface); color:var(--text); border:0; border-bottom:1px solid var(--rule);
+}
+.price-stock .price-example > :first-child { text-align:start; overflow-wrap:anywhere; }
+.price-stock .price-head { min-block-size:36px; background:var(--table-head); font-weight:500; }
+.price-stock button.price-example { cursor:pointer; }
+.price-stock button.price-example:is(:hover,:focus-visible) { background:var(--hover); }
+.price-stock button.price-example span:first-child { color:var(--link); }
+.price-stock .price-example strong { font-weight:500; overflow-wrap:anywhere; }
+.price-stock .price-example small { display:block; font-size:12px; color:var(--text-secondary); }
+@media (max-width:600px) {
+  .price-stock .price-example { grid-template-columns:minmax(0,1fr) 64px 78px; gap:6px; padding-inline:6px; }
+  .price-stock .price-head { font-size:12px; }
+}
 .quote-workspace .model-detected { color:var(--text-secondary); font-size:13px; overflow-wrap:anywhere; }
 .quote-workspace .model-detected b { font-weight:500; color:var(--text); }
 .inventory-page .stock-summary-title { margin:12px 0 6px; font:500 14px/20px var(--font); }

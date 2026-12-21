@@ -215,6 +215,7 @@ async function check(browser,[width,height,ratio=1]){
       const price=run==='missing'?null:id==='smart48'?12345678:14000000;
       const offer={supplierId:id,id:old?'wrong':id,sku:old?'PRO-OLD':'MAX-'+id,supplier,model:device,
         name:'Дисплей '+device+' в сборе с тачскрином и рамкой',serviceId:'display',
+        grade:run==='price'&&id==='smart48'?'original':'unknown',
         price:run==='public'?12500000:price,stock:null,availability:'in_stock',stale:run==='stale',
         priceScope:id==='smart48'&&run!=='public'?'Цена кабинета Smart48':'Публичная розничная цена',checkedAt:new Date().toISOString()};
       if(run==='snapshot'&&id==='smart48')snapshotOffer=offer;
@@ -332,7 +333,13 @@ async function check(browser,[width,height,ratio=1]){
     assert(oldReplies.every(r=>r.reply>Math.max(...freshReplies.map(current=>current.reply))));
     assert.equal(await page.locator(supplierButton('wrong')).count(),0);
     assert.equal(await page.locator('#main-search').inputValue(),model);
-    assert((await page.locator('.quote-row').first().innerText()).includes('TEST-001'));
+    // The target has a lower customer price than the other 29 stock items.
+    // Check its identity and the price order independently of its position.
+    const stockButtons=page.locator('.quote-row [data-action=quote-select][data-source=stock]');
+    const stockTotals=await stockButtons.evaluateAll(buttons=>buttons.map(button=>Number(button.dataset.total)));
+    assert.equal(stockTotals.length,30);
+    if(!baseline)assert.deepEqual(stockTotals,[...stockTotals].sort((a,b)=>b-a));
+    assert.match(await page.locator('.quote-row').filter({has:page.locator(selectPart)}).innerText(),/TEST-001/);
     await page.screenshot({path:join(directory,tag+'-parts.png')});
     await page.fill('#picker-search','TEST-001');
     await page.waitForFunction(()=>document.querySelectorAll('.quote-row').length===1);
@@ -367,14 +374,17 @@ async function check(browser,[width,height,ratio=1]){
     assert.equal(await page.locator(selectPart).count(),1);
     await page.fill('#picker-search','');
     await page.waitForFunction(()=>document.querySelectorAll('.quote-row').length===32);
-    // The second response is cheaper. It must not move the already visible
-    // supplier option under a resting pointer. Use DOM refresh to avoid moving
+    // The cheaper second display is marked original, so normally it would go
+    // first. It must not move the visible offer under a resting pointer.
+    // Use DOM refresh to avoid moving
     // the pointer to the toolbar while recording the option itself.
     const refresh=async()=>page.locator('[data-action=supplier-search]').evaluate(button=>button.click());
     if(detailed)await context.tracing.start({screenshots:true,snapshots:true});
     await refresh();
     await page.waitForSelector(supplierButton('liberti'));
     await measure('B02-late',quotes,async()=>{await loaded();},true,'liberti');
+    assert.deepEqual(await page.locator('.quote-row [data-action=quote-select][data-source=supplier]')
+      .evaluateAll(buttons=>buttons.map(button=>button.dataset.id)),['liberti','smart48']);
     if(detailed)await context.tracing.stop({path:join(directory,tag+'-late.zip')});
     await page.locator(selectPart).scrollIntoViewIfNeeded();
     for(const outcome of ['empty','error']){
