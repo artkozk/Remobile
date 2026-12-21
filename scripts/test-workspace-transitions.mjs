@@ -51,7 +51,7 @@ try {
     const amounts=await page.locator('.cash-workspace tbody tr td.money').allTextContents();
     assert.deepEqual(amounts.slice(0,2).sort(),['+'+rub(70000),'−'+rub(70000)]);
     assert.equal(await page.locator('.cash-total dd').textContent(),rub(590000));
-    await page.click('.cash-workspace [data-action=finance-section]');
+    await page.click('.cash-workspace [data-action=ledger-all]');
     await page.waitForSelector('#transaction-list');
     assert.equal(await page.locator('nav [data-tab=transactions][aria-current=page]:visible').count(),1);
     await nav('orders');

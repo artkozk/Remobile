@@ -1,6 +1,6 @@
 import {total,paid,balance,available,reserved,purchaseTotal,purchasePaid,rub} from './shared.js';
 import {e,icon,btn,statusBadge,date,field,input,filePicker,accountSelect,options,notice} from './ui-utils.js';
-import {clientGroups} from './views.js';
+import {clientGroups,clientDate,clientProgress} from './views.js';
 import {documentLinks} from './report-links.js';
 const attr=id=>`data-id="${e(id)}"`;
 export function frame(title,subtitle,body,{form='',submit='',submitDisabled=false,submitPrimary=true,footer='',back='',wide=false}={}){
@@ -56,10 +56,29 @@ export function importForm(){
     <p class="analytics-note">Совпадение поставщика и артикула обновит строку. Отсутствующие позиции сохранятся. При нулевом остатке деталь нельзя добавить в заказ. Проверить все строки можно в разделе «Прайсы из файла».</p>`,
     {form:'catalog-import-form',submit:'Проверить и загрузить',submitDisabled:true});
 }
-export function clientDetail(s,key){const c=clientGroups(s).find(c=>c.key===key);if(!c)return frame('Клиент не найден','','');return frame(e(c.name),e(c.phone||'Телефон не указан'),`<div class="summary-row"><span>Всего ремонтов</span><strong>${c.orders.length}</strong></div><div class="summary-row"><span>Всего оплачено</span><strong>${rub(c.orders.reduce((n,o)=>n+paid(s,o.id),0))}</strong></div><section class="detail-section"><h3>История обращений</h3>${c.orders.map(o=>`<div class="picker-row"><div><h4>#${o.number} · ${e(o.device)}</h4><p>${date(o.createdAt)} · ${e(o.fault)}</p><div style="margin-top:7px">${statusBadge(o)}</div></div>${btn('order','Открыть',attr(o.id),'sm action-link')}</div>`).join('')}</section>`);}
+export function clientDetail(s,key,u={}){
+  const c=clientGroups(s).find(c=>c.key===key);
+  if(!c)return frame('Клиент не найден','','');
+  const visits=c.orders.map(o=>({o,amount:paid(s,o.id)}));
+  return frame(e(c.name),e(c.phone||'Телефон не указан'),`${clientProgress(u)}
+    <div class="summary-row"><span>Всего ремонтов</span><strong>${visits.length}</strong></div>
+    <div class="summary-row"><span>Всего оплачено</span><strong>${rub(visits.reduce((n,v)=>n+v.amount,0))}</strong></div>
+    <section class="detail-section customer-visits"><h3>История обращений</h3>${visits.map(({o,amount})=>{
+      const work=[...new Set([o.workName,...(o.workLines||[]).map(l=>l.name)].filter(w=>w&&w!=='Стоимость по архиву'))];
+      const archive=o.legacy&&o.paidKopeks!=null;
+      const entries=archive?[]:s.transactions.filter(t=>t.orderId===o.id&&['payment','refund'].includes(t.kind));
+      const payments=entries.length?`<details class="visit-payments" data-id="${e(o.id)}"><summary>Оплачено ${rub(amount)}</summary>
+        ${o.importedPaidKopeks?`<p>До переноса · ${rub(o.importedPaidKopeks)}</p>`:''}
+        ${entries.map(t=>`<p>${clientDate(t.at)} · ${t.kind==='refund'?'Возврат':'Оплата'} ${rub(t.amount)}</p>`).join('')}</details>`
+        :`<span>Оплачено${archive||o.importedPaidKopeks?' по архиву':''} ${rub(amount)}</span>`;
+      return `<article class="picker-row"><div><h4>№${e(o.number)} · ${e(o.device)}</h4><p>${clientDate(o.createdAt)}${o.fault?' · '+e(o.fault):''}</p>
+        ${work.length?`<p>${e(work.join(', '))}</p>`:''}<div class="visit-outcome">${statusBadge(o)}${payments}</div></div>
+        ${btn('order','Открыть',attr(o.id),'sm action-link')}</article>`;
+    }).join('')||'<p class="muted">Обращений пока нет</p>'}</section>`);
+}
 export function activityDetail(s,session){
   const links=documentLinks(s,session);
-  return frame('История действий','Заказы, закупки, склад и финансы',`<div class="timeline">${s.activity.slice(0,100).map(a=>`<div class="timeline-item"><p>${links.activity(a)}</p><time>${date(a.at,true)} · ${e(a.actor)}</time></div>`).join('')||'<p class="small muted">Действий пока нет.</p>'}</div>`);}
+  return frame('История действий','Заказы, закупки, склад и финансы',`<div class="timeline">${s.activity.slice(0,100).map(a=>`<div class="timeline-item"><p>${links.activity(a)}</p><time>${date(a.at,true,true)} · ${e(a.actor)}</time></div>`).join('')||'<p class="small muted">Действий пока нет.</p>'}</div>`);}
 export function helpDetail(session){
   const tech=session?.role==='technician';
   const manages=!session||['owner','admin'].includes(session.role);

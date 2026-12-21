@@ -45,7 +45,7 @@ export const btn=(action,label,attrs='',cls='')=>`<button type="button" class="b
 export const badge=(label,tone='gray')=>`<span class="badge ${tone}">${e(label)}</span>`;
 export const statusBadge=o=>badge(STATUS[o.status].label,'order-status '+STATUS[o.status].tone);
 export const initials=v=>String(v||'?').split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
-export const date=(v,withTime=false)=>v?new Date(v.length===10?v+'T12:00:00+03:00':v).toLocaleString('ru-RU',{day:'numeric',month:'short',...(withTime?{hour:'2-digit',minute:'2-digit'}:{}),timeZone:'Europe/Moscow'}):'Не указан';
+export const date=(v,withTime=false,withYear=false)=>v?new Date(v.length===10?v+'T12:00:00+03:00':v).toLocaleString('ru-RU',{day:'numeric',month:'short',...(withYear?{year:'numeric'}:{}),...(withTime?{hour:'2-digit',minute:'2-digit'}:{}),timeZone:'Europe/Moscow'}):'Не указан';
 export const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const deadlineDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeZone:'Europe/Moscow'});
 export function repairDeadline(o,day=today()){

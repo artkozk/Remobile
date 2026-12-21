@@ -40,7 +40,7 @@
 .quote-workspace .quote-start { padding:15px; border:1px solid var(--stock-frame); border-radius:4px; }
 .quote-workspace .quote-start h2 { font:500 16px/22px var(--font); }
 .quote-workspace .quote-start h3 { font:500 13px/18px var(--font); }
-.quote-workspace .price-stock { max-inline-size:980px; margin-block-start:18px; }
+.quote-workspace .price-stock { margin-block-start:18px; }
 .price-stock .detail-section-head { gap:8px; flex-wrap:wrap; margin-block-end:6px; }
 .price-stock h2 { font:500 16px/22px var(--font); }
 .price-stock .price-example {

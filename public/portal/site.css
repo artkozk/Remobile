@@ -340,13 +340,43 @@ section.repair{border-top:1px solid var(--line);margin-top:22px;padding-top:20px
   .sign-actions{gap:9px}
   .sign-layout aside img{max-height:215px}
   .profile-grid{margin-top:18px}
-  .manage{order:-1;padding:2px 18px 16px}
+  .profile-grid .manage{padding:2px 18px 16px}
+  .profile-grid #devices>p{margin:8px 0 0;font-size:15px}
+  /* The device list is read-only. Keep the claim control first and move ancillary
+     actions below the repairs without reordering links or changing keyboard focus. */
+  .profile-grid:has(#devices>.device){gap:12px}
+  .profile-grid:has(#devices>.device) .manage{display:contents}
+  .profile-grid:has(#devices>.device) #claim-box{order:-1;background:var(--tint);padding-inline:14px;border:0;border-radius:var(--r)}
+  .profile-grid:has(#devices>.device) #claim-box summary{min-height:46px;padding-block:10px}
+  .profile-grid:has(#devices>.device) #devices>.device{margin-bottom:14px}
+  .profile-grid:has(#devices>.device) #devices>.device:last-child{margin-bottom:0}
+  .profile-grid:has(#devices>.device) .manage>:is(.auth-link,.footnote){margin-top:0}
+  .profile-grid:has(#devices>.device) .manage>.footnote a{display:inline-flex;align-items:center;min-height:44px}
   .device{padding:17px;font-size:15px}
   .repair-title,.line,.total{flex-wrap:wrap;gap:6px}
   .repair-title h3,.total strong{font-size:16px}
-  .sign-layout aside{padding:0 20px 24px}
-  .sign-layout aside img{width:calc(100% + 40px);margin:0 -20px 20px}
-  .sign-layout aside h2{font-size:21px}
+  /* Keep the same contact → password-help tab sequence. Only the photo moves. */
+  .account-page .sign-layout{gap:16px}
+  .sign-layout aside{display:flex;flex-direction:column;padding:16px 16px 0}
+  .sign-layout aside img{order:1;width:calc(100% + 32px);margin:12px -16px 0}
+  .sign-layout aside h2{font-size:19px}
+  .sign-layout aside p{font-size:14px;line-height:20px;margin:6px 0}
+  .sign-layout aside details{border-top:1px solid var(--line);border-bottom:0}
+  .sign-layout aside summary{min-height:44px;padding:8px 0;font-size:15px}
+  .sign-layout aside summary::after{content:'';width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:0 4px 4px 0}
+  .sign-layout aside details[open] summary::after{transform:rotate(225deg);margin-block:4px 0}
+}
+/* Keep the recovery control in the first screen on short phones without
+   pulling it ahead of the contact link in the keyboard sequence. */
+@media(max-width:760px) and (max-height:759px) {
+  .account-page:has(#auth[data-kind=login]){padding-top:14px}
+  .sign-layout:has(#auth[data-kind=login]){gap:8px}
+  .sign-layout:has(#auth[data-kind=login]) .lead{margin:6px 0 10px}
+  .sign-layout #auth[data-kind=login]{gap:10px}
+  .sign-layout #auth[data-kind=login] + .sign-extra{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:4px}
+  .sign-extra .auth-link{justify-content:center;text-align:center;line-height:18px}
+  .sign-layout:has(#auth[data-kind=login]) aside{padding-top:10px}
+  .sign-layout:has(#auth[data-kind=login]) aside p{margin-block:3px}
 }
 @media(max-width:580px){
   .head .phone{display:none}

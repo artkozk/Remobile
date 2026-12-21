@@ -41,6 +41,7 @@ export function showIntakeDate(field){
   const hint=field.closest('label')?.querySelector('.intake-date-hint');
   if(!hint)return;
   const date=field.valueAsDate;
+  field.classList.toggle('date-blank',!date&&!field.validity.badInput);
   // The date picker uses OS conventions. Echo the exact calendar date in Russian.
   hint.textContent=date?new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeZone:'UTC'}).format(date):'';
 }

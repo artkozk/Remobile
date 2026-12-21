@@ -18,6 +18,7 @@ export function layout(){
     <details class="desk-compact-finance"><summary title="Разделы финансов">${icon('down','desk-icon')}<span class="sr-only">Разделы финансов</span></summary>
     <div class="desk-finance-menu">${financeLinks}</div></details>`:''}</div>`).join('');
   return `<div class="app-shell">
+    <a class="skip-workspace" href="#workspace-view">К содержимому</a>
     <div class="mobile-nav-backdrop" data-action="mobile-close"></div>
     <aside id="workspace-navigation" class="sidebar desk-sidebar">
       <a class="desk-brand" href="#" data-action="nav" data-page="orders" title="Remobile"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24"><span>Remobile</span></a>
@@ -34,7 +35,7 @@ export function layout(){
     <main class="main desk-main">
       <div class="workspace-mobile-bar"><button type="button" class="icon-button desk-mobile-menu" data-action="mobile" aria-label="Открыть меню" aria-controls="workspace-navigation" aria-expanded="false">${icon('menu','desk-icon')}</button></div>
       <p class="desk-demo" hidden>Учебная база</p>
-      <div id="workspace-view" class="content"></div>
+      <div id="workspace-view" tabindex="-1" class="content"></div>
     </main></div>`;
 }
 

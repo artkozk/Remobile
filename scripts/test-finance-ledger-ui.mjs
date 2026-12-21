@@ -80,7 +80,7 @@ async function open(browser,width){
   return {page,requests,press,navigate,failRefresh:()=>{denyRefresh=true;}};
 }
 
-async function measure(page,section,selector,maxWidth){
+async function measure(page,section,selector){
   await page.evaluate(()=>document.fonts.ready);
   const widths=await page.locator(selector).evaluateAll(elements=>elements.map(node=>{
     const rect=node.getBoundingClientRect();
@@ -88,8 +88,11 @@ async function measure(page,section,selector,maxWidth){
   }));
   const {width}=page.viewportSize();
   assert(widths.length,section+' has no measurable content');
+  const workspace=await page.locator('#workspace-view').boundingBox();
+  assert(width-workspace.x-workspace.width<=30,section+' left an unused strip on the right');
+  assert(Math.abs(widths[0].width-workspace.width)<=1,section+' does not fill the workspace');
   for(const size of widths){
-    assert(size.width>0&&size.width<=maxWidth+1,section+' exceeded its working width '+JSON.stringify(size));
+    assert(size.width>0&&size.width<=widths[0].width+1,section+' exceeded its workspace '+JSON.stringify(size));
     assert(size.left>=-1&&size.right<=width+1,section+' escaped the viewport '+JSON.stringify(size));
   }
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),
@@ -119,7 +122,7 @@ async function review(browser,width){
     assert.equal(money(await row.locator('.money').textContent()),
       (item.signedKopeks<0?'-':'+')+label(Math.abs(item.signedKopeks)));
   }
-  await measure(page,'cash','.cash-workspace,.cash-balances,.cash-workspace .panel',1200);
+  await measure(page,'cash','.cash-workspace,.cash-balances,.cash-workspace .panel');
   await press(recent.locator('[data-action=ledger-all]'));
   const journal=view.locator('#transaction-list'),rows=journal.locator('tbody tr');
   const select=async(key,value)=>{
@@ -140,7 +143,7 @@ async function review(browser,width){
   assert.equal(await page.locator('#finance-range').inputValue(),'all');
   assert.equal(await page.locator('#finance-source').inputValue(),'');
   await expectRows(all);
-  await measure(page,'journal','#transaction-list,.journal-filters,#workspace-view .stats-grid',1280);
+  await measure(page,'journal','#transaction-list,.journal-filters,#workspace-view .stats-grid');
   await select('source','current');
   await expectRows(current);
   await select('source','legacy');
@@ -197,7 +200,7 @@ async function review(browser,width){
   assert.match(await view.locator('.salary-start').textContent(),/нет начислений Remobile/i);
   assert.equal(await view.locator('.payroll-summary').count(),0,'Archive payments must not create accruals');
   assert.equal(await salary.locator('[data-action=payroll-pay]').count(),0);
-  await measure(page,'payroll','.payroll-layout,.salary-start,.salary-archive',1280);
+  await measure(page,'payroll','.payroll-layout,.salary-start,.salary-archive');
   await press(view.locator('[data-action=payroll-pay]').first());
   await page.locator('#drawer[open]').getByText(/Нет согласованных невыплаченных начислений/).waitFor();
   assert.equal(await page.locator('#drawer[open] [data-payroll-payment-line]').count(),0);

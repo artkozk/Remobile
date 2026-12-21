@@ -1,11 +1,3 @@
-/* Keep monetary columns within a readable scan width on wide desktops. */
-.app-shell[data-section=finance] #workspace-view,
-.app-shell[data-section=payroll] #workspace-view {
-  max-inline-size:1280px;
-  margin-inline:0 auto;
-}
-.app-shell[data-section=finance] #workspace-view:has(.cash-workspace) { max-inline-size:1120px; }
-.app-shell[data-section=payroll] #workspace-view:has(.salary-start) { max-inline-size:1120px; }
 #workspace-view .cash-workspace .cash-balances { margin-block-end:8px; }
 #workspace-view .cash-balances > div,
 #workspace-view .payroll-summary .summary-row { padding:10px 14px; gap:4px; }
@@ -25,22 +17,19 @@
 #workspace-view .salary-archive .btn.action-link { color:var(--link); }
 #workspace-view .journal-filters { display:flex; flex-wrap:wrap; gap:8px; }
 #workspace-view .journal-filters .search-field { flex:1 1 270px; max-inline-size:380px; }
-#workspace-view .journal-filters > :is(select,.choice,.choice-control) { max-inline-size:240px; min-inline-size:120px; }
 #workspace-view :is(.salary-archive,.ledger-recent,.journal-scroll) .report-link {
   text-align:left; font-size:inherit; white-space:normal; overflow-wrap:anywhere; max-inline-size:100%;
 }
 #workspace-view .transaction-count { line-height:1.45; padding-block:4px 10px; }
 @media (min-width:961px) {
   #workspace-view :is(.salary-archive,.ledger-recent,.journal-scroll) td { padding-block:8px; vertical-align:top; }
-  #workspace-view :is(.salary-archive,.ledger-recent,.journal-scroll) td:first-child { width:164px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  #workspace-view :is(.salary-archive,.ledger-recent,.journal-scroll) .money { width:150px; }
-  #workspace-view :is(.salary-archive,.ledger-recent) td:nth-child(3) { width:150px; }
+  #workspace-view .salary-archive td:first-child { width:164px; white-space:nowrap; }
+  #workspace-view .salary-archive :is(.money,td:nth-child(3)) { width:150px; }
   #workspace-view .journal-scroll td:last-child:empty { padding:0; width:0; }
 }
 @media (max-width:760px) {
   #workspace-view :is(.salary-archive,.ledger-recent,.payroll-pending) .panel-heading { margin-block-end:6px; }
   #workspace-view .salary-start { display:flex; flex-direction:column; align-items:start; gap:8px; }
-  #workspace-view .journal-filters > :is(select,.choice,.choice-control) { flex:1 1 140px; max-inline-size:100%; }
   #workspace-view .payroll-summary .summary-row, #workspace-view .cash-balances > div { padding:8px 10px; }
   #workspace-view .journal-filters .search-field { flex-basis:100%; max-inline-size:100%; }
 }

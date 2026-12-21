@@ -194,6 +194,9 @@ try{
   for(const kind of [...kinds,'package']){
     await put(markup(kind));
     assert.equal(await pages(),kind==='package'?3:1,kind);
+    if(kind==='warranty'&&process.env.REMOBILE_NAMED_SAMPLE_PDF){
+      await page.pdf({path:process.env.REMOBILE_NAMED_SAMPLE_PDF,format:'A4',preferCSSPageSize:true,printBackground:true});
+    }
     assert.equal(await page.evaluate(()=>document.querySelector('#print-area').scrollWidth>innerWidth+1),false);
   }
   await put(warranty);

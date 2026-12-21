@@ -41,7 +41,7 @@ try{
   await page.locator('[data-action=nav][data-page=overview]').first().click();
   await page.locator('#month-overview dl').waitFor();
   await page.evaluate(()=>document.fonts.ready);
-  for(const [width,height] of [[1280,650],[1366,720],[1920,1080],[3200,1300],[390,844]]){
+  for(const [width,height] of [[1280,650],[1366,720],[1920,1080],[2560,1010],[3200,1300],[3440,1440],[768,1024],[390,844],[360,800],[320,640]]){
     await page.setViewportSize({width,height});
     const result=await page.evaluate(()=>{
       const view=document.querySelector('.management-overview'),box=view.getBoundingClientRect();
@@ -51,8 +51,11 @@ try{
         const b=node.getBoundingClientRect();
         if(node.scrollWidth>node.clientWidth+1||node.scrollHeight>node.clientHeight+1||b.left<box.left-1||b.right>box.right+1)clipped.push([node.className||node.tagName,node.scrollWidth-node.clientWidth,node.scrollHeight-node.clientHeight]);
       }
-      const widths=['.current-orders','.overview-work','.overview-side','#month-overview dl','.overview-log'];
-      const rightGaps=widths.map(selector=>box.right-view.querySelector(selector).getBoundingClientRect().right);
+      const bounds=selector=>view.querySelector(selector).getBoundingClientRect();
+      const rightGaps=[box.right-bounds('.current-orders').right,box.right-bounds('.overview-work').right,
+        bounds('.overview-side').right-bounds('#month-overview dl').right,
+        bounds('.overview-activity').right-bounds('.overview-log').right,
+        box.right-Math.max(bounds('.overview-side').right,bounds('.overview-log').right)];
       return {clipped,width:box.width,available:view.parentElement.clientWidth,rightGaps,
         scrollWidth:document.documentElement.scrollWidth,
         deadlines:view.querySelectorAll('.queue-detail.is-late time[datetime="2026-01-19"]').length,
@@ -62,7 +65,7 @@ try{
     assert.equal(result.deadlines,2);
     assert.ok(result.scrollWidth<=width);
     assert.deepEqual(result.clipped,[],width+'px has clipped content');
-    assert.ok(Math.abs(Math.min(result.available,1720)-result.width)<=1,width+'px overview width: '+result.width);
+    assert.ok(Math.abs(result.available-result.width)<=1,width+'px overview width: '+result.width);
     assert.ok(result.rightGaps.every(gap=>Math.abs(gap)<=1),width+'px has uneven right edges: '+result.rightGaps);
     const accessible=await page.locator('.overview-activity [data-action=activity]').evaluate(button=>{
       button.scrollIntoView({block:'center',behavior:'instant'});
@@ -75,5 +78,34 @@ try{
     await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
     console.log(width+'px: '+result.width+'px used, no clipping, history reachable');
   }
+  // A quiet shift similar to the customer's screenshot. 2 waiting are
+  // included in the 6 working. Only 8 of 9 active orders have a balance.
+  await page.setViewportSize({width:1366,height:768});
+  const stages=['waiting','waiting','repair','approval','new','repair','ready','ready','ready',...Array(15).fill('issued')];
+  state.orders=stages.map((status,i)=>({...state.orders[0],status,urgent:false,dueAt:'',
+    id:'desk-'+i,number:'T'+(7000+i),customer:'Учебный клиент',device:'Samsung A52',fault:'Нет звука',
+    master:'Иван',agreedKopeks:100000,importedPaidKopeks:i===8?100000:0}));
+  await page.reload();
+  const nav=async()=>page.locator('nav [data-page=overview]').click();
+  await nav();
+  assert.equal(await page.locator('.queue-order').count(),3);
+  assert.equal(await page.locator('.queue-empty').count(),1);
+  assert.deepEqual((await page.locator('.order-metric .stat-value').allTextContents()).map(s=>s.replace(/\s/g,'')),['6','2','3','8000₽']);
+  const rows=page.locator('.orders-table tbody tr[data-id]');
+  for(const [status,count] of Object.entries({repair:6,waiting:2,ready:3,due:8})){
+    await page.locator('.order-metric[data-order-status='+status+']').click();
+    assert.equal(await rows.count(),count);
+    await page.fill('#main-search','несуществующий запрос');
+    await page.locator('.empty').waitFor();
+    await nav();
+  }
+  await page.locator('.order-metric[data-order-status=repair]').click();
+  await page.locator('[data-action=status-filter][data-status=all]').click();
+  const shown=await rows.evaluateAll(items=>items.filter(row=>{
+    const b=row.getBoundingClientRect();
+    return b.top>=0&&b.bottom<=document.querySelector('.orders-scroll').getBoundingClientRect().bottom;
+  }).length);
+  assert.ok(shown>=10,shown+' ordinary orders');
+  console.log('Counts 6 / 2 / 3, 8 open balances, 4 filters, fully visible orders at 1366x768:',shown);
   assert.deepEqual(errors,[]);
 }finally{await browser.close();}

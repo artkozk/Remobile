@@ -1,0 +1,171 @@
+/* The work area follows the shell. Keep input groups short, with help alongside on a wide desk. */
+.management-settings {
+  container: settings / inline-size;
+  --tools-rule: #e1e6ed;
+  --tools-gap: clamp(16px,1.35vw,32px);
+}
+#workspace-view .management-settings,
+.management-settings .settings-layout,
+.management-settings #settings-panel-integrations .settings-section { max-inline-size: none; }
+.management-settings [role=tabpanel]:not([hidden]) {
+  padding: clamp(12px,1.25vw,24px);
+  border: 1px solid var(--tools-rule); border-radius: 8px; background: var(--surface);
+}
+.management-settings [role=tabpanel] :is(.settings-section,.settings-aside,.staff-main,.staff-log,.panel) {
+  min-inline-size: 0; margin: 0; padding: 0; border: 0;
+}
+.management-settings [role=tabpanel] :is(h2,h3) {
+  color: #172339; font-size: 16px; font-weight: 500; line-height: 21px; margin: 0 0 12px;
+}
+.management-settings [role=tabpanel] h3 { font-size: 14px; margin-bottom: 4px; }
+.management-settings [role=tabpanel] .btn { border-radius: 6px; white-space: normal; max-inline-size: 100%; }
+.management-settings :is(.settings-note,.transfer-hint,.exchange-help p,.settings-aside p) {
+  font-size: 14px; line-height: 20px; max-inline-size: 72ch; color: var(--text-secondary);
+  margin-block: 8px 0;
+}
+.management-settings [role=tabpanel] .exchange-layout,
+.management-settings [role=tabpanel] #settings-form,
+.management-settings [role=tabpanel]:is(#settings-panel-launch,#settings-panel-integrations):not([hidden]),
+.management-settings .staff-panel:has(.staff-log) {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: var(--tools-gap); align-items: start;
+}
+.management-settings .exchange-help {
+  display: grid; gap: 16px; padding: 0; border: 0; min-inline-size: 0;
+}
+.management-settings .exchange-help p { margin: 0; }
+.management-settings #settings-panel-launch > section + section {
+  margin-block-start: 0; padding-block-start: 0; border-block-start: 0;
+}
+.management-settings .transfer-toolbar { max-inline-size: 760px; }
+.management-settings .transfer-toolbar .file-name { max-width: 24ch; }
+#transfer-panel .transfer-confirm { margin-block-start: 12px; }
+#transfer-preview:not(:empty) { border-top: 1px solid var(--tools-rule); margin-top: 12px; }
+#transfer-preview:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+#transfer-panel .transfer-counts b { font-size: 15px; font-weight: 500; margin-inline-start: 3px; }
+#transfer-panel #transfer-in .transfer-toolbar .file-picker { flex: 1 1 245px; }
+.management-settings #settings-form textarea { min-block-size: 94px; line-height: 20px; }
+.management-settings #settings-form .settings-footer { grid-column: 1 / -1; padding: 0; border: 0; gap: 8px; }
+.management-settings #settings-form .settings-footer .btn { margin: 0; }
+.management-settings #settings-form .settings-footer .form-error:empty { display: none; }
+#settings-panel-launch #opening-balance-form { margin-block-start: 16px; max-inline-size: 760px; }
+#settings-panel-launch .summary-row { max-inline-size: 760px; margin-top: 12px; }
+#settings-panel-launch .btn { margin-block-start: 16px; }
+#settings-panel-launch .form-error:empty { display: none; }
+#settings-panel-launch .settings-aside p:first-of-type { color: var(--text); }
+#settings-panel-integrations #smart48-status { gap: 12px; }
+#smart48-status [role=status] { display: grid; gap: 4px; line-height: 20px; }
+#smart48-status [role=status] strong { font-weight: 500; }
+#settings-panel-integrations .table-scroll { border: 0; border-radius: 6px; }
+#settings-panel-integrations .adaptive-table :is(td,th) { font-size: 14px; }
+#settings-panel-integrations .adaptive-table tbody tr:last-child td { border-block-end: 0; }
+#staff-panel .panel-heading { padding: 0; border: 0; margin: 0 0 12px; justify-content: start; gap: 8px 16px; }
+#staff-panel .panel-heading h2 { margin: 0; }
+#staff-panel .staff-row { padding-block: 9px; border-color: var(--tools-rule); }
+#staff-panel .staff-row small { font-size: 13px; }
+#staff-panel .staff-main > .staff-list .staff-row:last-child { border: 0; padding-block-end: 0; }
+#staff-panel .staff-invitations { margin-block: 16px 8px; border: 0; }
+#staff-panel .staff-invitations h3 { color: var(--text-secondary); }
+#staff-panel .staff-log summary { padding-block: 6px; font-size: 14px; font-weight: 500; }
+#staff-panel .staff-log ol { max-block-size: min(60vh,600px); overflow-y: auto; }
+#staff-panel .staff-log li { display: grid; line-height: 18px; }
+#staff-panel .staff-editor form { border: 0; padding: 16px; background: #f6f7fa; border-radius: 8px; }
+#staff-panel .staff-editor .form-grid { max-inline-size: 840px; }
+#staff-panel .staff-editor p { max-inline-size: 80ch; }
+#staff-panel .staff-editor .staff-actions { max-inline-size: 840px; }
+@container settings (min-width: 945px) {
+  .management-settings [role=tabpanel] .exchange-layout,
+  .management-settings [role=tabpanel]:is(#settings-panel-launch,#settings-panel-integrations:has(.settings-aside)):not([hidden]) {
+    grid-template-columns: minmax(0,1.8fr) minmax(290px,1fr);
+  }
+  .management-settings [role=tabpanel] :is(.settings-aside,.exchange-help) {
+    border-inline-start: 1px solid var(--tools-rule); padding-inline-start: var(--tools-gap);
+  }
+  .management-settings [role=tabpanel] #settings-form { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .management-settings #settings-form .settings-section:last-of-type {
+    grid-column: 2; grid-row: 1 / span 2;
+    padding-inline-start: var(--tools-gap); border-inline-start: 1px solid var(--tools-rule);
+  }
+  #settings-form .settings-section:last-of-type .form-grid { grid-template-columns: minmax(0,1fr); }
+}
+@container settings (min-width: 1150px) {
+  .management-settings .staff-panel:has(.staff-log) { grid-template-columns: minmax(0,2fr) minmax(295px,1fr); }
+  #staff-panel .staff-log { border-inline-start: 1px solid var(--tools-rule); padding-inline-start: var(--tools-gap); }
+}
+@container settings (min-width: 1720px) {
+  .management-settings [role=tabpanel] #settings-form { grid-template-columns: 1fr 1fr 1.4fr; }
+  .management-settings #settings-form .settings-section + .settings-section {
+    grid-column: auto; grid-row: auto;
+    padding-inline-start: var(--tools-gap); border-inline-start: 1px solid var(--tools-rule);
+  }
+  #settings-form .settings-section:nth-child(2) .form-grid { grid-template-columns: minmax(0,1fr); }
+  #settings-form .settings-section:first-child .field:nth-child(n+3) { grid-column: 1 / -1; }
+  #settings-form .settings-section:last-of-type .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .management-settings #settings-form textarea { min-block-size: 99px; }
+  .management-settings [role=tabpanel] .exchange-layout { grid-template-columns: minmax(0,1fr) minmax(0,1.25fr); }
+  .management-settings .exchange-help { grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--tools-gap); }
+  .management-settings [role=tabpanel]#settings-panel-launch:not([hidden]) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container settings (max-width: 944px) {
+  .management-settings #settings-panel-launch > section + section,
+  .management-settings [role=tabpanel] :is(.settings-aside,.exchange-help),
+  #staff-panel .staff-log {
+    border-block-start: 1px solid var(--tools-rule); padding-block-start: 12px;
+  }
+}
+@container settings (max-width: 700px) {
+  .management-settings .settings-tabs { gap: 0 12px; margin-bottom: 12px; }
+  #staff-panel .panel-heading .staff-actions { display: grid; grid-template-columns: 1fr 44px; inline-size: 100%; }
+  #staff-panel .panel-heading .staff-actions [data-staff=invite] { grid-column: 1 / -1; }
+  #staff-panel .staff-editor form { padding: 12px; }
+  #staff-panel .staff-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
+  #staff-panel .staff-row .btn { justify-self: end; }
+  .management-settings .transfer-toolbar .field { flex-basis: 100%; }
+  #transfer-panel .transfer-toolbar > .btn { flex: 1 1 auto; }
+  .management-settings .transfer-toolbar .file-name { max-inline-size: min(45vw,18ch); }
+  #settings-panel-integrations .adaptive-table tr { gap: 6px 12px; }
+  #settings-panel-integrations .adaptive-table tr td:first-child { grid-column: 1 / -1; }
+  #settings-panel-integrations .adaptive-table tr td:first-child::before { display: none; }
+}
+
+/* Preserve the same labels in compact archive rows and full desktop tables. */
+#archive-results { border: 1px solid #e1e6ed; border-radius: 8px; background: var(--surface); }
+#archive-results .table-scroll { border: 0; border-radius: 8px 8px 0 0; }
+#archive-results .archive-empty { padding: 16px; line-height: 20px; }
+#archive-results .archive-empty p { margin-top: 4px; color: var(--text-secondary); }
+#archive-results .archive-empty button { margin-inline-start: 8px; }
+#archive-results .archive-empty strong { font-weight: 500; }
+#archive-results .archive-pagination { flex-wrap: wrap; }
+#archive-results .adaptive-table td { font-variant-numeric: tabular-nums; }
+@container workspace-table (min-width: 600px) {
+  #archive-results .adaptive-table { table-layout: fixed; }
+  #archive-results .adaptive-table :is(th,td) { white-space: normal; overflow-wrap: anywhere; }
+  #archive-results .adaptive-table :is(th,td):last-child { inline-size: 140px; text-align: end; }
+  #archive-results[data-kind=stock] .adaptive-table :is(th,td):nth-child(2) { inline-size: 27%; }
+  #archive-results[data-kind=stock] .adaptive-table :is(th,td):nth-child(4) { inline-size: 10%; }
+  #archive-results .adaptive-table .numeric { text-align: end; }
+}
+@container workspace-table (max-width: 599px) {
+  #archive-results[data-kind=stock] .adaptive-table tbody td:nth-child(2) { grid-column: 1 / -1; grid-row: 1; }
+  #archive-results .adaptive-table tbody td:last-child .btn { inline-size: 100%; }
+}
+#drawer .legacy-fields { gap: 0 12px; grid-template-columns: minmax(0,1fr) minmax(0,1.6fr); }
+#drawer .legacy-fields :is(dt,dd) { padding-block: 8px; border-bottom: 1px solid #e1e6ed; overflow-wrap: anywhere; }
+#drawer-body[data-view=activity] .timeline-item { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  #staff-panel .staff-log summary { min-block-size: 44px; padding-block: 12px; }
+  #workspace-view .archive-load summary { min-block-size: 44px; }
+  #workspace-view .management-settings :is(.btn,.choice-trigger,[role=tab],input:not(.sr-only)),
+  #workspace-view :is(.archive-toolbar,.archive-load,#archive-results) :is(.btn,.choice-trigger,input:not(.sr-only)),
+  #drawer .drawer-header .icon-button[data-action=close],
+  #drawer .drawer-header .link-button[aria-label],
+  #drawer .drawer-footer > .btn,
+  #drawer-body[data-view=activity] .timeline-item button {
+    min-block-size: 44px; min-inline-size: 44px;
+  }
+  #workspace-view .archive-toolbar .search-field { flex-basis: 100%; }
+  #workspace-view .archive-toolbar .choice-trigger { inline-size: 100%; }
+  #drawer .legacy-fields { grid-template-columns: minmax(0,1fr); }
+  #drawer .legacy-fields dt { border: 0; padding-bottom: 0; }
+  #drawer .legacy-fields dd { padding-top: 2px; }
+}
+/* Settings and import tools */

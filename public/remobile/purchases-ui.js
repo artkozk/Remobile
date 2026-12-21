@@ -31,19 +31,29 @@ export function purchasesView(s,u){
   return pageHeading('Закупки','')+`
     <div class="table-toolbar">${btn('nav',icon('search')+'Найти запчасть','data-page="parts"','primary')}${search(u.q,'Поставщик, номер, деталь')}
       <div class="tabs" aria-label="Закупки по статусу">${tabs.map(([key,label])=>`<button class="tab ${u.purchaseStatus===key?'active':''}" data-action="purchase-filter" data-status="${key}" aria-pressed="${u.purchaseStatus===key}">${label}</button>`).join('')}</div></div>
-    ${rows.length?`<div class="table-scroll"><table><thead><tr><th>Закупка</th><th>Поставщик</th><th>Статус</th><th>Поступление</th><th class="money">Сумма</th><th class="money">Оплачено</th><th><span class="sr-only">Действия</span></th></tr></thead>
+    ${rows.length?`<div class="table-scroll trade-table purchase-list"><table><thead><tr><th>Закупка</th><th>Поставщик</th><th>Запчасти</th><th>Статус</th><th class="money">Сумма</th><th class="money">Оплачено</th><th><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>${rows.map(b=>{
         const next=receiveAction(b,'sm action-link');
-        return `<tr data-action="purchase-detail" ${attrs(b)}><td>${btn('purchase-detail',e(number(b)),attrs(b),next?'sm ghost':'sm action-link')}<span class="cell-sub">${date(b.createdAt)}</span></td>
-      <td><span class="cell-title">${e(b.supplier)}</span>${b.reference?`<span class="cell-sub">${e(b.reference)}</span>`:''}</td><td>${status(b)}</td><td>${b.eta?date(b.eta):'—'}</td>
-      <td class="money">${rub(purchaseTotal(b))}</td><td class="money">${rub(purchasePaid(s,b.id))}</td><td>${next}</td></tr>`;
+        const match=query&&direct===undefined&&b.lines.find(line=>contains(line.name)||contains(line.sku));
+        const first=match||b.lines[0];
+        const quantity=b.lines.reduce((n,line)=>n+line.quantity,0);
+        const received=b.lines.reduce((n,line)=>n+(line.received||0),0);
+        const order=first?.orderId&&s.orders.find(o=>o.id===first.orderId);
+        const extended=b.supplier?.length>16||b.reference?.length>18||number(b).length>7;
+        const progress=received?`Получено ${received} из ${quantity} шт.`:`${b.lines.length>1?'Всего ':''}${quantity} шт.`;
+        return `<tr data-action="purchase-detail" ${attrs(b)}${extended?' class="long-supplier"':''}><td>${btn('purchase-detail',e(number(b)),attrs(b),'sm ghost')}<span class="cell-sub">${date(b.createdAt)}</span></td>
+          <td><span class="cell-title">${e(b.supplier)}</span>${b.reference?`<span class="cell-sub">${e(b.reference)}</span>`:''}</td>
+          <td>${e(first?.name||'Без позиций')}${b.lines.length>1?` <span class="muted">и ещё ${b.lines.length-1}</span>`:''}
+            <span class="cell-sub">${order?'Заказ №'+e(order.number)+' · ':''}${progress}${b.status==='partial'&&quantity>received?' · Ожидаем '+(quantity-received)+' шт.':''}</span></td>
+          <td>${status(b)}${b.eta?`<span class="cell-sub">План · ${date(b.eta)}</span>`:''}</td>
+          <td class="money">${rub(purchaseTotal(b))}</td><td class="money">${rub(purchasePaid(s,b.id))}</td><td>${next}</td></tr>`;
       }).join('')}</tbody></table></div>`
       :u.q?empty('Закупки не найдены','Измените запрос или выберите «Все закупки».')
       :u.purchaseStatus==='due'?empty('Все поставки оплачены','Нет задолженности по оформленным закупкам.')
       :s.purchases.length?empty('В этом списке нет закупок','Проверьте другие статусы.',
         btn('purchase-filter','Все закупки','data-status="all"','sm'))
       :empty('Как оформить первую закупку','Нажмите «Найти запчасть», введите модель и выберите предложение поставщика. Укажите заказ и добавьте деталь в общую корзину. Здесь появится черновик.',
-        '<p>Товар уже получен без закупки в Remobile?</p>'+btn('stock-intake','Оформить поступление на склад','','sm'))}`;
+        '<p>Уже получили товар без закупки в Remobile? Оформите только поступление.</p>'+btn('stock-intake','Оформить поступление на склад','','sm'))}`;
 }
 
 export function purchaseDetail(s,b){

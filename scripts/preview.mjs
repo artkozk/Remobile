@@ -32,6 +32,7 @@ const reads=new Set(['/api/session','/api/workspace','/api/pricing','/api/report
 const disabled=()=>json({error:'Действие отключено в тестовой версии.'},403);
 const mime={'.js':'text/javascript','.json':'application/json','.css':'text/css','.html':'text/html','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2'};
 const assets=new Map([
+  ...['model-codes.apple.js','model-codes.pixel.js','model-codes.android.json'].map(name=>['/remobile/'+name,'../public/remobile/'+name]),
   ['/remobile/advertising-sources.json','../public/remobile/advertising-sources.json'],
   ['/remobile/http-client.js','preview-client.js'],
   ['/preview-controls.js','preview-controls.js'],

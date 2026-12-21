@@ -73,7 +73,7 @@ function infoRows(fields){
   return `<dl>${fields.filter(([,value])=>value).map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
 }
 
-function orderInformation(o,editingDevice){
+function orderInformation(o){
   const canEdit=canEditOrder(o);
   const phone=o.phone?`<a href="tel:${e(o.phone.replace(/[^+\d]/g,''))}">${e(o.phone)}</a>`:'';
   const fields=[
@@ -85,18 +85,12 @@ function orderInformation(o,editingDevice){
     ['Неисправность',o.fault],['Внешний вид',o.appearance||o.condition],['Комплектация',o.kit],
     ['Цвет',o.color],
   ].map(([label,value])=>[label,e(value)]);
-  const editor=canEdit&&editingDevice?`<form id="order-device-form">
-    <div class="form-grid">${orderDeviceFields(o,'device-edit',{type:o.deviceType||'',appearanceDefault:''})}</div>
-    <div class="form-error" role="alert"></div>
-    <div class="row-actions order-device-actions">${btn('order-device-cancel','Отмена')}
-      <button type="submit" class="btn primary">Сохранить устройство</button></div>
-  </form>`:'';
   return `<section class="order-info-panel" id="order-info" role="tabpanel" aria-labelledby="order-tab-info">
     ${infoRows(fields)}
     <section class="order-device-info" aria-labelledby="order-device-heading">
       <div class="detail-section-head"><h3 id="order-device-heading">Устройство</h3>
-        ${canEdit&&!editingDevice?btn('order-device-edit','Изменить устройство','','sm action-link'):''}</div>
-      ${editor||infoRows(device)}
+        ${canEdit?btn('order-device-edit','Изменить устройство','','sm action-link'):''}</div>
+      ${infoRows(device)}
     </section>
     ${o.comment?infoRows([['Примечание в квитанции',e(o.comment)]]):''}
     ${o.legacy||o.importSource==='LiveSklad'?btn('archive-record','Исходные данные LiveSklad',dataId(o.id),'sm'):''}
@@ -124,16 +118,28 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
   const paymentAllowed=(open||o.status==='issued'&&o.paymentDeferred)&&(dueFor(s,o)>0||o.priceConfirmed===false);
   const missing=o.parts.some(line=>['pending','needs-stock'].includes(line.status));
   const next=o.status==='repair'?'ready':'repair';
-  // The device editor takes priority. Early issue stays available without the primary accent.
-  const editing=tab==='info'&&editingDevice&&canEditOrder(o);
-  const emphasis=preferred=>!editing&&preferred?'primary':'ghost';
+  // Keep the original order in memory. Device editing has a single footer,
+  // so a phone keyboard never leaves "Issue" or "Delete" as the way out.
+  if(tab==='info'&&editingDevice&&canEditOrder(o)){
+    return `<form id="order-device-form">
+      <header class="drawer-header">
+        <div><h2>Изменить устройство</h2><p>Заказ №${e(o.number)} · ${e(o.device||o.deviceType||'Устройство')}</p></div>
+        <button type="button" class="icon-button" data-action="close" aria-label="Закрыть карточку">${icon('close','sm')}</button>
+      </header>
+      <div class="drawer-content"><div class="form-grid">${orderDeviceFields(o,'device-edit',{type:o.deviceType||'',appearanceDefault:''})}</div></div>
+      <footer class="drawer-footer"><div class="form-error" role="alert"></div>
+        ${btn('order-device-cancel','Отмена')}<button type="submit" class="btn primary">Сохранить устройство</button>
+      </footer>
+    </form>`;
+  }
+  const emphasis=preferred=>preferred?'primary':'ghost';
   const priceMissing=o.status==='ready'&&o.priceConfirmed===false;
   const readyToIssue=o.status==='ready'&&!priceMissing&&!missing&&dueFor(s,o)>=0;
   const step=!open||o.status==='ready'?'':missing?btn('check-parts','Проверить детали',attrs,emphasis(true))
     :TRANSITIONS[o.status]?.includes(next)?btn('order-next',next==='ready'?'Отметить готовым':'В работу',attrs+' data-status="'+next+'"',emphasis(true)):'';
   const actions=[canEditOrder(o)?btn('order-edit','Изменить',attrs,emphasis(priceMissing)):'',
     paymentAllowed?btn('order-pay','Оплата',attrs,emphasis(!open)):'',
-    orderDocuments(o,!open&&!paymentAllowed&&!editing),step].join('');
+    orderDocuments(o,!open&&!paymentAllowed),step].join('');
   const footer=`<div class="order-footer-actions">
     ${open?btn('order-delete','Удалить заказ',attrs,'danger-text'):''}
     ${open?btn('order-return','Вернуть без ремонта',attrs,'ghost'):''}
@@ -149,7 +155,7 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
     </div><div class="order-stage-row"><div class="order-stage stage-${STATUS[o.status].tone}">${status}</div>
     ${o.dueAt?'<span class="small" title="Срок готовности">'+(dueView(o)||'Плановый срок ремонта · '+date(o.dueAt))+'</span>':''}
     ${oldInstallation?btn('order-reopen','Вернуть в работу',attrs,'sm ghost'):''}</div>
-    ${tab==='info'?orderInformation(o,editingDevice):orderItems(s,o,open)}</div>
+    ${tab==='info'?orderInformation(o):orderItems(s,o,open)}</div>
     <footer class="drawer-footer order-card-footer"><div class="form-error" role="alert"></div>${footer}</footer>
     </div>${orderHistory(s,o)}</div>`;
 }

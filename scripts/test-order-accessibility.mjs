@@ -76,8 +76,15 @@ await testPreview(async origin=>{
       await page.getByText(/Нет связи. Сохранение/).waitFor();
       assert.equal(await page.inputValue('[name=customer]'),'Проверка формы');
     }
+    let attempts=0;
+    page.once('dialog',async dialog=>{attempts++;await dialog.dismiss();});
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.querySelector('#drawer').open);
+    assert.equal(await page.inputValue('[name=customer]'),'Проверка формы');
+    page.once('dialog',async dialog=>{attempts++;await dialog.accept();});
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>document.activeElement?.dataset.action==='intake');
+    assert.equal(attempts,2);
     assert.deepEqual(errors,[]);await page.close();
   }
  }finally{await browser.close()}

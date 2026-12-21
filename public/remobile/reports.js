@@ -1,5 +1,5 @@
 import {countLabel} from './ui-utils.js';
-import {accountLabel,importedLabel,journal,ledgerStatus,ledgerDate} from './finance-history.js';
+import {accountLabel,sourceLink,journal,ledgerStatus,ledgerDate} from './finance-history.js';
 import {searchText} from './adaptive-search.js';
 import {rub,balance} from './shared.js';
 import {btn,e,empty,icon,options,pageHeading,search} from './ui-utils.js';
@@ -13,6 +13,7 @@ export const reportColumns=[
   ['cashIn','Касса: поступления'],['cashOut','Касса: выбытия'],['transfer','Между кассами'],
   ['legacyIn','LiveSklad: поступления'],['legacyOut','LiveSklad: выбытия'],
 ];
+const compactColumns={repairValue:'Выдано, ₽',saleValue:'Розница, ₽',cashIn:'Приход',cashOut:'Расход',transfer:'Переводы',legacyIn:'Архив +',legacyOut:'Архив −'};
 const countFields=new Set(['received','issued','unrepaired','sales']);
 export const reportCsv=result=>[reportColumns.map(c=>c[1]),...result.months.map(r=>reportColumns.map(([key])=>key==='month'||countFields.has(key)?r[key]:r[key]/100))];
 
@@ -48,8 +49,8 @@ export function reportsView(s,u){
     <p class="report-status small muted" role="status">${e(u.reportError||(p?'Обновляем статистику…':''))}</p>
     ${figures?`${periodCards(figures,p)}
     <section class="panel"><div class="panel-heading"><h2>По месяцам</h2></div>
-    ${result.months.length?`<div class="table-scroll"><table class="report-table" role="table"><thead role="rowgroup"><tr role="row">${reportColumns.map(([key,label])=>`<th role="columnheader" scope="col"${key==='month'?'':' class="numeric"'}>${e(label)}</th>`).join('')}</tr></thead>
-      <tbody role="rowgroup">${result.months.map(r=>`<tr role="row">${reportColumns.map(([key,label])=>`<td role="cell"${key==='month'?'':' class="money"'}>${key==='month'?'':`<span class="report-cell-label" aria-hidden="true">${e(label)}</span>`}${rowValue(r,key)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('Нет данных за период','Выберите другой период.')}</section>
+    ${result.months.length?`<div class="table-scroll"><table class="report-table" role="table"><thead role="rowgroup"><tr role="row">${reportColumns.map(([key,label])=>`<th role="columnheader" scope="col"${key==='month'?'':' class="numeric"'}><span title="${e(label)}">${e(compactColumns[key]||label)}</span></th>`).join('')}</tr></thead>
+      <tbody role="rowgroup">${result.months.map(r=>`<tr role="row">${reportColumns.map(([key,label])=>`<td role="cell"${key==='month'?'':' class="money"'}>${key==='month'?'':`<span class="report-cell-label" aria-hidden="true">${e(label)}</span>`}${rowValue(r,key)}${key==='month'?'<details class="month-more"><summary>Все показатели</summary></details>':''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('Нет данных за период','Выберите другой период.')}</section>
     <p class="analytics-note">Стоимость выданных заказов считается по дате выдачи. Касса учитывает фактические операции. Суммы LiveSklad показаны отдельно и не меняют остатки рабочих касс. Исходные операции доступны в «Архиве импорта».</p>`:'<div class="report-placeholder panel"></div>'}</div>`;
 }
 
@@ -69,48 +70,91 @@ export function focusedTransactions(s,u,sales=saleNumbers(s)){
 }
 export const reversible=t=>Boolean(t&&!t.legacy&&!t.reversedAt&&!t.reversesId&&['transfer','expense','contribution'].includes(t.kind));
 
-export function transactionList(s,u){
-  const links=documentLinks(s,u.session);
-  const sales=saleNumbers(s),description=t=>transactionLabel(t,sales);
-  const tx=focusedTransactions(s,u,sales),pageSize=40,last=Math.max(0,Math.ceil(tx.length/pageSize)-1);
+// Group only the two actual entries of the same Remobile transfer. No inference
+// from amount or timestamp for historical entries from separate cashbooks.
+function movementRows(s,u,items,full=false){
+  const links=documentLinks(s,u.session),sales=saleNumbers(s);
+  const transfers=new Map();
+  for(const t of s.transactions)if(t.kind==='transfer'&&t.transferId){
+    const pair=transfers.get(t.transferId)||{};
+    pair[t.direction]=accountLabel(t);
+    transfers.set(t.transferId,pair);
+  }
+  const actionColumn=full&&items.some(reversible);
+  return `<div class="table-scroll movement-list ${full?'journal-scroll':''}"><table><thead><tr>
+    <th>Дата</th><th>Источник</th><th>Назначение</th><th>Получатель, документ</th>${full?'<th>Статья</th>':''}
+    <th>Касса</th><th class="money">Сумма</th>${actionColumn?'<th><span class="sr-only">Действия</span></th>':''}</tr></thead><tbody>
+    ${items.map(t=>{
+      const incoming=t.direction==='in',pair=!t.legacy&&t.kind==='transfer'&&transfers.get(t.transferId);
+      const route=pair?.in&&pair?.out?pair.out+' → '+pair.in:'';
+      const text=transactionLabel(t,sales)||t.category||'Операция';
+      const who=[...new Set([t.document,t.recipient,t.employee].filter(value=>value&&value!==text))].join(' · ');
+      const label=t.legacy?sourceLink(t,text):links.transaction(t,route&&!t.reversesId?route:text);
+      return `<tr><td class="move-date muted">${ledgerDate(t)}</td><td class="move-source">${t.legacy?'Лайвсклад':'Remobile'}</td>
+        <td class="move-doc">${label}${t.reversedAt?'<span class="cell-sub">Сторнировано</span>':''}${t.reversesId?`<span class="cell-sub">Сторно ${e(route)}</span>`:''}</td>
+        <td class="move-who">${e(who)}</td>${full?`<td class="move-category">${text===t.category?`<span class="sr-only">${e(t.category)}</span>`:e(t.category)}</td>`:''}
+        <td class="move-account">${e(accountLabel(t))}</td><td class="money strong ${incoming?'positive':'negative'}">${incoming?'+':'−'}${rub(t.amount)}</td>
+        ${actionColumn?`<td class="move-action">${reversible(t)?btn('finance-reverse','Сторнировать','data-id="'+e(t.id)+'"','sm'):''}</td>`:''}</tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+
+const sources=[['','Все источники'],['current','Remobile'],['legacy','Лайвсклад'],['wages','Выплаты Лайвсклада']];
+const directions=[['','Все операции'],['in','Поступления'],['out','Выбытия'],['transfer','Переводы']];
+const accounts=[['','Все кассы'],['cash','Наличные'],['bank','Счёт / карта']];
+function selectionTotals(tx,transfersOnly){
+  const groups=[];
+  for(const legacy of [false,true]){
+    const items=tx.filter(t=>Boolean(t.legacy)===legacy);
+    if(!items.length)continue;
+    // A transfer-only view reconciles each signed side. Do not mix it into receipts or expenses.
+    const sum=d=>items.reduce((n,t)=>n+(t.direction===d&&(transfersOnly?t.kind==='transfer':t.kind!=='transfer'&&t.kind!=='opening')?t.amount:0),0);
+    groups.push(`<div><strong>${legacy?'Лайвсклад':'Remobile'} · ${items.length}</strong>
+      <span>${transfersOnly?'Зачислено':'Поступления'} <b>${rub(sum('in'))}</b></span><span>${transfersOnly?'Списано':'Выбытия'} <b>${rub(sum('out'))}</b></span></div>`);
+  }
+  return groups.length?`<section class="selection-sums"><h2>По отбору журнала</h2>${groups.join('')}
+    <small>${transfersOnly?'Внутренние перемещения не меняют общий остаток.':'Без переводов и начальных остатков. Архив Лайвсклада не меняет остатки Remobile.'}</small></section>`:'';
+}
+
+export function transactionList(s,u,summary=''){
+  const tx=focusedTransactions(s,u),pageSize=40,last=Math.max(0,Math.ceil(tx.length/pageSize)-1);
   const page=Math.max(0,Math.min(u.financePage||0,last)),start=page*pageSize;
   const shown=tx.slice(start,start+pageSize);
-  const fromArchive=tx.filter(t=>t.legacy);
-  const sum=d=>fromArchive.reduce((total,t)=>total+(t.kind!=='transfer'&&t.direction===d?t.amount:0),0);
-  return `<div id="transaction-list">${ledgerStatus(u)}<div class="transaction-count small muted" role="status">Найдено операций: ${tx.length}${fromArchive.length?` · Лайвсклад · ${fromArchive.length} · поступления ${rub(sum('in'))} · выбытия ${rub(sum('out'))}`:''}</div>
-    ${shown.length?`<div class="table-scroll journal-scroll"><table><thead><tr><th>Дата</th><th>Назначение</th><th>Статья</th><th>Касса</th><th class="money">Сумма</th><th><span class="sr-only">Действия</span></th></tr></thead><tbody>
-    ${shown.map(t=>`<tr><td class="muted">${ledgerDate(t)}</td><td>${t.legacy?importedLabel(t):`<span class="cell-title" title="${e(description(t))}">${links.transaction(t,description(t))}</span>`}${t.reversedAt?'<span class="cell-sub">Сторнировано</span>':''}${t.reversesId?'<span class="cell-sub">Сторно</span>':''}</td><td>${e(t.category)}</td><td>${e(accountLabel(t))}</td><td class="money strong ${t.direction==='in'?'positive':'negative'}">${t.direction==='in'?'+':'−'}${rub(t.amount)}</td><td>${reversible(t)?btn('finance-reverse','Сторнировать','data-id="'+e(t.id)+'"','sm'):''}</td></tr>`).join('')}</tbody></table></div>`:u.ledgerLoading||u.ledgerError?'':empty('Операций не найдено','Измените период или фильтры журнала.')}`
-    + `<div class="archive-pagination"><span class="small muted">${tx.length?start+1:0}–${start+shown.length} из ${tx.length}</span><div>${page?btn('finance-page','← Назад','data-page="'+(page-1)+'"','sm'):''}${page<last?btn('finance-page','Далее →','data-page="'+(page+1)+'"','sm'):''}</div></div></div>`;
+  const filters=[...sources,...directions,...accounts].filter(([key])=>key&&[u.financeSource,u.financeDirection,u.financeAccount].includes(key)).map(([,label])=>label);
+  if(u.financeCategory)filters.push(u.financeCategory);
+  return `<div id="transaction-list" class="finance-layout">
+    <aside class="ledger-aside">${summary}${selectionTotals(tx,u.financeDirection==='transfer')}</aside>
+    <section class="journal-main">${ledgerStatus(u)}
+      <div class="transaction-count small muted" role="status"><span>Найдено операций · ${tx.length}${filters.length?' · '+e(filters.join(' · ')):''}</span>
+      ${u.q||filters.length||u.financeRange&&u.financeRange!=='all'?btn('ledger-all','Сбросить всё','','sm action-link'):''}</div>
+      ${shown.length?movementRows(s,u,shown,true):u.ledgerLoading||u.ledgerError?'':empty('Операций не найдено','Измените период или фильтры журнала.')}
+      ${last?`<div class="archive-pagination"><span class="small muted">${start+1}–${start+shown.length} из ${tx.length}</span><div>${page?btn('finance-page','← Назад','data-page="'+(page-1)+'"','sm'):''}${page<last?btn('finance-page','Далее →','data-page="'+(page+1)+'"','sm'):''}</div></div>`:''}
+    </section>
+  </div>`;
 }
 
 export function financeView(s,u){
   if(u.financeTab!=='transactions'){
-    const links=documentLinks(s,u.session);
-    const cash=balance(s,'cash'),bank=balance(s,'bank');
-    const sales=saleNumbers(s);
-    const recent=journal(s,u).slice(0,8);
+    const cash=balance(s,'cash'),bank=balance(s,'bank'),recent=journal(s,u).slice(0,8);
+    const opening=key=>{
+      const entry=s.openingBalances?.[key];
+      return entry?`Старт ${ledgerDate(entry)} · ${rub(entry.amount)}`:'Начальный остаток не задан';
+    };
     return pageHeading('Кассы','')+`<section class="cash-workspace">
       <div class="cash-actions">${btn('finance-contribution',icon('plus')+'Внесение','','primary')}
         ${btn('finance-expense','Выдача')}${btn('finance-transfer',icon('transfer')+'Перевод')}</div>
-      <dl class="cash-balances">
-        <div class="cash-total"><dt>Всего в кассах</dt><dd>${rub(cash+bank)}</dd></div>
-        <div><dt>Наличные</dt><dd>${rub(cash)}</dd></div>
-        <div><dt>Счёт и карта</dt><dd>${rub(bank)}</dd></div>
-      </dl>
-      ${u.ledger?.length?`<p class="ledger-note">Остаток по операциям Remobile. История Лайвсклада показана для сверки и не меняет остаток.</p>`:ledgerStatus(u)}
-      <section class="panel ledger-recent">
-        <div class="panel-heading"><h2>Последние операции</h2>
+      <div class="finance-layout">
+        <aside class="ledger-aside"><dl class="cash-balances">
+          <div class="cash-total"><dt>Всего в кассах</dt><dd>${rub(cash+bank)}</dd></div>
+          <div><dt>Наличные</dt><dd>${rub(cash)}</dd><small>${opening('cash')}</small></div>
+          <div><dt>Счёт и карта</dt><dd>${rub(bank)}</dd><small>${opening('bank')}</small></div>
+        </dl>
+        ${u.ledger?.length?'<p class="ledger-note">Остатки по операциям Remobile. История Лайвсклада показана для сверки.</p>':''}</aside>
+        <section class="panel ledger-recent"><div class="panel-heading"><h2>Последние операции</h2>
           ${btn('ledger-all','Все транзакции '+icon('arrow'),'','sm action-link')}</div>
-        ${recent.length?`<div class="table-scroll"><table><thead><tr><th>Дата</th><th>Назначение</th><th>Касса</th>
-          <th class="money">Сумма</th></tr></thead><tbody>${recent.map(t=>{
-            // Transfers have two cash-book entries. Show the sign of each entry
-            // just like the full journal, without inventing a second account.
-            const incoming=t.direction==='in',account=e(accountLabel(t));
-            return `<tr><td class="muted">${ledgerDate(t)}</td><td>${t.legacy?importedLabel(t):links.transaction(t,transactionLabel(t,sales)||t.category)}
-              ${t.reversedAt?'<span class="cell-sub">Сторнировано</span>':''}</td><td>${account}</td>
-              <td class="money strong ${incoming?'positive':'negative'}">${incoming?'+':'−'}${rub(t.amount)}</td></tr>`;
-          }).join('')}</tbody></table></div>`:u.ledgerLoading||u.ledgerError?'':empty('Пока нет операций','Здесь появятся оплаты заказов, продажи и движения между кассами.')}
-      </section></section>`;
+          ${ledgerStatus(u)}${recent.length?movementRows(s,u,recent):u.ledgerLoading||u.ledgerError?'':empty('Пока нет операций','Здесь появятся оплаты заказов, продажи и движения между кассами.')}
+        </section>
+      </div>
+    </section>`;
   }
   const selected=periodFor(u.financeRange,u.financeFrom,u.financeTo);
   const period=selected.valid?s.transactions.filter(t=>includesDay(selected,reportDay(t.at))):[];
@@ -121,12 +165,18 @@ export function financeView(s,u){
   },{payments:0,purchases:0,expenses:0});
   const hasOperating=period.some(t=>financeEntry(t));
   const cats=[...new Set(s.transactions.concat(u.ledger||[]).map(t=>t.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
-  return pageHeading('Транзакции','',btn('export-finance',icon('export')+'Экспорт',u.ledgerLoading||u.ledgerError||!selected.valid?'disabled':'','primary'))+
-    `<section class="panel"><div class="panel-heading"><h2>Движение денег в Remobile</h2>${periodControls(u,'finance')}</div>${selected.valid?(!hasOperating&&u.ledger?.length?`<p class="ledger-note">За период нет оплат, закупок и расходов Remobile. Операции Лайвсклада доступны ниже.</p>`:`<dl class="stats-grid">
-    ${metricCard('payments','Оплаты ремонтов и продаж',rub(result.payments),'За вычетом возвратов')}${metricCard('purchases','Оплаты закупок',rub(result.purchases))}
-    ${metricCard('expenses','Расходы сервиса и выплаты',rub(result.expenses))}${metricCard('flow','Денежный поток от операций',rub(result.payments-result.purchases-result.expenses))}</dl>`):
-    `<p class="report-status" role="status">Укажите обе даты в правильном порядке.</p>`}</section>
-    <section class="panel spaced"><div class="panel-heading"><h2>Журнал операций</h2><span class="small muted">Фильтры журнала не меняют итоги Remobile</span></div>
-    <div class="table-toolbar journal-filters">${search(u.q,'Документ, получатель или статья')}
-      ${u.ledger?.length?`<select id="finance-source" aria-label="Источник">${options([['','Все источники'],['current','Remobile'],['legacy','Лайвсклад'],['wages','Выплаты Лайвсклада']],u.financeSource||'')}</select>`:''}<select id="finance-direction" aria-label="Тип операции">${options([['','Все операции'],['in','Поступления'],['out','Выбытия'],['transfer','Переводы']],u.financeDirection||'')}</select><select id="finance-account" aria-label="Касса">${options([['','Все кассы'],['cash','Наличные'],['bank','Счёт / карта']],u.financeAccount||'')}</select><select id="finance-category" aria-label="Статья">${options([['','Все статьи'],...cats.map(c=>[c,c])],u.financeCategory||'')}</select></div>${transactionList(s,u)}</section>`;
+  const summary=selected.valid?(!hasOperating&&u.ledger?.length?'<p class="ledger-note">За период нет оплат, закупок и расходов Remobile.</p>':`<div class="period-sums">
+    <h2>Remobile за период</h2><dl class="stats-grid">
+    ${metricCard('payments','Оплаты за вычетом возвратов',rub(result.payments))}${metricCard('purchases','Оплаты закупок',rub(result.purchases))}
+    ${metricCard('expenses','Расходы и выплаты',rub(result.expenses))}${metricCard('flow','Денежный поток',rub(result.payments-result.purchases-result.expenses))}</dl>
+    <small>Фильтры журнала не меняют итоги периода.</small></div>`):'<p class="report-status" role="status">Укажите обе даты в правильном порядке.</p>';
+  return pageHeading('Транзакции','',btn('export-finance',icon('export')+'Экспорт',u.ledgerLoading||u.ledgerError||!selected.valid?'disabled':'','primary'))+`
+    <div class="table-toolbar journal-filters">${periodControls(u,'finance')}${search(u.q,'Документ, получатель или статья')}
+      <input class="sr-only" type="checkbox" id="toggle-journal" aria-controls="journal-more"><label class="btn" for="toggle-journal">Фильтры</label>
+      <div id="journal-more">
+      ${u.ledger?.length?`<select id="finance-source" aria-label="Источник">${options(sources,u.financeSource||'')}</select>`:''}
+      <select id="finance-direction" aria-label="Тип операции">${options(directions,u.financeDirection||'')}</select>
+      <select id="finance-account" aria-label="Касса">${options(accounts,u.financeAccount||'')}</select>
+      <select id="finance-category" aria-label="Статья">${options([['','Все статьи'],...cats.map(c=>[c,c])],u.financeCategory||'')}</select></div>
+    </div>${transactionList(s,u,summary)}`;
 }

@@ -1,5 +1,6 @@
 import {previewFile,readPriceFile} from './catalog-file.js';
 import {orderReturn,noteDrafts} from './order-return.js';
+import {guardEditor} from './form-exit.js';
 import {apiFetch} from './http-client.js';
 import {issueForm,refreshIssue} from './issue.js';
 import {mountSmart48} from './smart48-status.js';
@@ -53,7 +54,8 @@ let publicResult=null,publicLoading=false,publicError='',supplierRequest=0,suppl
 let state=null,revision=0,busy=false,loadError='',ui={page:'orders',status:'repair',q:'',view:'table',master:'',showFilters:false,stockTab:'stock',low:false,supplier:'',purchaseStatus:'active',financeTab:'cash',financeRange:'all',reportRange:'month',archiveReady:false,mobile:false},open=null;
 installIntakeValidation(drawer);
 const drafts=noteDrafts(drawer);
-const navigation=orderReturn({root,dialog,show,close,canLeave:()=>!busy});
+const guard=guardEditor(dialog);
+const navigation=orderReturn({root,dialog,show,close,canLeave:()=>!busy&&guard.allow()});
 function userPreferences(){
   const key=[mode,ui.session?.id,ui.session?.role,ui.session?.scope].join('.');
   if(key===ui.preferenceKey)return;
@@ -103,6 +105,31 @@ async function load(){
     root.innerHTML='<div class="error-screen"><h1>Не удалось открыть Remobile</h1><p>'+e(loadError)+'</p><button class="btn primary" data-action="refresh">Повторить</button></div>';
   }
 }
+function refreshClientHistory(){
+  if(ui.page!=='clients'&&open?.type!=='client')return;
+  const active=document.activeElement;
+  const container=active.closest('.client-list,[data-view="client"]');
+  const action=container&&active.dataset.action;
+  const key=active.dataset.key,id=active.dataset.id;
+  const visits=open?.type==='client'?[...drawer.querySelectorAll('.visit-payments[data-id]')].map(el=>({
+    id:el.dataset.id,expanded:el.open,focused:el.querySelector('summary')===active
+  })):[];
+  if(ui.page==='clients')render(true);
+  if(open?.type==='client'){
+    renderDrawer();
+    for(const el of drawer.querySelectorAll('.visit-payments[data-id]')){
+      const visit=visits.find(item=>item.id===el.dataset.id);
+      if(visit?.expanded)el.open=true;
+      if(visit?.focused)el.querySelector('summary')?.focus({preventScroll:true});
+    }
+  }
+  if(action){
+    const region=container.matches('.client-list')?root.querySelector('.client-list'):drawer;
+    [...(region?.querySelectorAll('button[data-action]')||[])].find(el=>
+      el.dataset.action===action&&el.dataset.key===key&&el.dataset.id===id
+    )?.focus({preventScroll:true});
+  }
+}
 async function loadHistory(version){
   if(version!==loadVersion||ui.archiveReady)return;
   const controller=new AbortController();historyFetch=controller;
@@ -123,9 +150,10 @@ async function loadHistory(version){
       const status=root.querySelector('.order-archive-status');
       if(status)status.textContent='';
     }
+    refreshClientHistory();
     if(open?.type==='intake')refreshIntakeClients(drawer.querySelector('#intake-form'),state);
     if(open?.type==='sale')drawer.querySelector('#sale-form')?.dispatchEvent(new Event('sale-history'));
-  }catch(err){if(!controller.signal.aborted&&version===loadVersion&&!ui.archiveReady){ui.archiveError='Архив не загрузился. Обновите базу.';if(ui.page==='orders')render(true);}}
+  }catch(err){if(!controller.signal.aborted&&version===loadVersion&&!ui.archiveReady){ui.archiveError='Архив не загрузился. Обновите базу.';if(ui.page==='orders')render(true);refreshClientHistory();}}
 }
 function stableScroll(element){
   return element?[element.scrollLeft,element.scrollTop]:null;
@@ -281,6 +309,13 @@ function printPreview(o,preview){
     footer:`<button type="button" class="btn primary" data-action="print-execute" ${loading||blocked?'disabled':''}>${icon('print')}Печать / PDF</button>`});
 }
 drawer.addEventListener('change',event=>{
+  const field=event.target;
+  if(field.form?.id==='finance-transfer-form'&&['from','to'].includes(field.name)){
+    const other=field.form.elements.namedItem(field.name==='from'?'to':'from');
+    other.value=field.value==='cash'?'bank':'cash';
+    refreshChoice(other);
+    return;
+  }
   const controls=event.target.closest('.print-options');
   if(!controls||open?.type!=='print-preview')return;
   if(!previewStillCurrent(open))return renderDrawer();
@@ -373,7 +408,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   if(['purchase-confirm','purchase-receive','purchase-pay'].includes(open.type))html=purchaseForm(state,b,open.type.slice(9));
   if(open.type.startsWith('finance-')&&open.type!=='finance-reverse')html=financeForm(state,open.type.slice(8));
   if(open.type==='report-detail')html=reportDetail(state,ui,open,frame);
-  if(open.type==='import')html=importForm();if(open.type==='client')html=clientDetail(state,open.key);if(open.type==='activity')html=activityDetail(state,ui.session);if(open.type==='help')html=helpDetail(ui.session);
+  if(open.type==='import')html=importForm();if(open.type==='client')html=clientDetail(state,open.key,ui);if(open.type==='activity')html=activityDetail(state,ui.session);if(open.type==='help')html=helpDetail(ui.session);
   const portal=canManagePortal(ui.session,mode);
   if(open.type==='portal-feedback')html=portal
     ?frame('Заявки с сайта','Сначала новые · время московское','<section class="portal-inbox" aria-label="Входящие заявки"></section>')
@@ -403,6 +438,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   if(open.type==='sale')mountSaleSuggestions(drawer.querySelector('#sale-form'),()=>state,()=>ui.session,refreshSaleTotals);
   if(open.type==='payroll')refreshPayrollEditor(drawer.querySelector('#payroll-form'));
   if(open.type==='payroll-pay')refreshPayrollPayment(drawer.querySelector('#payroll-payment-form'));
+  guard.reset();
 }
 function mergeWorkspaceChanges(changes){
   const next={...state,...changes.values};
@@ -516,6 +552,7 @@ function applyPreset(action,id){
   }
 }
 async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=attrs(el);if(busy)return;
+  if(['close','order-device-cancel','order'].includes(a)&&dialog.open&&!guard.allow())return;
   if(a==='intake-part-choose'){
     chooseIntakePart(el.closest('form'),id);
   }
@@ -571,6 +608,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='archive-record'){const d=await apiFetch('/api/migration?id='+encodeURIComponent(id)).then(r=>r.json());if(d.record)show({type:'archive-record',record:d.record});}
   else if(a==='nav'){if(!canPage(ui.session,el.dataset.page))return;close();archiveFetch?.abort();reportFetch?.abort();ui={...ui,page:el.dataset.page,q:'',lookup:null,mobile:false};if(ui.page==='orders'&&['repair','waiting','ready','due'].includes(el.dataset.orderStatus)){clearTimeout(searchTimer);Object.assign(ui,{status:el.dataset.orderStatus,presetId:'',presetName:'',presetError:'',presetEditor:false,master:'',location:'',stage:'',overdue:false,showFilters:false,orderOffset:0,selectedOrderId:null,q:''});}if(el.dataset.reportRange==='month')Object.assign(ui,{reportRange:'month',reportFrom:'',reportTo:'',reportData:null});
     if(ui.page==='purchases'&&el.dataset.purchaseStatus==='due')ui.purchaseStatus='due';
+    if(ui.page==='stock'&&el.hasAttribute('data-stock-all')){ui.stockTab='stock';ui.low=false;}
     if(ui.page==='finance')ui.financeTab='cash';render();window.scrollTo(0,0);if(ui.page==='archive')await refreshArchive();if(ui.page==='reports')await refreshReport();if(ui.page==='overview')await refreshOverview();}
   else if(a==='ledger-retry'){clearLedger();render(true);}
   else if(a==='ledger-wages'||a==='ledger-all'){
@@ -750,7 +788,13 @@ document.addEventListener('keydown',event=>{
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!stagePopover.hidden){event.preventDefault();hideStageMenu(true);return;}if(!stagePopover.hidden&&['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();const items=[...stagePopover.querySelectorAll('button:not(:disabled)')],current=items.indexOf(document.activeElement);const index=event.key==='Home'?0:event.key==='End'?items.length-1:(current+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;items[index]?.focus();return;}if(event.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!dialog.open){event.preventDefault();document.getElementById('main-search')?.focus();}if(event.key==='Enter'&&document.activeElement.matches('tr[data-action],article[data-action]')){event.preventDefault();void action(document.activeElement);}});
 document.addEventListener('pointerdown',event=>{if(!event.target.closest('#status-popover,[data-action="status-menu"]'))hideStageMenu();});
 document.addEventListener('scroll',event=>{if(event.target!==stagePopover)hideStageMenu();},true);window.addEventListener('resize',()=>{hideStageMenu();const finance=root.querySelector('.desk-compact-finance[open]');if(finance)finance.open=false;});
-dialog.addEventListener('cancel',event=>{event.preventDefault();close();});dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left)close();}});
+dialog.addEventListener('cancel',event=>{
+  event.preventDefault();
+  if(!busy&&guard.allow())close();
+});
+dialog.addEventListener('click',event=>{
+  if(event.target===dialog&&!busy&&event.clientX<dialog.getBoundingClientRect().left&&guard.allow())close();
+});
 let searchTimer,intakeTimer;
 setupSuggestions(root,()=>state,()=>ui,lookup=>{
   clearTimeout(searchTimer);

@@ -66,7 +66,24 @@ try{
   }
   await page.setViewportSize({width:390,height:844});
   await click('[data-action=order-device-edit]');
-  assert.ok(await issue.evaluate(button=>button.classList.contains('ghost')));
+  assert.equal(await issue.count(),0);
+  assert.equal(await page.locator('#drawer [data-action=order-delete]').count(),0);
+  for(const [width,height] of [[1280,720],[390,844],[320,640],[390,370]]){
+    await page.setViewportSize({width,height});
+    await page.fill('#order-device-form [name=fault]','Тест');
+    for(const selector of ['[data-action=order-device-cancel]','[type=submit]']){
+      const visible=await page.locator('#order-device-form '+selector).evaluate(el=>{
+        const b=el.getBoundingClientRect();
+        return b.top>=0&&b.bottom<=innerHeight&&el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+      });
+      assert.ok(visible,width+'x'+height+' '+selector);
+    }
+  }
+  await page.setViewportSize({width:390,height:844});
+  page.once('dialog',dialog=>dialog.dismiss());
+  await click('[data-action=order-device-cancel]');
+  assert.equal(await page.inputValue('#order-device-form [name=fault]'),'Тест');
+  page.once('dialog',dialog=>dialog.accept());
   await click('[data-action=order-device-cancel]');
   await click('#order-tab-items');
   const color=()=>issue.evaluate(button=>getComputedStyle(button).backgroundColor);

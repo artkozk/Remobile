@@ -312,7 +312,7 @@ export function installDeviceSuggestions(getState){
     current?.removeAttribute('aria-activedescendant');
     current=null;items=[];active=-1;
   }
-  function update(input){
+  function update(input,requested=false){
     const list=listFor(input);
     if(!list)return;
     if(current!==input)close();
@@ -321,7 +321,14 @@ export function installDeviceSuggestions(getState){
       kind,brand:kind==='brand'?'':selectedBrand(input),
       type:manualTypes.has(form?.elements.namedItem('deviceType'))?form.elements.namedItem('deviceType').value:'',
     });
-    if(!values.length){close();return;}
+    // An identical completion hides the next field on a phone. Suppress only
+    // the automatic popup. Keep identity lookup, blur, and explicit arrows.
+    const only=values.length===1&&values[0];
+    const unchanged=only&&!only.changeBrand&&!only.ambiguous&&!only.code&&(
+      only.label===input.value||
+      kind!=='brand'&&only.model===input.value&&only.brand===form?.elements.namedItem('brand')?.value
+    );
+    if(!values.length||(!requested&&unchanged)){close();return;}
     items=values;active=-1;current=input;
     list.replaceChildren(...items.map(({label},i)=>{
       const item=document.createElement('span');
@@ -432,7 +439,7 @@ export function installDeviceSuggestions(getState){
       return;
     }
     if((event.key==='ArrowDown'||event.key==='ArrowUp')&&event.target.value){
-      if(current!==event.target)update(event.target);
+      if(current!==event.target)update(event.target,true);
       if(!items.length)return;
       event.preventDefault();
       active=active<0?(event.key==='ArrowDown'?0:items.length-1):(active+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;

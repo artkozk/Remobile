@@ -38,37 +38,6 @@
 }
 .exchange-help h3 { margin-block-end: var(--s1); color: var(--text); }
 .exchange-help p + h3 { margin-block-start: var(--s4); }
-/* Current order filters come first. Monthly totals are read-only and visually quieter. */
-/* Align both rows of metrics with the queues on a full HD workspace.
-   Keep the reading distance between the order and deadline bounded on wider screens. */
-.overview-layout.management-overview { max-inline-size: 1720px; }
-.management-overview .stats-grid { max-inline-size: none; margin: 0; }
-.management-overview .current-orders { gap: var(--s2); }
-.management-overview .stat-card {
-  min-block-size: 0; padding: var(--s3) var(--s4); overflow-wrap: anywhere;
-}
-.management-overview .current-orders .stat-value { font-size: 22px; }
-.management-overview .current-orders .stat-label { color: var(--text); font-weight: 500; }
-.management-overview :is(.order-queues,.overview-side) { min-inline-size: 0; }
-.management-overview .overview-work { gap: var(--s4) 24px; }
-.management-overview > :is(.overview-work,#month-overview,.overview-activity) { margin-block-start: var(--s4); }
-.management-overview .overview-activity { max-inline-size: none; }
-.management-overview .panel-heading { flex-wrap: wrap; }
-.management-overview .panel-heading h2 { font-size: 17px; }
-.management-overview :is(.overview-side,.order-queues) { display: grid; gap: var(--s4); }
-.management-overview .overview-side { max-inline-size: none; }
-.management-overview .overview-supplier .btn { color: var(--link); }
-.management-overview .overview-supplier .money { overflow-wrap: anywhere; white-space: normal; }
-.master-load .summary-row span { overflow-wrap: anywhere; }
-.master-load .summary-row strong { flex: none; font-weight: 500; }
-.master-load p { margin-block-start: var(--s2); }
-.management-overview #month-overview .stats-grid {
-  background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius-card); gap: 0;
-}
-.management-overview #month-overview .stat-card { background: transparent; border: 0; }
-.management-overview #month-overview .stat-card + .stat-card { border-inline-start: 1px solid var(--rule); border-radius: 0; }
-.management-overview #month-overview .stat-value { font-size: 18px; }
-
 .work-queue { container: shift-queue / inline-size; }
 .work-queue .panel-heading { justify-content: flex-start; }
 .work-queue .panel-heading > span {
@@ -111,22 +80,8 @@
   .exchange-layout { grid-template-columns: minmax(0,1fr); }
   .exchange-help { border-inline-start: 0; border-block-start: 1px solid var(--rule); padding: var(--s3) 0 0; }
 }
-@media (max-width: 860px) {
-  .management-overview .overview-side { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .management-overview #month-overview .stat-card:nth-child(odd) { border-inline-start: 0; }
-  .management-overview #month-overview .stat-card:nth-child(n+3) { border-block-start: 1px solid var(--rule); }
-}
 @media (max-width: 600px) {
   .management-settings .settings-tabs { gap: 2px var(--s3); }
   .management-settings .settings-tabs [role=tab] { padding-inline: 0; }
   .management-settings .form-grid { grid-template-columns: minmax(0,1fr); }
-  .management-overview .overview-side { grid-template-columns: minmax(0,1fr); }
-  .management-overview .current-orders .stat-value { font-size: 18px; }
-  .management-overview .stat-card { padding: 10px; }
-  .management-overview .current-orders .stat-label { font-size: var(--type-small); }
-}
-@media (max-width: 360px) {
-  .management-overview .stat-card { padding: var(--s2); }
-  .management-overview .current-orders .stat-label { min-block-size: 2lh; }
-  .management-overview .current-orders .stat-value { font-size: 17px; }
 }

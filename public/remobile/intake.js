@@ -100,7 +100,7 @@ export function intakeFields(s,o){
       +(o?'':field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"'))+
         `<div data-deposit-account hidden>${field('Касса предоплаты',accountSelect())}</div>`)
       +field('Мастер',`<select name="master">${options([...new Set(['Не назначен',o?.master,...s.settings.employees].filter(Boolean))],o?.master||'Не назначен')}</select>`)
-      +field('Срок готовности',input('dueAt',o?.dueAt?.slice(0,10)||'','date','lang="ru"')+'<small class="intake-date-hint" aria-live="polite"></small>'))}
+      +field('Срок готовности','<span class="date-entry">'+input('dueAt',o?.dueAt?.slice(0,10)||'','date','lang="ru"')+'<span aria-hidden="true">Выбрать дату</span></span><small class="intake-date-hint" aria-live="polite"></small>'))}
     <details class="intake-more"><summary>Дополнительно</summary><div class="form-grid">
       ${advertisingSourceField(o?.advertisingSource)}
       ${field('ИНН',input('inn',o?.inn,'text','inputmode="numeric" maxlength="20"'))}

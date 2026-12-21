@@ -8,12 +8,14 @@ export function transferSection(){
     '<h2 id="transfer-title">Обмен данными</h2><div class="transfer-toolbar">'+
     '<label class="field"><span>Раздел</span><select id="transfer-kind" aria-label="Раздел для обмена данными">'+
     options(Object.entries(transfers).map(([key,v])=>[key,v.label]),'clients')+'</select></label>'+
-    button('import','Импорт','upload',true)+button('export','Экспорт','export')+'</div>'+
+    '<button type="button" class="btn primary" data-transfer="import" aria-controls="transfer-in" aria-expanded="false">'+icon('upload')+'Импорт</button>'+
+    button('export','Экспорт','export')+'</div>'+
     '<p class="transfer-hint" id="transfer-help">'+e(transfers.clients.help)+'</p>'+
     '<div id="transfer-in" hidden><div class="transfer-toolbar">'+button('template','Скачать шаблон','table')+
     filePicker('transfer-file','Файл CSV','.csv,.tsv,text/csv,text/tab-separated-values')+button('preview','Проверить файл','check')+'</div>'+
     '<p class="transfer-hint">CSV или TSV в UTF-8, до 32 МБ и 30 000 строк. Даты в формате ДД.ММ.ГГГГ. Для проверки файл передаётся на сервер. База изменится только после подтверждения.</p>'+
-    '<div id="transfer-preview"></div></div><div role="status" id="transfer-status"></div></section>';
+    '<div id="transfer-preview"></div><div class="transfer-toolbar transfer-confirm">'+button('cancel','Отмена')+'</div></div>'+
+    '<div role="status" id="transfer-status" tabindex="-1"></div></section>';
 }
 
 function previewHTML(result,mode){
@@ -24,8 +26,7 @@ function previewHTML(result,mode){
     (issues.length?'<div class="transfer-issues" tabindex="0">'+issues.map(item=>'<p class="'+(item.error?'transfer-error':'transfer-duplicate')+'">Строка '+item.line+' · '+e(item.message)+'</p>').join('')+'</div>':'')+
     (errors+duplicates>issues.length?'<p class="transfer-hint">Показаны первые '+issues.length+' сообщений. Исправьте ошибки и проверьте файл ещё раз.</p>':'')+
     (examples.length?'<div class="transfer-sample"><strong>Первые новые записи</strong>'+examples.map(item=>'<p>'+item.line+' · '+e(item.label)+'</p>').join('')+'</div>':'')+
-    '<p class="transfer-hint">'+(errors?'Исправьте ошибки и заново выберите файл. Ничего не сохранено.':inserted?'Существующие записи сохранятся, дубли будут пропущены. Подтвердите в течение 10 минут.':'Новых записей нет. Изменений не будет.')+'</p>'+
-    '<div class="transfer-toolbar">'+(result.ticket?button('apply','Добавить '+inserted,'check',true):'')+button('cancel','Отмена')+'</div>';
+    '<p class="transfer-hint">'+(errors?'Исправьте ошибки и заново выберите файл. Ничего не сохранено.':inserted?'Существующие записи сохранятся, дубли будут пропущены. Подтвердите в течение 10 минут.':'Новых записей нет. Изменений не будет.')+'</p>';
 }
 
 async function fetchResult(url,options={},csv=false){
@@ -58,6 +59,7 @@ function highlightStep(panel){
   const closed=panel.querySelector('#transfer-in').hidden;
   const selected=panel.querySelector('#transfer-file').files.length>0;
   const reviewed=panel.querySelector('#transfer-preview').childElementCount>0;
+  panel.querySelector('[data-transfer="import"]').setAttribute('aria-expanded',String(!closed));
   panel.querySelector('[data-transfer="import"]').classList.toggle('primary',closed);
   panel.querySelector('.file-picker').classList.toggle('action-file',!closed&&!selected);
   panel.querySelector('[data-transfer="preview"]').classList.toggle('primary',!closed&&selected&&!reviewed);
@@ -67,6 +69,7 @@ export function installTransfer({mode,refresh,toast}){
   const previews=new WeakMap();
   function reset(panel){
     previews.delete(panel);
+    panel.querySelector('[data-transfer="apply"]')?.remove();
     panel.querySelector('#transfer-preview').replaceChildren();
     panel.querySelector('#transfer-status').textContent='';
   }
@@ -90,12 +93,13 @@ export function installTransfer({mode,refresh,toast}){
     const url=op=>'/api/transfer/'+op+'?mode='+base+'&kind='+kind;
     status.className='';status.textContent='';
     if(action==='import'||action==='cancel'){
+      if(action==='import'&&!input.hidden){file.focus();return;}
       reset(panel);
       input.hidden=action==='cancel';
       if(input.hidden){
         file.value='';panel.querySelector('.file-name').textContent='Файл не выбран';
         panel.querySelector('[data-transfer="import"]').focus();
-      }else input.querySelector('button').focus();
+      }else file.focus();
       highlightStep(panel);
       return;
     }
@@ -114,6 +118,7 @@ export function installTransfer({mode,refresh,toast}){
         const result=await upload(file.files[0],url('preview'),status);
         previews.set(panel,{kind,base,ticket:result.ticket});
         preview.innerHTML=previewHTML(result,base);
+        if(result.ticket)panel.querySelector('.transfer-confirm').insertAdjacentHTML('afterbegin',button('apply','Добавить '+result.inserted,'check',true));
         status.textContent='';
         preview.setAttribute('tabindex','-1');preview.focus();
       }
@@ -130,6 +135,7 @@ export function installTransfer({mode,refresh,toast}){
       status.className='transfer-error';
       status.textContent=error instanceof TypeError?'Нет связи с сервером. Обновите базу и повторите проверку.':error.message;
       if(!panel.isConnected)toast(status.textContent,true);
+      else status.focus();
     }finally{
       panel.ariaBusy='false';
       controls.forEach(control=>control.disabled=false);

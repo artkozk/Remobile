@@ -204,9 +204,10 @@ async function renderStaff(panel,session,toast,onChange){
     return;
   }
   if(!panel.isConnected)return;
-  let active=null,action='',pending=false;
+  let active=null,action='',pending=false,returnTo=null;
   function showList(){
-    panel.innerHTML=`<div class="panel-heading"><h2>Сотрудники</h2>
+    const expanded=panel.querySelector('.staff-log')?.open??matchMedia('(min-width: 1200px)').matches;
+    panel.innerHTML=`<div class="staff-main"><div class="panel-heading"><h2>Сотрудники</h2>
       <div class="staff-actions">
         ${owner?'<button type="button" class="btn sm primary" data-staff="invite">Пригласить сотрудника</button>':''}
         <button type="button" class="btn sm${owner?'':' primary'}" data-staff="create">${icon('plus','sm')}Добавить сотрудника</button>
@@ -216,9 +217,9 @@ async function renderStaff(panel,session,toast,onChange){
       ${owner&&!invites?'<p role="alert" class="form-error">Не удалось загрузить приглашения. Обновите список.</p>':''}
       ${invites?.invitations.length?`<section class="staff-invitations"><h3>Ожидают регистрации</h3>
         <ul class="staff-list">${invites.invitations.map(invitationRow).join('')}</ul></section>`:''}
-      <ul class="staff-list">${data.users.map(user=>staffRow(user,session)).join('')}</ul>
-      ${data.history.length?`<details class="staff-log"><summary>Последние изменения доступа</summary>
-        <ol>${data.history.map(entry=>`<li><time>${e(date(entry.at,true))}</time>
+      <ul class="staff-list" aria-label="Учётные записи">${data.users.map(user=>staffRow(user,session)).join('')}</ul></div>
+      ${data.history.length?`<details class="staff-log" ${expanded?'open':''}><summary>Последние изменения доступа</summary>
+        <ol>${data.history.map(entry=>`<li><time>${e(date(entry.at,true,true))}</time>
           <span>${entry.action==='register'?'':e(entry.actor)+' · '}${e(changes[entry.action])} · ${e(entry.username)} (${e(labels[entry.role])}${entry.role==='technician'?entry.scope==='all'?', все заказы':', свои заказы':''})</span></li>`).join('')}</ol>
         </details>`:''}`;
     active=null;action='';
@@ -235,12 +236,15 @@ async function renderStaff(panel,session,toast,onChange){
       return;
     }
     if(action==='cancel'){
-      const id=active?.username?active.id:null;
-      showList();
-      panel.querySelector(id?'[data-account="'+CSS.escape(id)+'"] button':'[data-staff="create"]')?.focus();
+      panel.querySelector('.staff-editor').replaceChildren();
+      for(const item of panel.querySelectorAll('.panel-heading button,.staff-row button'))item.disabled=false;
+      panel.querySelector(owner?'[data-staff="invite"]':'[data-staff="create"]').classList.add('primary');
+      returnTo?.focus();
+      returnTo=null;active=null;action='';
       return;
     }
     const editor=panel.querySelector('.staff-editor');
+    if(!editor.contains(button))returnTo=button;
     if(['create','update','invite'].includes(action)){
       const id=button.closest('[data-account]')?.dataset.account;
       active=data.users.find(user=>user.id===id);
@@ -248,6 +252,8 @@ async function renderStaff(panel,session,toast,onChange){
       const form=editor.querySelector('form');
       form.elements.role.onchange=()=>updateHint(form);
       updateHint(form);
+      // Only a browser editor needs DOM-based choices. The access helpers are also used without a DOM.
+      void import('./choices.js').then(({enhanceChoices})=>{if(form.isConnected)enhanceChoices(form);});
       form.elements.name.focus();
     }else if(action==='cancelInvite'){
       const id=button.closest('[data-invitation]').dataset.invitation;
@@ -303,6 +309,8 @@ async function renderStaff(panel,session,toast,onChange){
     }catch(error){
       alert.textContent=error.message;
       for(const input of form.elements)input.disabled=false;
+      alert.tabIndex=-1;
+      alert.focus();
     }finally{pending=false;}
   };
 }

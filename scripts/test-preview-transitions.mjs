@@ -83,7 +83,8 @@ await testPreview(async origin=>{
     await overview();
     const due=page.locator('.overview-supplier');
     assert.match(await due.innerText(),/950\s*₽/);
-    await due.locator('[data-page=purchases]').click();
+    assert.equal(await due.getAttribute('data-page'),'purchases');
+    await due.click();
     await list.first().waitFor();
     assert.equal(await page.inputValue('#main-search'),'');
     assert.equal(await page.locator('[data-action=purchase-filter][aria-pressed=true]').innerText(),'К оплате');

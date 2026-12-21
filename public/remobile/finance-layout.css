@@ -1,0 +1,255 @@
+/* Keep the same workspace edges as Orders. At large widths use the space
+   alongside the list to reconcile figures and show action context. */
+.app-shell:is([data-section=finance],[data-section=payroll],[data-section=reports]) #workspace-view {
+  --line-finance:#e1e6ed;
+  --small-finance:#50617a;
+  color:#172339;
+}
+#workspace-view .finance-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+#workspace-view .finance-layout > *, #workspace-view .ledger-aside > * { min-inline-size:0; }
+#workspace-view .ledger-aside small { display:block; font-size:12px; line-height:17px; color:var(--small-finance); }
+#workspace-view .ledger-aside h2 { font-size:15px; line-height:20px; font-weight:600; }
+#workspace-view :is(.salary-start,.cash-balances,.payroll-summary,.period-sums,.selection-sums,:where(#report-results) .stats-grid) {
+  border:1px solid var(--line-finance); border-radius:8px; background:var(--surface); margin:0;
+}
+#workspace-view :is(.period-sums,.selection-sums) { padding:10px 14px; }
+#workspace-view .period-sums .stats-grid { margin:0; border:0; }
+#workspace-view .period-sums .stat-card { gap:3px; padding:6px 12px; }
+#workspace-view .period-sums .stat-card:first-child { padding-inline-start:0; }
+#workspace-view .period-sums .stat-card:last-child .stat-value { color:var(--link); }
+#workspace-view :is(.period-sums,:where(#report-results)) .stat-value { font-size:18px; font-weight:600; }
+#workspace-view :is(.period-sums,:where(#report-results)) .stat-label { color:var(--small-finance); font-size:13px; }
+#workspace-view .selection-sums { display:flex; flex-wrap:wrap; align-items:center; gap:4px 16px; }
+#workspace-view .selection-sums > div, #workspace-view .selection-sums span { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
+#workspace-view .selection-sums > div { color:var(--small-finance); font-size:13px; }
+#workspace-view .selection-sums b { font-weight:500; color:var(--text); font-variant-numeric:tabular-nums; }
+#workspace-view .selection-sums strong { font-weight:600; }
+#workspace-view .period-sums + .selection-sums { margin-top:8px; }
+#workspace-view .ledger-aside .ledger-note { margin:6px 0 0; }
+#workspace-view .period-sums .stat-card:hover,#report-results .stat-card:hover { background:#f6f9ff; }
+:is(#transaction-list,.ledger-recent,.payroll-layout,#report-results,#drawer .report-lines) .report-link {
+  text-decoration:none; font-weight:500; color:var(--link);
+}
+:is(#transaction-list,.ledger-recent,.payroll-layout,#report-results,#drawer .report-lines) .report-link:is(:hover,:focus-visible) {
+  text-decoration:underline;
+}
+:is(#transaction-list,#report-results) .stat-value .report-link { color:inherit; font-weight:inherit; }
+#workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) .table-scroll {
+  border-radius:8px; border:1px solid var(--line-finance);
+  max-block-size:max(315px,calc(100dvh - 260px));
+}
+#workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) :is(td,th) {
+  padding:7px 10px; font-size:13px; line-height:18px; color:#172339; border-color:var(--line-finance); vertical-align:middle;
+}
+#workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) th {
+  font-weight:500; color:#455571; background:#f0f3f8; block-size:39px;
+}
+#workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) :is(th,td).money {
+  text-align:right; font-variant-numeric:tabular-nums;
+}
+#workspace-view .movement-list :is(td,th) { block-size:41px; }
+#workspace-view .movement-list td { overflow-wrap:anywhere; }
+#workspace-view .movement-list .move-date, #workspace-view .movement-list .move-source { color:var(--small-finance); }
+#workspace-view .movement-list td.positive { color:#14724b; }
+#workspace-view .movement-list td.negative { color:#bc3641; }
+#workspace-view .movement-list .move-action { text-align:right; }
+#workspace-view .transaction-count { display:flex; justify-content:space-between; gap:8px; align-items:center; padding:0 0 8px; overflow-wrap:anywhere; }
+#workspace-view .transaction-count .btn { flex:none; }
+#workspace-view .journal-filters { gap:8px; margin-block-end:12px; align-items:center; }
+#workspace-view .journal-filters .search-field { flex:1 1 235px; max-inline-size:360px; }
+#workspace-view #journal-more { display:flex; flex-wrap:wrap; align-items:center; min-inline-size:0; gap:8px; }
+#workspace-view #journal-more > :is(select,.choice,.choice-control) { max-inline-size:min(100%,230px); }
+#workspace-view .payroll-totals-toggle,#workspace-view .month-more, #workspace-view :is(#toggle-journal,[for=toggle-journal]) { display:none; }
+#workspace-view .employee-dues { margin-top:6px; padding-inline:4px; }
+#workspace-view .employee-dues > summary { color:var(--link); padding-block:6px; cursor:pointer; font-weight:500; }
+#workspace-view .employee-dues .picker-row { padding-block:7px; }
+#workspace-view .payroll-summary .summary-row span { color:var(--small-finance); font-size:13px; }
+#workspace-view .payroll-summary .analytics-note { padding:6px 12px; }
+#workspace-view .payroll-lines td.payable { font-weight:600; }
+#workspace-view .payroll-lines .cell-sub { line-height:17px; font-size:12px; }
+#workspace-view .payroll-lines .btn { padding-inline:8px; }
+#workspace-view #report-results .stats-grid { margin-block-end:14px; }
+#workspace-view #report-results .stat-card { padding:9px 14px; gap:3px; }
+#workspace-view #report-results .stat-sub { color:var(--small-finance); font-size:12px; line-height:16px; }
+#workspace-view #report-results .report-status:empty { display:none; }
+#workspace-view #report-results .analytics-note { line-height:1.45; }
+#workspace-view .cash-actions [data-action=finance-transfer] {
+  color:var(--link); border-color:#afc7f7; font-weight:500;
+}
+#drawer:has(#finance-transfer-form,#finance-expense-form,#finance-contribution-form,#finance-reverse-form) {
+  inline-size:min(100%,520px);
+}
+#drawer #finance-transfer-form .analytics-note {
+  padding:10px 12px; color:#334963; background:#f4f7fb; border-radius:6px; margin-block:14px 0;
+}
+@media (max-width:760px) {
+  #drawer:has(#finance-transfer-form,#finance-expense-form,#finance-contribution-form,#finance-reverse-form,#payroll-form,#payroll-payment-form) :is(input:not([type=hidden]),.choice-trigger,.btn,.icon-button) {
+    min-block-size:44px; min-inline-size:44px;
+  }
+}
+@media (min-width:1100px) {
+  #workspace-view .movement-list table { table-layout:auto; }
+  #workspace-view .movement-list .move-doc { width:23%; }
+  #workspace-view .movement-list .move-category { width:20%; }
+  #workspace-view .movement-list .move-source { width:10%; }
+  #workspace-view .movement-list .move-who { width:15%; }
+  #workspace-view .movement-list .move-date { width:14%; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #workspace-view .movement-list td.money { width:11%; }
+  #workspace-view .movement-list :is(.move-action,.move-account) { white-space:nowrap; }
+  #workspace-view .payroll-lines table { table-layout:auto; }
+  #workspace-view .payroll-lines :is(td,th).money { width:10%; }
+  #workspace-view .payroll-lines td:nth-child(1) { width:18%; }
+  #workspace-view .payroll-lines td:nth-child(2) { width:20%; }
+  #workspace-view .payroll-lines td:last-child { text-align:right; }
+}
+@media (min-width:1200px) {
+  #report-results .report-table { display:table; table-layout:auto; }
+  #report-results .report-table thead { position:static; clip-path:none; inline-size:auto; block-size:auto; overflow:visible; }
+  #report-results .report-table tbody { display:table-row-group; }
+  #report-results .report-table tbody tr { display:table-row; }
+  #report-results .report-cell-label { display:none; }
+  #workspace-view #report-results .report-table :is(td,th) { padding-inline:7px; border-bottom:1px solid var(--line-finance); block-size:42px; }
+  #workspace-view #report-results .report-table th.numeric { text-align:right; }
+  #workspace-view #report-results .report-table td { min-inline-size:0; white-space:normal; overflow-wrap:normal; }
+  #workspace-view #report-results .report-table td.money { text-align:right; }
+  #workspace-view #report-results .report-table td:nth-last-child(-n+2) { color:var(--small-finance); }
+  #workspace-view #report-results .report-table td:first-child { font-weight:500; }
+}
+@media (min-width:1580px) {
+  #workspace-view .payroll-layout:has(.salary-start) .salary-start {
+    display:flex; flex-direction:column; gap:10px; align-items:start; justify-self:start;
+  }
+  #workspace-view .payroll-layout:has(.salary-start) .salary-start p { max-inline-size:55ch; }
+  #workspace-view .payroll-layout:has(.salary-start + .salary-archive) {
+    display:grid; grid-template-columns:minmax(0,1fr) clamp(336px,23vw,680px);
+    align-items:start; column-gap:20px;
+  }
+  #workspace-view .payroll-layout:has(.salary-start + .salary-archive) > :is(.page-heading,.table-toolbar) { grid-column:1/-1; }
+  #workspace-view .payroll-layout:has(.salary-archive) .salary-start { grid-area:3/2; justify-self:stretch; }
+  #workspace-view .salary-start + .salary-archive { margin-top:0; }
+  #workspace-view .salary-archive .table-scroll td:nth-child(3) { width:20%; }
+  #workspace-view .salary-archive .table-scroll td:first-child { width:22%; }
+  #workspace-view .finance-layout {
+    grid-template-columns:minmax(0,1fr) clamp(336px,23vw,680px);
+    align-items:start; gap:20px;
+  }
+  #workspace-view .ledger-aside { grid-area:1/2; }
+  #workspace-view :is(.period-sums,.selection-sums) { padding:14px 16px; }
+  #workspace-view :is(.period-sums .stats-grid,.cash-balances,.payroll-summary) { grid-template-columns:1fr; }
+  #workspace-view :is(.period-sums .stat-card,.cash-balances > div,.payroll-summary .summary-row) {
+    display:flex; flex-direction:row; flex-wrap:wrap; align-items:baseline; justify-content:space-between;
+    padding:11px 16px; gap:4px 12px; border-inline-start:none; border-block-end:1px solid var(--line-finance);
+  }
+  #workspace-view .cash-balances > div small { flex:1 0 100%; }
+  #workspace-view .payroll-summary .summary-row.total { border-radius:8px 8px 0 0; }
+  #workspace-view .payroll-summary .analytics-note { border-block-start:0; padding:10px 16px; }
+  #workspace-view .period-sums .stat-card { padding-inline:0; }
+  #workspace-view .period-sums .stat-value { font-weight:500; font-size:16px; }
+  #workspace-view :is(.period-sums .stat-card,.cash-balances > div):last-child { border-block-end:none; }
+  #workspace-view .selection-sums { display:block; }
+  #workspace-view .selection-sums > div { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin:12px 0; }
+  #workspace-view .selection-sums span { justify-content:space-between; }
+  #workspace-view .selection-sums b { font-size:15px; }
+  #workspace-view .period-sums + .selection-sums { margin-top:14px; }
+  #workspace-view .employee-dues { margin-top:14px; }
+  #workspace-view .finance-layout .table-scroll { max-block-size:max(400px,calc(100dvh - 200px)); }
+}
+@media (max-width:1579px) {
+  #workspace-view .finance-layout { gap:8px; }
+  #workspace-view .period-sums { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; }
+  #workspace-view .period-sums .stats-grid { grid-column:1/-1; grid-row:2; }
+  #workspace-view .period-sums .stat-card { padding-block:0; }
+  #workspace-view .selection-sums { padding:0; gap:4px 14px; background:none; border:none; }
+  #workspace-view .selection-sums h2 { font-size:13px; }
+  #workspace-view .selection-sums > div { gap:3px 8px; }
+  #workspace-view .selection-sums small { font-size:12px; }
+  #workspace-view .journal-filters :is(.period-controls,#journal-more) { gap:6px; }
+  #workspace-view .journal-filters .search-field { flex-basis:200px; }
+  #workspace-view .journal-scroll { max-block-size:max(420px,calc(100dvh - 326px)); }
+}
+@media (max-width:1199px) {
+  #workspace-view .period-sums { display:block; }
+  #workspace-view .period-sums .stats-grid { margin-block:8px; }
+  #workspace-view .period-sums .stat-card { padding:6px 8px; }
+  #workspace-view :is(.movement-list,.payroll-lines) table { table-layout:auto; }
+  #workspace-view .movement-list :is(th,td), #workspace-view .payroll-lines :is(th,td) { padding-inline:6px; }
+  #workspace-view :is(.movement-list,.payroll-lines) .money { white-space:normal; overflow-wrap:anywhere; }
+}
+@media (max-width:760px) {
+  #workspace-view .journal-filters { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }
+  #workspace-view .journal-filters .period-controls { grid-column:1/-1; }
+  #workspace-view .journal-filters .search-field { inline-size:100%; min-inline-size:0; max-inline-size:none; }
+  #workspace-view :is(#toggle-journal,[for=toggle-journal]) { display:flex; }
+  #workspace-view #toggle-journal:focus-visible + label { outline:2px solid var(--link); outline-offset:2px; }
+  #workspace-view #toggle-journal:checked + label { color:var(--link); background:#edf4ff; }
+  #workspace-view #journal-more { grid-column:1/-1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #workspace-view #journal-more > :is(select,.choice,.choice-control) { max-inline-size:100%; min-inline-size:0; inline-size:100%; }
+  #workspace-view #toggle-journal:not(:checked) ~ #journal-more { display:none; }
+  #workspace-view .journal-filters:not(:has(#toggle-journal:checked)) + #transaction-list .selection-sums { display:none; }
+  #workspace-view .period-sums { padding:8px 10px; }
+  #workspace-view .period-sums .stat-card { padding:4px 8px; }
+  #workspace-view .period-sums .stat-card:nth-child(odd) { padding-inline-start:0; }
+  #workspace-view .period-sums .stat-card:nth-child(even) { padding-inline-end:0; }
+  #workspace-view .period-sums .stats-grid { margin-block:4px; }
+  #workspace-view :is(.period-sums,:where(#report-results)) .stat-label { font-size:12px; line-height:15px; }
+  #workspace-view :is(.period-sums,:where(#report-results)) .stat-value { font-size:16px; }
+  #workspace-view .ledger-aside small { font-size:12px; }
+  #workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) .table-scroll { max-block-size:none; }
+  #workspace-view .payroll-summary .summary-row { gap:3px; padding:6px 10px; }
+  #workspace-view .payroll-summary .summary-row.total { flex-direction:row; justify-content:space-between; align-items:center; flex-wrap:wrap; border-radius:8px 8px 0 0; }
+  #workspace-view .payroll-summary .summary-row strong { font-size:16px; }
+  #workspace-view .employee-dues summary { min-block-size:44px; line-height:32px; }
+  .app-shell:is([data-section=finance],[data-section=reports],[data-section=payroll]) #workspace-view :is(.btn,.report-link,.choice-trigger,#main-search) { min-inline-size:44px; min-block-size:44px; }
+  #workspace-view #report-results .stat-card { padding:6px 10px; gap:2px; }
+  #workspace-view #report-results .stat-card .report-link,#workspace-view #transaction-list .period-sums .report-link { min-block-size:0; text-align:start; }
+  #workspace-view #report-results .stat-sub { line-height:15px; }
+  #workspace-view #report-results .report-table tbody tr { padding:6px 10px; gap:4px 10px; }
+  #workspace-view #report-results .report-table tbody td { padding:0; text-align:start; }
+  #workspace-view #report-results .report-table tbody td:first-child { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0 6px; }
+  #workspace-view .month-more { display:block; }
+  #workspace-view .month-more summary { cursor:pointer; padding:0 4px; color:var(--link); line-height:44px; font-size:13px; font-weight:500; }
+  #workspace-view #report-results .report-table tbody tr:not(:has(.month-more[open])) td:not(:nth-child(1),:nth-child(2),:nth-child(3),:nth-child(5),:nth-child(7)) { display:none; }
+  #workspace-view #report-results .report-table .report-link { text-align:left; font-size:15px; }
+}
+@container workspace-table (600px <= width < 910px) {
+  #workspace-view .movement-list :is(.move-source,.money,.move-account),
+  #workspace-view .payroll-lines th.money { white-space:nowrap; }
+  #workspace-view .movement-list .move-date { width:95px; white-space:normal; }
+  #workspace-view .movement-list :is(td,th), #workspace-view .payroll-lines :is(td,th) {
+    padding-inline:5px; font-size:12px; line-height:17px;
+  }
+}
+@container workspace-table (width < 600px) {
+  #workspace-view .movement-list tbody tr {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+    padding:6px 10px 10px; gap:2px 6px; grid-auto-flow:row dense;
+  }
+  #workspace-view .movement-list tbody tr td { display:block; padding:0; min-inline-size:0; block-size:auto; grid-column:auto; }
+  #workspace-view .movement-list tbody tr td::before, #workspace-view .movement-list tbody tr td:empty { display:none; }
+  #workspace-view .movement-list tbody tr .move-doc { grid-area:1/1; font-weight:500; }
+  #workspace-view .movement-list tbody tr .money { grid-area:1/2; font-size:14px; justify-self:end; }
+  #workspace-view .movement-list tbody tr .move-date { grid-area:2/1; }
+  #workspace-view .movement-list tbody tr .move-source { grid-area:3/2; text-align:right; }
+  #workspace-view .movement-list tbody tr .move-account { grid-area:2/2; text-align:right; }
+  #workspace-view .movement-list tbody tr .move-category { grid-area:3/1; color:var(--small-finance); }
+  #workspace-view .movement-list tbody tr .move-who { grid-column:1/-1; color:var(--small-finance); }
+  #workspace-view .movement-list tbody tr .move-action { grid-column:1/-1; }
+  #workspace-view .payroll-layout .adaptive-table tbody td { padding:0; text-align:start; }
+  #workspace-view .payroll-layout .adaptive-table tbody tr { gap:8px 12px; }
+  #workspace-view .payroll-lines .adaptive-table tbody tr { grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; }
+  #workspace-view .payroll-lines .adaptive-table tbody tr td { grid-column:span 3; }
+  #workspace-view .payroll-lines .adaptive-table tbody tr td:nth-child(3) { grid-column:1/-1; }
+  #workspace-view .payroll-lines .adaptive-table tbody tr td:nth-child(3)::before { display:inline; margin-inline-end:8px; }
+  #workspace-view .payroll-lines .adaptive-table tbody tr td.money { grid-column:span 2; }
+  #workspace-view .payroll-lines .adaptive-table tbody tr td:last-child { align-self:center; justify-self:end; }
+  #workspace-view .payroll-lines .adaptive-table tbody tr td:is(:last-child,:first-child,:nth-child(2))::before { display:none; }
+  #workspace-view .payroll-lines .payable { color:var(--link); }
+}
+@media (max-width:640px) {
+  #workspace-view .payroll-summary .payroll-totals-toggle { display:block; grid-column:1/-1; }
+  #workspace-view .payroll-totals-toggle summary { color:var(--link); padding-inline:10px; cursor:pointer; font-weight:500; line-height:44px; }
+  #workspace-view .payroll-summary .summary-row:not(.total) { border-block-start:1px solid var(--line-finance); }
+  #workspace-view .payroll-summary:has(.payroll-totals-toggle:not([open])) :is(.summary-row:not(.total),.analytics-note span,.analytics-note:not(.payroll-alert)) { display:none; }
+  #workspace-view .cash-workspace .cash-actions { flex-wrap:wrap; gap:6px; }
+  #workspace-view .cash-workspace .cash-actions .btn { padding-inline:8px; }
+}
