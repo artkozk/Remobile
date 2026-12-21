@@ -133,12 +133,12 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
     :TRANSITIONS[o.status]?.includes(next)?btn('order-next',next==='ready'?'Отметить готовым':'В работу',attrs+' data-status="'+next+'"',emphasis(true)):'';
   const actions=[canEditOrder(o)?btn('order-edit','Изменить',attrs,emphasis(priceMissing)):'',
     paymentAllowed?btn('order-pay','Оплата',attrs,emphasis(!open)):'',
-    orderDocuments(o,!open&&!paymentAllowed&&!editing),
-    open?btn('issue',o.status==='ready'?'Выдать':'Выдать…',attrs,emphasis(readyToIssue)):'',step].join('');
+    orderDocuments(o,!open&&!paymentAllowed&&!editing),step].join('');
   const footer=`<div class="order-footer-actions">
     ${open?btn('order-delete','Удалить заказ',attrs,'danger-text'):''}
     ${open?btn('order-return','Вернуть без ремонта',attrs,'ghost'):''}
     ${paid(s,o.id)>0?btn('order-refund','Возврат средств',attrs,'ghost'):''}
+    ${open?btn('issue',o.status==='ready'?'Выдать':'Выдать…',attrs,emphasis(readyToIssue)):''}
   </div>`;
   return `<div class="order-card"><div class="order-card-main">
     <header class="drawer-header order-card-head"><div class="order-heading">

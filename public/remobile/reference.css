@@ -147,6 +147,12 @@
   .orders-controls:has(.orders-extra-filters) .columns-editor { max-block-size:min(450px,max(140px,100dvh - 330px)); }
   .order-desk .orders-footer .desk-stage-totals { margin-inline-end:32px; }
 }
+@container order-queue (width >= 680px) {
+  /* The contact action belongs on the first line even if a custom ID wraps. */
+  .order-desk .orders-table .desk-order-number { flex-wrap:nowrap; align-items:flex-start; }
+  .order-desk .orders-table .order-link { min-inline-size:0; }
+  .order-desk .orders-table .desk-order-number .urgent { flex:none; margin:0; }
+}
 @container order-queue (width >= 1020px) {
   .order-desk .orders-table th { color:var(--reference-ink); border-block-start:1px solid var(--rule); padding-block:2px; }
   .order-desk .orders-table th:first-child { border-start-start-radius:4px; border-inline-start:1px solid var(--rule); }
@@ -154,13 +160,12 @@
   .order-desk .orders-table .desk-order-date { color:var(--text); }
   .order-desk .orders-table .order-link { color:var(--text); font-weight:400; }
   .order-desk .orders-table .order-link:hover { color:var(--link); }
-  .order-desk .orders-table .desk-contact-icon { margin-inline-start:auto; color:var(--reference-blue); }
-  .order-desk .orders-table .desk-order-number:has(.urgent) .desk-contact-icon { margin-inline-start:auto; }
+  .order-desk .orders-table .desk-contact-icon { margin-inline-start:auto; color:var(--reference-blue); block-size:22px; margin-block:-2px; }
   .order-desk .orders-table .desk-contact-icon .icon { inline-size:18px; block-size:18px; stroke-width:1.7; }
   .order-desk .orders-table .money .desk-cell-value { font-weight:700; }
   .order-desk .orders-table .money .order-cell-meta { font-weight:400; }
   .order-desk .orders-table .order-cell-meta.order-balance { font-weight:500; }
-  .order-desk .orders-table .client-cell .order-cell-meta { font-size:13px; line-height:18px; margin-block-start:2px; }
+  .order-desk .orders-table .client-cell .order-cell-meta { font-size:13px; line-height:18px; margin-block-start:0; }
   .order-desk .orders-table .order-deadline { margin-block-start:3px; line-height:16px; }
   .order-desk .orders-table .order-deadline:has(.today) { font-variant-numeric:proportional-nums; }
   .order-desk .orders-table .order-deadline:has(.overdue,.today) { display:block; width:fit-content; max-width:100%; padding:2px 4px; border-radius:3px; font-weight:500; }
@@ -168,14 +173,25 @@
   .order-desk .orders-table .order-deadline:has(.today) { background:var(--warning-bg); }
   .order-desk .orders-table :is(.stage-label,.stage-trigger) { line-height:17px; }
   .order-desk .orders-table .stage-trigger > span { line-height:17px; }
+  /* Match the centre of a 24px status to the first 18px line of text. */
+  .order-desk .orders-table td[data-column=status] { padding-block:4px 10px; }
+}
+/* With both type fields nested the browser redistributes their columns.
+   The intake date can lend the full allowance even on smaller laptops. */
+@container order-queue (1020px <= width < 1160px) {
+  .order-desk .orders-table.tablet-queue { --grouped-date-space:14px; }
 }
 @container order-queue (width >= 1160px) {
-  .order-desk .orders-table :is(td,th):first-child { padding-inline:15px 6px; }
+  .order-desk .orders-table :is(td,th):first-child { padding-inline:10px 2px; }
   .order-desk .orders-table th:not(:last-child) { padding-inline-end:8px; }
 }
+@container order-queue (1160px <= width < 1300px) {
+  .order-desk .orders-table :is(th,td):not(.money,:first-child) { padding-inline-start:8px; }
+  .order-desk .orders-table th:is([data-heading=kind],[data-heading=deviceType]):not(:last-child) { padding-inline-end:2px; }
+}
 @container order-queue (width >= 1300px) {
-  .order-desk .orders-table td:first-child { padding-inline-end:15px; }
+  .order-desk .orders-table :is(td,th):first-child { padding-inline:15px 6px; }
   .order-desk .orders-table th:not(:first-child,:last-child) { padding-inline-end:20px; }
-  .order-desk .orders-table th[data-heading=kind] { padding-inline-end:10px; }
+  .order-desk .orders-table th:is([data-heading=kind],[data-heading=deviceType]):not(:first-child,:last-child) { padding-inline-end:6px; }
   .order-desk .orders-table .order-deadline:has(.overdue,.today) { padding:3px 7px; }
 }

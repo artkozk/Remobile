@@ -149,6 +149,22 @@
 #drawer .order-note-form .field { gap: 0; }
 #drawer .order-note-form textarea { border-radius: 4px; padding: 5px 10px; }
 
+/* Keep the final step separate from cancellation and refunds on both tabs. */
+#drawer .order-footer-actions:has(> [data-action=issue]) { inline-size: 100%; }
+#drawer .order-footer-actions > [data-action=issue] {
+  margin-inline-start: auto;
+  min-inline-size: 104px;
+  min-block-size: 36px;
+  flex: none;
+}
+#drawer .order-footer-actions > [data-action=issue].ghost { border-color: var(--border); }
+#drawer .order-card:has(.order-note-form.has-note) .order-card-footer .btn.primary:not(:disabled,[aria-busy=true]) {
+  color: var(--text); background: var(--surface); border-color: var(--border);
+}
+#drawer .order-card:has(.order-note-form.has-note) .order-card-footer .btn.primary:hover:not(:disabled,[aria-busy=true]) {
+  background: var(--hover);
+}
+
 /* Tabs stay in reach when a lengthy list of parts or the device editor scrolls. */
 @media (width > 800px) and (pointer: fine) {
   #drawer .order-card-main .drawer-content {
@@ -177,6 +193,22 @@
   #drawer .order-card-main .drawer-content { overflow: visible; }
   #drawer .order-history { border-inline-start: 0; border-block-start: 1px solid var(--rule); }
 }
+@media (width <= 800px) {
+  /* History follows the card on phones. Pin the actions only while reading the repair. */
+  #drawer .order-card:has(.order-card-footer [data-action=issue]) {
+    scroll-padding-block-end: calc(80px + env(safe-area-inset-bottom));
+  }
+  #drawer .order-card-main:has(.order-card-footer [data-action=issue]) {
+    display: flex;
+    min-block-size: 100%;
+  }
+  #drawer .order-card-main:has(.order-card-footer [data-action=issue]) .drawer-content { flex: 1 0 auto; }
+  #drawer .order-card-footer:has([data-action=issue]) {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: var(--z-sticky);
+  }
+}
 @container workspace-table (width < 600px) {
   #drawer .order-items-table tbody tr {
     grid-template-columns: minmax(0,.53fr) minmax(0,.74fr) repeat(2,minmax(0,1fr));
@@ -197,6 +229,14 @@
   #drawer .order-master-field .choice-trigger { max-inline-size: none; }
   #drawer .order-card .order-card-head { padding-block: 4px; }
   #drawer .order-items-toolbar { gap: 4px; }
+  #drawer .order-footer-actions:has(> [data-action=issue]) > .btn:not([data-action=issue]) {
+    flex: 1 1 0;
+    white-space: normal;
+  }
+  #drawer .order-footer-actions > [data-action=issue] {
+    min-inline-size: clamp(80px,24vw,110px);
+    margin-inline-start: 8px;
+  }
 }
 @media (max-width: 680px), (pointer: coarse) {
   #drawer :is(.intake-compact,.order-info-panel) .field :is(input:not([type=hidden],[type=checkbox],[type=radio]),textarea,.choice-trigger),

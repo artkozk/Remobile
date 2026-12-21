@@ -1,0 +1,112 @@
+// Synthetic LiveSklad-shaped rows. No network, server, client records or login.
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright-core';
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {emptyState} from '../server/domain.mjs';
+import {userSession,workspaceResponse} from '../server/self-host/access.mjs';
+import {filteredOrders} from '../public/remobile/orders-list.js';
+
+const origin='https://queue.invalid';
+const mime={html:'text/html',css:'text/css',js:'text/javascript',json:'application/json',
+  svg:'image/svg+xml',woff:'font/woff',woff2:'font/woff2'};
+const session=userSession({id:'owner',name:'Проверка',role:'owner',scope:'all'},{masters:()=>[]});
+function order(i){
+  const createdAt=new Date(Date.UTC(2026,11,21,8,i===3?4:i)).toISOString();
+  return {id:'item-'+i,number:'A'+String(4000+i).padStart(6,'0'),createdAt,updatedAt:createdAt,
+    legacy:true,status:i===101?'ready':i===1||i===100?'new':'issued',customer:'Учебный клиент '+i,phone:'+7 000 000-00-00',
+    deviceType:'Смартфон',device:'Samsung Galaxy A54',fault:'Не заряжается',orderType:'Платный',master:'Тест',
+    agreedKopeks:350000,paidKopeks:i===100?40000:0,parts:[],workLines:[],notes:[],priceConfirmed:true};
+}
+const all=Array.from({length:103},(_,i)=>order(i));
+
+Object.assign(all[4],{status:'waiting',device:'Samsung Galaxy A52 SM-A525F/DS',fault:'Нет изображения после падения. Проверить разъём и дисплей',master:'Учебный мастер'});
+Object.assign(all[5],{number:'A00634567890123-999',urgent:true,customer:'Учебный клиент с длинным именем',phone:'+7 000 000-00-00; +7 000 000-00-01'});
+const active=all.filter(o=>o.status!=='issued');
+const expected=[...active,...all.filter(o=>!active.includes(o))].map(o=>o.id);
+const state={...emptyState(),orders:all,legacyCounts:{orders:all.length}};
+const original=structuredClone(all);
+const browser=await chromium.launch({headless:true,args:['--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
+const errors=[];
+try{
+  const page=await browser.newPage({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width:1366,height:768},serviceWorkers:'block',reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
+  page.on('pageerror',err=>errors.push(err.message));
+  let release;
+  const wait=new Promise(resolve=>{release=resolve;});
+  await page.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url());
+    try{
+      assert.equal(req.method(),'GET');
+      assert.equal(url.origin,origin);
+      if(url.pathname==='/api/workspace'){
+        const view=url.searchParams.get('view');
+        if(view==='history')await wait;
+        return route.fulfill({json:workspaceResponse({state:structuredClone({...state,orders:view==='active'?active:all}),revision:7},session,view==='history')});
+      }
+      const path=url.pathname==='/'?'/remobile/index.html':url.pathname;
+      assert.match(path,/^\/(remobile|fonts)\/[\w.-]+\.(js|css|html|json|woff2?|svg)$/u);
+      return route.fulfill({contentType:mime[path.split('.').at(-1)],body:await readFile(new URL('../public'+path,import.meta.url))});
+    }catch(error){errors.push(error.message);return route.abort();}
+  });
+  const rows=page.locator('.orders-table tbody tr');
+  const ids=()=>rows.evaluateAll(nodes=>nodes.map(n=>n.dataset.id));
+  await page.goto(origin);
+  await page.locator('[data-action=status-filter][data-status=all]').click();
+  assert.equal(await rows.count(),4);
+  release();
+  await page.waitForFunction(()=>document.querySelectorAll('.orders-table tbody tr').length===100);
+  await page.evaluate(()=>document.fonts.ready);
+  for(const width of [1256,1280,1366,1396,1400,1440,1536,1540,1600,1920,2560,1024,390,320]){
+    await page.setViewportSize({width,height:800});
+    const layout=await rows.first().evaluate(row=>{
+      const rect=sel=>row.querySelector(sel).getBoundingClientRect();
+      const a=rect('.order-link'),b=rect('.desk-contact-icon');
+      return {width:innerWidth,wrap:innerWidth>=1280&&a.height>0&&(b.top>=a.bottom||a.height>25),height:row.offsetHeight,overflow:document.documentElement.scrollWidth>innerWidth};
+    });
+    if(process.env.QUEUE_TEST_DIR)await page.screenshot({path:join(process.env.QUEUE_TEST_DIR,'queue-'+width+'.png')});
+    if(width>=1024){
+      const issues=await page.evaluate(()=>{
+        const table=document.querySelector('.orders-table');
+        const rect=n=>n.getBoundingClientRect();
+        const problems=[];
+        const desktop=getComputedStyle(table).display==='table';
+        const first=table.tBodies[0].rows[0];
+        const heads=[...table.querySelectorAll('th')].filter(n=>n.offsetWidth);
+        for(const h of heads){
+          const k=h.dataset.heading,cell=first.querySelector('[data-column='+k+']');
+          if(Math.abs(rect(h).x-rect(cell).x)>1||Math.abs(rect(h).width-rect(cell).width)>1)problems.push('alignment '+k);
+          const range=document.createRange();
+          range.selectNodeContents(h);
+          if(range.getBoundingClientRect().height>24)problems.push('header '+k);
+        }
+        for(const r of [...table.tBodies[0].rows].slice(0,12)){
+          const id=rect(r.querySelector('.order-link')),person=rect(r.querySelector('.desk-contact-icon'));
+          if(Math.abs(person.y+person.height/2-id.y-9)>1||person.left<id.right-1)problems.push('contact '+r.dataset.id);
+          for(const cell of r.querySelectorAll('td:not(.mobile-order)')){
+            if(cell.offsetWidth&&cell.scrollWidth>cell.clientWidth+1)problems.push('clip '+cell.dataset.column);
+          }
+        }
+        const badge=rect(first.querySelector('.stage-trigger')),link=rect(first.querySelector('.order-link'));
+        if(desktop&&Math.abs(badge.y+badge.height/2-link.y-link.height/2)>1)problems.push('status');
+        if(first.querySelector('td[data-column=date] time').getBoundingClientRect().height>25)problems.push('date');
+        return [...new Set(problems)];
+      });
+      console.log(width,layout.height,issues);
+      assert.deepEqual(issues,[]);
+      if([1280,1366,1440,1536,1920].includes(width))assert.equal(layout.height,51);
+    }
+    assert.ok(!layout.overflow&&!layout.wrap);
+    assert.deepEqual(await ids(),expected.slice(0,100));
+  }
+  await page.setViewportSize({width:1366,height:768});
+  await page.click('[data-action=orders-page][data-offset="100"]');
+  assert.deepEqual(await ids(),expected.slice(100));
+  await page.click('[data-action=status-filter][data-status=ready]');
+  assert.deepEqual(await ids(),['item-101']);
+  assert.deepEqual(filteredOrders(state,{status:'all'}).map(o=>o.id),all.map(o=>o.id));
+  assert.deepEqual(filteredOrders(state,{status:'all',q:'A00410'}).map(o=>o.id),['item-100','item-101','item-102']);
+  assert.deepEqual(all,original);
+  assert.deepEqual(errors,[]);
+  console.log('Unchanged ordering, merged history, page boundary, status, search and table alignment passed.');
+}finally{await browser.close();}

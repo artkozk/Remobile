@@ -113,6 +113,14 @@ export function ordersView(s,u){
   const preferredWidth=shownColumns.reduce((sum,[key])=>sum+preferences[key].width,0);
   const compactWidth=shownColumns.reduce((sum,[,,,compact])=>sum+compact,0);
   const totalWeight=shownColumns.reduce((sum,[key,,initial,,weight=0])=>sum+(preferences[key].width===initial?weight:0),0);
+  // A formatted intake timestamp has a bounded width. Give only its spare
+  // space to the model, and leave manually resized or grouped columns alone.
+  const dateColumn=shownColumns.find(([key])=>key==='date');
+  const deviceColumn=shownColumns.find(([key])=>key==='device');
+  const shareSpace=dateColumn&&deviceColumn&&preferences.date.width===dateColumn[2]&&preferences.device.width===deviceColumn[2];
+  const available='100cqw - var(--column-rail, 0px)';
+  const fitWidth=flexible=>`clamp(0px, (${available} - ${compactWidth}px) * ${flexible/(preferredWidth-compactWidth)}, ${flexible}px)`;
+  const spare=shareSpace?`var(--grouped-date-space, min(14px, ${fitWidth(dateColumn[2]-dateColumn[3])}))`:'';
   const tabs=[
     ['all','Все заказы',0],
     ['ready','Готовые',baseRows.filter(o=>o.status==='ready').length],
@@ -139,11 +147,11 @@ export function ordersView(s,u){
       const {width}=preferences[key];
       const flexible=width-compact;
       // Use available space for preferred widths first, then distribute extra space to long fields.
-      const available='100cqw - var(--column-rail, 0px)';
-      const fit=flexible?` + clamp(0px, (${available} - ${compactWidth}px) * ${flexible/(preferredWidth-compactWidth)}, ${flexible}px)`:'';
+      const fit=flexible?' + '+fitWidth(flexible):'';
+      const adjust=spare&&key==='device'?' + '+spare:spare&&key==='date'?' - '+spare:'';
       const grow=width===initial&&weight?` + max(0px, (${available} - ${preferredWidth}px) * ${weight/totalWeight})`:'';
       const rail=key===shownColumns.at(-1)[0]?' + var(--column-rail, 0px)':'';
-      return `<col data-heading="${key}" style="width:calc(${compact}px${fit}${grow}${rail})">`;
+      return `<col data-heading="${key}" style="width:calc(${compact}px${fit}${adjust}${grow}${rail})">`;
     }).join('')}</colgroup>
     <thead role="rowgroup"><tr role="row">${shownColumns.map(([key,title])=>`<th role="columnheader" data-heading="${key}" scope="col"${key==='amount'?' class="money"':''}>${title}</th>`).join('')}</tr></thead>
     <tbody role="rowgroup">${shown.map((o,i)=>orderRow(s,o,shownColumns,u,summaries[i],nested)).join('')}</tbody></table></div>`

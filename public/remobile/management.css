@@ -39,7 +39,10 @@
 .exchange-help h3 { margin-block-end: var(--s1); color: var(--text); }
 .exchange-help p + h3 { margin-block-start: var(--s4); }
 /* Current order filters come first. Monthly totals are read-only and visually quieter. */
-.management-overview .stats-grid { margin: 0; }
+/* Align both rows of metrics with the queues on a full HD workspace.
+   Keep the reading distance between the order and deadline bounded on wider screens. */
+.overview-layout.management-overview { max-inline-size: 1720px; }
+.management-overview .stats-grid { max-inline-size: none; margin: 0; }
 .management-overview .current-orders { gap: var(--s2); }
 .management-overview .stat-card {
   min-block-size: 0; padding: var(--s3) var(--s4); overflow-wrap: anywhere;
@@ -95,6 +98,9 @@
 .queue-detail.is-late strong { color: var(--danger); }
 .queue-order .icon { color: var(--text-muted); inline-size: 14px; block-size: 14px; }
 .queue-empty { padding-block: var(--s2); color: var(--text-secondary); font-size: var(--type-control); }
+@container shift-queue (width >= 880px) {
+  .queue-order { grid-template-columns: minmax(100px,.85fr) minmax(0,2.9fr) minmax(124px,1.2fr) minmax(143px,1.45fr) 14px; }
+}
 @container shift-queue (width < 560px) {
   .queue-order { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); gap: 6px var(--s2); }
   .queue-device { grid-column: 1; grid-row: 2; }

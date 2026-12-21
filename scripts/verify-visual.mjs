@@ -52,12 +52,19 @@ async function check(browser, base, width, height) {
         if (desktop && Math.abs(reference.right - columns.right) > 2)
           issues.push('column settings displaced from right edge');
       }
-      const issue = root.querySelector('.order-card-actions > [data-action=issue]');
-      if (issue?.nextElementSibling && innerWidth <= 530) {
+      const issueButtons = root.querySelectorAll('.order-card [data-action=issue]');
+      if (issueButtons.length) {
+        const [issue] = issueButtons;
+        const footer = issue.closest('.order-card-footer .order-footer-actions');
         const a = issue.getBoundingClientRect();
-        const b = issue.nextElementSibling.getBoundingClientRect();
-        if (a.right > b.left || Math.abs(a.top + a.bottom - b.top - b.bottom) > 2)
-          issues.push('order actions overlap or have different rows');
+        if (issueButtons.length !== 1 || !footer || !a.width || !a.height || a.bottom > innerHeight + 1 ||
+            a.top < 0 || Math.abs(footer.getBoundingClientRect().right - a.right) > 1)
+          issues.push('issue action missing from visible right edge of order footer');
+        for (const other of footer?.querySelectorAll('button:not([data-action=issue])') || []) {
+          const b = other.getBoundingClientRect();
+          if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top)
+            issues.push('issue action overlaps another footer action');
+        }
       }
       const menu = root.querySelector('.desk-mobile-menu')?.getBoundingClientRect();
       if (h1 && menu?.width) {

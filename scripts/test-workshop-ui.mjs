@@ -120,7 +120,8 @@ try{
   await page.locator('#status-select').selectOption('approval',{force:true});
   await page.waitForSelector('.stage-amber #status-select',{state:'attached'});
   assert.equal(await page.locator('.order-card-actions .primary').textContent(),'В работу');
-  await click('[data-action=issue]');
+  assert.equal(await page.locator('.order-card [data-action=issue]').count(),1);
+  await click('.order-card-footer [data-action=issue].ghost');
   const method=page.locator('#order-issue-form [name=paymentMethod]');
   assert.equal(await method.inputValue(),'');
   await method.selectOption('cash',{force:true});
@@ -157,7 +158,7 @@ try{
   const ready=await createOrder();
   await click('[data-action=order-next][data-status=repair]');
   await click('[data-action=order-next][data-status=ready]');
-  await page.waitForSelector('.order-card-actions [data-action=issue].primary');
+  await page.waitForSelector('.order-card-footer [data-action=issue].primary');
   await click('#drawer [data-action=close]');
   await click('[data-action=status-filter][data-status=ready]');
   await click('[data-action=status-menu][data-id="'+ready+'"]');
