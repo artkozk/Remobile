@@ -1,6 +1,8 @@
 import {smart48Scope,smart48Session} from './smart48-session.mjs';
 import {recordSmart48,snapshotTtl,smart48Status} from './smart48-status.mjs';
 import {ACTIVE,SERVICE_TYPES} from '../../public/remobile/shared.js';
+import {deviceCatalog} from '../../public/remobile/device-catalog.js';
+import {describeDevice} from '../../public/remobile/device-types.js';
 import {canonicalDevice,composeSupplierQuery} from './query.mjs';
 import {searchPublicCatalog,SupplierError,SUPPLIERS} from './catalog.mjs';
 import {loadWorkspace} from '../workspace.mjs';
@@ -9,6 +11,22 @@ const rememberFor=30*24*60*60*1000;
 const providers=Object.keys(SUPPLIERS);
 const trackedModel=value=>/\d|\bdual(?:sense|shock)\b/iu.test(value);
 const keyFor=({model,component})=>JSON.stringify([model,component]);
+
+// A manual search may contain arbitrary text. Neither it nor a device field
+// becomes suitable for unattended transmission just because it has a digit.
+let catalogModels;
+function nightlyModel(value){
+  let model;
+  try{model=canonicalDevice(value);}catch{return null;}
+  if(!trackedModel(model))return null;
+  if(/^iphone \d{1,2}(?: pro max| pro| plus| mini| air| e)?$/.test(model)||
+     /^samsung [samfz]\d{1,3}[a-z]?(?: ultra| plus| fe| lite| edge)?(?: [45]g)?$/.test(model)||
+     /^pixel \d{1,2}a?(?: pro(?: xl| fold)?| xl| fold)?$/.test(model)||
+     /^(?:sony )?(?:dualsense(?: edge)?|dualshock(?: [1-4])?)$/.test(model))return model;
+  catalogModels??=new Set(deviceCatalog.flatMap(({brand,models})=>
+    models.map(name=>canonicalDevice(describeDevice(brand,name)))));
+  return catalogModels.has(model)||catalogModels.has(model.replace(/ [45]g$/,''))?model:null;
+}
 
 // Keep prices needed for quoting, but reserve account diagnostics for the owner.
 // Always project a copy so a staff request cannot alter the shared cache.
@@ -97,14 +115,13 @@ export async function searchRememberedSuppliers(db,options,{search=searchPublicC
     snapshot:results.every(result=>result.snapshot),stale:results.some(result=>result.stale)};
 }
 
-export async function refreshSupplierSnapshots(db,{limit=24,search=searchPublicCatalog,now=Date.now,pause=()=>new Promise(resolve=>setTimeout(resolve,500))}={}){
+export async function refreshSupplierSnapshots(db,{limit=24,search=searchPublicCatalog,now=Date.now,pause=()=>new Promise(resolve=>setTimeout(resolve,500)),details=false}={}){
   const {state}=await loadWorkspace(db,'real','active'),at=now(),models=new Map();
   for(const order of state.orders){
     if(!ACTIVE.includes(order.status)||!order.device)continue;
-    let model;
-    try{model=canonicalDevice(order.device);}catch{continue;}
-    if(!trackedModel(model))continue;
-    const component=Object.hasOwn(SERVICE_TYPES,order.serviceId)?order.serviceId:'';
+    const model=nightlyModel(order.device);
+    if(!model)continue;
+    const component=typeof order.serviceId==='string'&&Object.hasOwn(SERVICE_TYPES,order.serviceId)?order.serviceId:'';
     const lookup={model,component};
     models.set(keyFor(lookup),lookup);
   }
@@ -112,19 +129,40 @@ export async function refreshSupplierSnapshots(db,{limit=24,search=searchPublicC
     FROM remobile_supplier_snapshots GROUP BY model,component ORDER BY refreshed,requested DESC`).all();
   const lastRefresh=new Map(results.map(row=>[keyFor(row),row.refreshed]));
   const active=[...models.values()].sort((a,b)=>(lastRefresh.get(keyFor(a))||0)-(lastRefresh.get(keyFor(b))||0));
-  const recent=results.filter(row=>row.requested>=at-rememberFor&&!models.has(keyFor(row)));
+  const recent=results.filter(row=>row.requested>=at-rememberFor&&!models.has(keyFor(row))&&
+    (row.component===''||Object.hasOwn(SERVICE_TYPES,row.component))&&nightlyModel(row.model)===row.model);
   const lookups=[...active,...recent].slice(0,limit),summary={queries:lookups.length,updated:0,failed:0};
+  if(details)summary.suppliers=Object.fromEntries(providers.map(id=>[id,{
+    channel:id==='smart48'&&smart48Session?'account':'public',
+    updated:0,retained:0,incomplete:0,failed:0,authErrors:0,warnings:0,
+  }]));
   for(const [i,{model,component}] of lookups.entries()){
     if(i)await pause();
     await Promise.all(providers.map(async supplier=>{
+      const stats=summary.suppliers?.[supplier];
+      let outcome='failed',data;
       try{
-        const data=await search({query:model,component,supplier,preview:true,fresh:true},{maxPages:3,timeoutMs:12000});
-        if(supplier==='smart48')recordSmart48(db,data,{now});
-        const outcome=await saveSnapshot(db,model,component,supplier,data);
-        if(outcome==='retained')summary.retained=(summary.retained||0)+1;
-        else if(outcome==='updated')summary.updated++;
-        else summary.failed++;
-      }catch{summary.failed++;}
+        data=await search({query:model,component,supplier,preview:true,fresh:true},{maxPages:3,timeoutMs:12000});
+        const provider=data.suppliers.find(item=>item.supplierId===supplier),errors=provider?.errors||[];
+        const wrongChannel=supplier==='smart48'&&smart48Session&&provider?.priceChannel!=='account';
+        const authError=wrongChannel||errors.some(error=>error.code==='smart48_auth');
+        // A failed page can leave a partial result. Do not refresh the clock or
+        // replace a good snapshot with it. An intentional page cap is normal.
+        const failed=authError||!provider||provider.status==='error'||errors.some(error=>!['rows_skipped','pagination_not_advancing'].includes(error.code));
+        if(stats&&authError)stats.authErrors++;
+        if(stats&&!failed&&errors.length)stats.warnings++;
+        if(supplier==='smart48')recordSmart48(db,failed?{suppliers:[{
+          supplierId:supplier,status:'error',checkedAt:provider?.checkedAt,
+          errors:wrongChannel?[{code:'smart48_auth'}]:errors,
+        }]}:data,{now});
+        if(!failed)outcome=provider.status==='partial'&&!data.offers.length?'incomplete':
+          await saveSnapshot(db,model,component,supplier,data)||'failed';
+      }catch{
+        // Never forward the transport exception to the journal or to the UI.
+        if(!data&&supplier==='smart48')recordSmart48(db,{suppliers:[{supplierId:supplier,status:'error'}]},{now});
+      }
+      summary[outcome]=(summary[outcome]||0)+1;
+      if(stats)stats[outcome]++;
     }));
   }
   return summary;

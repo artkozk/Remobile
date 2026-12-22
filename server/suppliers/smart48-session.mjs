@@ -9,8 +9,9 @@ const sessionError=()=>Object.assign(new Error('Smart48 не подтверди�
 const networkError=()=>Object.assign(new Error('Нет ответа от каталога Smart48.'),{code:'network_error'});
 const waitMs=5*60*1000;
 
-export function createSmart48Session({email,password,fetcher=fetch,now=Date.now}={}){
-  if(!email&&!password)return null;
+export function createSmart48Session({email,password,requireAccount=false,fetcher=fetch,now=Date.now}={}){
+  if(!requireAccount&&!email&&!password)return null;
+  const configured=Boolean(email?.trim()&&password?.trim());
   const scope='account-'+createHash('sha256').update(String(email||'').trim().toLowerCase()).digest('hex').slice(0,20);
   let cookies=null,pending=null,retryAfter=0,retryError=sessionError,authFailed=false;
   function invalidate(){
@@ -43,7 +44,7 @@ export function createSmart48Session({email,password,fetcher=fetch,now=Date.now}
     return Buffer.concat(chunks).toString('utf8');
   }
   async function connect(){
-    if(!email||!password)throw sessionError();
+    if(!configured)throw sessionError();
     const jar=new Map(),signal=AbortSignal.timeout(12000);
     const options={redirect:'manual',signal,cache:'no-store',credentials:'omit'};
     const form=await fetcher(login,{...options,headers:headers(jar)});
@@ -92,8 +93,13 @@ export function createSmart48Session({email,password,fetcher=fetch,now=Date.now}
     if(cookies)invalidate();
     throw sessionError();
   }
-  return {scope,request,verify,configured:Boolean(email&&password),get cacheAllowed(){return Boolean(email&&password)&&!authFailed;}};
+  return {scope,request,verify,configured,get cacheAllowed(){return configured&&!authFailed;}};
 }
 
-export const smart48Session=createSmart48Session({email:process.env.REMOBILE_SMART48_EMAIL,password:process.env.REMOBILE_SMART48_PASSWORD});
+// Keep the policy separate from the optional credentials file. A missing file
+// must not select guest prices when the installation expects account prices.
+export const smart48Session=createSmart48Session({
+  email:process.env.REMOBILE_SMART48_EMAIL,password:process.env.REMOBILE_SMART48_PASSWORD,
+  requireAccount:!['0',undefined].includes(process.env.REMOBILE_SMART48_REQUIRE_ACCOUNT),
+});
 export function smart48Scope(session=smart48Session){return session?.scope||'public';}
