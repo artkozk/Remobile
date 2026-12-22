@@ -6,7 +6,10 @@ import socket
 import ssl
 import time
 
-HOST = 'e-rd.ru'
+import sys
+
+PRIMARY = 'https://remobile48.ru'
+HOST = 'e-rd.ru' if '--alias' in sys.argv[1:] else 'remobile48.ru'
 WWW = 'www.' + HOST
 IP = '152.228.125.236'
 OLD_BOOKMARK = '155.212.186.109'
@@ -46,6 +49,7 @@ def request(host, path, status=200, *, dest=None, origin=None, secure=True, auth
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--alias', action='store_true', help='Verify e-rd.ru with the main site canonical.')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--domain-only', action='store_true',
                       help='Check both current public names (default).')
@@ -57,11 +61,11 @@ def main():
         check(addresses == {IP}, name + ' DNS')
     print('DNS matches both hosts.', flush=True)
     home = request(HOST, '/')
-    check(b'Remobile' in home and (BASE + '/').encode() in home, 'home')
-    check(b'https://e-rd.ru/remont-planshetov/' in request(HOST, '/remont-planshetov/'), 'pricing')
-    check(b'remobile48.ru' not in request(HOST, '/politika-konfidencialnosti/'), 'privacy')
-    check(BASE.encode() in request(HOST, '/sitemap.xml'), 'sitemap')
-    check((BASE + '/sitemap.xml').encode() in request(HOST, '/robots.txt'), 'robots')
+    check(b'Remobile' in home and (PRIMARY + '/').encode() in home, 'home')
+    check((PRIMARY + '/remont-planshetov/').encode() in request(HOST, '/remont-planshetov/'), 'pricing')
+    check((PRIMARY + '/politika-konfidencialnosti/').encode() in request(HOST, '/politika-konfidencialnosti/'), 'privacy')
+    check(PRIMARY.encode() in request(HOST, '/sitemap.xml'), 'sitemap')
+    check((PRIMARY + '/sitemap.xml').encode() in request(HOST, '/robots.txt'), 'robots')
     cabinet = request(HOST, '/cabinet/')
     check(cabinet.count(b'action="/api/sign-in"') == 1 and b'data-tab="staff"' not in cabinet, 'shared sign-in')
     request(HOST, '/login')
@@ -86,7 +90,7 @@ def main():
     if not args.legacy_bookmark:
         print('Previous numeric IP bookmark was not tested.')
         return
-    request(OLD_BOOKMARK, '/office/', 308, dest=BASE + '/office/')
+    request(OLD_BOOKMARK, '/office/', 308, dest='https://e-rd.ru/office/')
     print('Previous numeric IP bookmark passed.')
 
 

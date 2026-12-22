@@ -4,7 +4,7 @@ import {isIP} from 'node:net';
 import {readFile} from 'node:fs/promises';
 import {gzipSync} from 'node:zlib';
 import {setTimeout as delay} from 'node:timers/promises';
-import {matchesHost} from '../http.mjs';
+import {portalOrigins,portalRequestOrigin} from '../http.mjs';
 import {openPortal} from './storage.mjs';
 import {customerCookieName} from './customer.mjs';
 import {render,paths,searchItems,oldMedia} from './site.mjs';
@@ -32,10 +32,10 @@ async function payload(req){
   return Buffer.concat(chunks);
 }
 
-export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,port=Number(process.env.PORTAL_PORT||2165),
+export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,alias=process.env.REMOBILE_PORTAL_ALIAS||'',port=Number(process.env.PORTAL_PORT||2165),
   dbPath=process.env.REMOBILE_DB,portalDbPath=process.env.REMOBILE_PORTAL_DB,trustProxy=process.env.PORTAL_TRUST_PROXY==='1',
   staffLogin=process.env.REMOBILE_UNIFIED_LOGIN==='1'}={}){
-  const base=new URL(origin);
+  const bases=portalOrigins(origin,alias),base=bases[0];
   const local=base.protocol==='http:'&&/^127\.\d+\.\d+\.\d+$/.test(base.hostname);
   if(origin!==base.origin||(!local&&base.protocol!=='https:')||base.username||base.password||!dbPath||!portalDbPath)
     throw Error('A fixed portal origin and separate stores are required');
@@ -44,19 +44,19 @@ export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,port=Numb
   try{
     db.sqlite.exec('PRAGMA busy_timeout=5000; PRAGMA query_only=ON');
     db.sqlite.prepare('SELECT revision FROM remobile_workspaces LIMIT 1').get();
-    api=openPortal({db,dbPath,portalDbPath,origin});
+    api=openPortal({db,dbPath,portalDbPath,origin,alias});
   }catch(error){db.sqlite.close();throw error;}
   const cookiePrefix=customerCookieName(origin)+'=';
   const sitemap='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
     paths.map(path=>'<url><loc>'+origin+encodeURI(path)+'</loc></url>').join('')+'</urlset>';
   async function handle(req){
-    if(!matchesHost(req.headers.host,base)||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||req.url.length>2048)return error(403);
-    const url=new URL(req.url,origin);
+    const requestOrigin=portalRequestOrigin(req,bases);
+    if(!requestOrigin||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||req.url.length>2048)return error(403);
+    const url=new URL(req.url,requestOrigin);
     const path=url.pathname;
-    if(url.origin!==origin)return error(403);
+    if(url.origin!==requestOrigin)return error(403);
     if(path.startsWith('/api/customer/')){
       if(!['GET','POST'].includes(req.method)||url.search)return error(400);
-      if((req.method==='POST'||req.headers.origin)&&req.headers.origin!==origin)return error(403);
       if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')return error(403);
       const headers=new Headers();
       for(const key of ['origin','content-type','sec-fetch-site']){
@@ -85,7 +85,7 @@ export function startPortal({origin=process.env.REMOBILE_PORTAL_ORIGIN,port=Numb
       const file=await readFile(new URL('../../public'+asset,import.meta.url));
       return new Response(file,{headers:{'Content-Type':types[asset.split('.').pop()],'Cache-Control':path.includes('/media/')||path.includes('/fonts/')?'public, max-age=3600':'no-cache'}});
     }
-    if(!path.endsWith('/')&&(paths.includes(path+'/')||path==='/cabinet'))return Response.redirect(origin+path+'/',308);
+    if(!path.endsWith('/')&&(paths.includes(path+'/')||path==='/cabinet'))return Response.redirect(requestOrigin+path+'/',308);
     const found=paths.includes(path)||path==='/cabinet/';
     const widgetPage=path==='/'||path==='/kontakty/';
     const headers=widgetPage?{'content-security-policy':security['content-security-policy']+'; frame-src https://yandex.ru'}:{};

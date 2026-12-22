@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {json,readJSON} from '../http.mjs';
+import {json,readJSON,portalOrigins} from '../http.mjs';
 import {CustomerError,accountsFor,fail,limitAttempts,migrate,timestamp,transaction} from './customer-store.mjs';
 import {ordersFor} from './customer-orders.mjs';
 import {identifiersFor} from './customer-identifiers.mjs';
@@ -84,7 +84,7 @@ function feedbackFor(sqlite,limit){
   return {send,list,processMessage};
 }
 
-export function createCustomerApi({db,sqlite,origin}){
+export function createCustomerApi({db,sqlite,origin,alias=''}){
   const site=new URL(origin);
   const local=['localhost','[::1]'].includes(site.hostname)||/^127(?:\.\d+){3}$/.test(site.hostname);
   if(site.origin!==origin||site.protocol!=='https:'&&!(site.protocol==='http:'&&local)){
@@ -93,9 +93,18 @@ export function createCustomerApi({db,sqlite,origin}){
   if(!db?.sqlite||db.sqlite===sqlite||sqlite.prepare("SELECT 1 FROM sqlite_schema WHERE name='remobile_workspaces'").get()){
     throw new Error('Для кабинета требуется отдельная база.');
   }
+  const bases=portalOrigins(origin,alias);
   migrate(sqlite);
   const limit=limitAttempts(sqlite);
-  const accounts=accountsFor(sqlite,origin,limit);
+  // Session digests include the original HTTPS origin. Keep the existing
+  // accounts, invite codes, rate limits and connection shared across hosts.
+  const byOrigin=new Map(bases.map(base=>[base.origin,accountsFor(sqlite,base.origin,limit)]));
+  function accountsAt(request,url){
+    const accounts=byOrigin.get(url.origin);
+    if(!accounts)denied();
+    validateSource(request,url.origin,url);
+    return accounts;
+  }
   const identifiers=identifiersFor(sqlite);
   const orders=ordersFor(db.sqlite,sqlite,limit,identifiers);
   const feedback=feedbackFor(sqlite,limit);
@@ -109,13 +118,13 @@ export function createCustomerApi({db,sqlite,origin}){
   // forwarded to a second HTTP service. Use the same ID aliases, limits,
   // session rotation and projection as the original customer login.
   async function signIn(request,body,ip){
-    validateSource(request,origin,new URL(request.url));
+    const accounts=accountsAt(request,new URL(request.url));
     const signed=await accounts.signIn(false,body,ip,accounts.session(request));
     return profile(signed,signed.cookie,{ok:true,scope:'customer'});
   }
   async function handle(request,ip='unknown'){
     const url=new URL(request.url);
-    validateSource(request,origin,url);
+    const accounts=accountsAt(request,url);
     if(url.search||!url.pathname.startsWith('/api/customer/'))missing();
     const action=url.pathname.slice('/api/customer/'.length);
     if(request.method==='GET'&&action==='signed-in')return json({signedIn:Boolean(accounts.session(request))});

@@ -9,7 +9,7 @@ import {createGzip} from 'node:zlib';
 import {openDatabase} from './database.mjs';
 import {openPortal} from '../portal/storage.mjs';
 import {customerCookieName} from '../portal/customer.mjs';
-import {createAuth} from './auth.mjs';
+import {attemptLimit,createAuth} from './auth.mjs';
 import {createStaff,privileged,StaffError} from './staff.mjs';
 import {checkRoute,checkCommand,checkOrder,userSession,workspaceResponse} from './access.mjs';
 import {loadWorkspace,mutateWorkspace} from '../workspace.mjs';
@@ -23,19 +23,27 @@ import {loadPricingHistory} from '../pricing-history.mjs';
 import {canonicalDevice} from '../../public/remobile/device-model.js';
 import {periodFor,summarizePeriods} from '../../public/remobile/report-data.js';
 import {preparePurchase} from '../procurement.mjs';
-import {readJSON,json,matchesHost} from '../http.mjs';
+import {readJSON,json,matchesHost,portalOrigins,portalRequestOrigin} from '../http.mjs';
 import {startBridge} from './bridge.mjs';
 import {createInvitations} from './invitations.mjs';
 import {loginPage,invitationPage} from './login-page.mjs';
 const root=fileURLToPath(new URL('../../public/',import.meta.url));
-export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin,localOnly=false,portal=null,portalOrigin='',office=false}){
+export function createApplication({db,origin,username,hash,secret,getOrigin=()=>origin,localOnly=false,portal=null,portalOrigin='',office=false,portalAlias=''}){
   const staff=createStaff(db.sqlite,username);
-  const auth=createAuth({username,hash,secret,staff,sqlite:db.sqlite,clientOrigin:localOnly?origin:'',secure:origin.startsWith('https:')});
+  // The client marker is tied to the exact origin. Reuse the same account
+  // registry and attempt limit so switching hosts cannot reset failed logins.
+  const attempts=attemptLimit();
+  const authAt=base=>createAuth({username,hash,secret,staff,sqlite:db.sqlite,attempts,
+    clientOrigin:localOnly||office?base:'',secure:base.startsWith('https:')});
+  const primaryAuth=authAt(origin);
+  const aliasAuth=office&&portalAlias?authAt(portalOrigins(origin,portalAlias)[1].origin):null;
   const invitations=createInvitations({sqlite:db.sqlite,staff,username,hash,secret});
   return async function handle(request,{ip='local'}={}){
-    const origin=getOrigin();
     const url=new URL(request.url),path=url.pathname,mode=url.searchParams.get('mode')||'real';
-    if((request.method==='POST'||localOnly&&request.headers.has('origin'))&&request.headers.get('origin')!==origin)return json({error:'Недопустимый источник запроса.'},403);
+    const useAlias=aliasAuth&&url.origin===portalAlias;
+    const origin=useAlias?portalAlias:getOrigin(),auth=useAlias?aliasAuth:primaryAuth;
+    if(office&&url.origin!==origin||(request.method==='POST'||(localOnly||office)&&request.headers.has('origin'))&&request.headers.get('origin')!==origin)
+      return json({error:'Недопустимый источник запроса.'},403);
     if(path==='/health')return json({ok:true,app:'Remobile'});
     try{
       if(office&&path==='/api/sign-in'&&request.method==='POST'){
@@ -199,16 +207,17 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
     }
   };
 }
-export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data/remobile.sqlite',port=Number(process.env.PORT||2160),host=process.env.HOST||'127.0.0.1',origin=process.env.APP_ORIGIN||'http://127.0.0.1:'+port,username=process.env.REMOBILE_USER,hash=process.env.REMOBILE_PASSWORD_HASH,secret=process.env.REMOBILE_SESSION_SECRET,portalDbPath=process.env.REMOBILE_PORTAL_DB,portalOrigin=process.env.REMOBILE_PORTAL_ORIGIN,officePort=Number(process.env.REMOBILE_OFFICE_PORT||0)}={}){
+export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data/remobile.sqlite',port=Number(process.env.PORT||2160),host=process.env.HOST||'127.0.0.1',origin=process.env.APP_ORIGIN||'http://127.0.0.1:'+port,username=process.env.REMOBILE_USER,hash=process.env.REMOBILE_PASSWORD_HASH,secret=process.env.REMOBILE_SESSION_SECRET,portalDbPath=process.env.REMOBILE_PORTAL_DB,portalOrigin=process.env.REMOBILE_PORTAL_ORIGIN,portalAlias=process.env.REMOBILE_PORTAL_ALIAS||'',officePort=Number(process.env.REMOBILE_OFFICE_PORT||0)}={}){
   const localOnly=process.env.REMOBILE_LOCAL_ONLY==='1';
   if(localOnly)host='127.0.0.1';
   const getOrigin=()=>{try{return !localOnly&&process.env.REMOBILE_ORIGIN_FILE?readFileSync(process.env.REMOBILE_ORIGIN_FILE,'utf8').trim():origin;}catch{return origin;}};
   if(officePort&&(!portalOrigin||new URL(portalOrigin).protocol!=='https:'||new URL(portalOrigin).origin!==portalOrigin||
     !Number.isInteger(officePort)||officePort<1||officePort>65535||port===officePort))throw Error('Separate internal office port and public HTTPS origin required');
+  const officeBases=officePort||portalAlias?portalOrigins(portalOrigin,portalAlias):[];
   const db=openDatabase(dbPath);
   let portal=null;
   try{
-    if(portalDbPath&&portalOrigin)portal=openPortal({db,dbPath,portalDbPath,origin:portalOrigin});
+    if(portalDbPath&&portalOrigin)portal=openPortal({db,dbPath,portalDbPath,origin:portalOrigin,alias:portalAlias});
   }catch{
     // Staff must still be able to receive devices during a portal outage.
     console.error('Customer portal unavailable. Check its storage and configuration.');
@@ -219,8 +228,8 @@ export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data
   // Never infer an origin from an untrusted forwarded header.
   const listener=(handler,baseFor,restricted,office=false)=>createServer({headersTimeout:12000,requestTimeout:60000},async(req,res)=>{
     try{
-      const base=baseFor();
-      if((restricted&&!matchesHost(req.headers.host,new URL(base)))||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||
+      const base=office?portalRequestOrigin(req,officeBases):baseFor();
+      if(!base||(restricted&&!office&&!matchesHost(req.headers.host,new URL(base)))||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||
         (office&&req.headers['sec-fetch-site']==='cross-site'&&req.url.startsWith('/api/'))){
         res.writeHead(403,{'Cache-Control':'no-store'});res.end('Forbidden');return;
       }
@@ -261,7 +270,7 @@ export function startServer({dbPath=process.env.REMOBILE_DB||'/opt/remobile/data
     }catch{if(!res.headersSent)res.writeHead(500,{'Content-Type':'application/json'});res.end('{"error":"Сервер временно недоступен."}');}
   });
   const server=listener(handle,getOrigin,localOnly);
-  const office=officePort?listener(createApplication({...shared,origin:portalOrigin,localOnly:true,office:true}),()=>portalOrigin,true,true):null;
+  const office=officePort?listener(createApplication({...shared,origin:portalOrigin,portalAlias,localOnly:true,office:true}),null,true,true):null;
   office?.listen(officePort,'127.0.0.1');
   const bridge=!localOnly&&process.env.REMOBILE_BRIDGE_KEY?startBridge({key:process.env.REMOBILE_BRIDGE_KEY,handle,getOrigin,port:Number(process.env.REMOBILE_BRIDGE_PORT||2162)}):null;
   server.listen(port,host,()=>console.log('Remobile is listening on '+host+':'+port));

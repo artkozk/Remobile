@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {connect} from 'node:http2';
 import {once} from 'node:events';
 
-const domain='e-rd.ru';
+const domain=process.argv.includes('--alias')?'e-rd.ru':'remobile48.ru';
 const session=connect('https://'+domain);
 session.setTimeout(12000,()=>session.destroy(new Error('TLS / HTTP2 timeout')));
 try{

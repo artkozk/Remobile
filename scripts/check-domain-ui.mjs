@@ -3,8 +3,9 @@
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
 
-const base='https://e-rd.ru';
-const alias='https://www.e-rd.ru';
+const domain=process.argv.includes('--alias')?'e-rd.ru':'remobile48.ru';
+const base='https://'+domain;
+const alias='https://www.'+domain;
 const browser=await chromium.launch({headless:true});
 try {
   for(const [width,height] of [[1440,900],[390,844]]){

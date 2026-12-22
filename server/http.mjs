@@ -6,6 +6,34 @@ export function matchesHost(host,base){
   const name=host.toLowerCase();
   return name===base.host||base.protocol==='https:'&&!base.port&&name===base.hostname+':443';
 }
+// Only configured origins can become a Request URL. An HTTPS alias has to be
+// a distinct host, because a browser does not scope cookies to port numbers.
+export function portalOrigins(origin,alias=''){
+  const main=new URL(origin);
+  if(!alias)return [main];
+  const second=new URL(alias);
+  for(const [url,value] of [[main,origin],[second,alias]]){
+    if(url.protocol!=='https:'||url.origin!==value||!matchesHost(url.host,url)||url.hostname.endsWith('.'))
+      throw Error('Portal aliases require two exact HTTPS origins');
+  }
+  if(main.hostname===second.hostname)throw Error('Portal alias requires a separate host');
+  return [main,second];
+}
+
+// Nginx preserves Host and drops Forwarded. Forwarding metadata cannot
+// authorise a host, repair a missing Origin, or change which session is used.
+export function portalRequestOrigin(req,bases){
+  const headers=req.headers;
+  if(req.headersDistinct.host?.length!==1)return null;
+  const base=bases.find(item=>matchesHost(headers.host,item));
+  if(!base)return null;
+  if((req.method==='POST'||headers.origin!==undefined)&&headers.origin!==base.origin)return null;
+  if(headers.forwarded!==undefined||
+    headers['x-forwarded-host']!==undefined&&!matchesHost(headers['x-forwarded-host'],base)||
+    headers['x-forwarded-proto']!==undefined&&headers['x-forwarded-proto']!==base.protocol.slice(0,-1)||
+    headers['x-forwarded-port']!==undefined&&headers['x-forwarded-port']!==(base.port||(base.protocol==='https:'?'443':'80')))return null;
+  return base.origin;
+}
 export const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 export function identity(request){const user=request.headers.get('oai-authenticated-user-id');return user||(['localhost','127.0.0.1','[::1]'].includes(new URL(request.url).hostname)?'local':null);}
 export function sameOrigin(request){return request.headers.get('origin')===new URL(request.url).origin;}

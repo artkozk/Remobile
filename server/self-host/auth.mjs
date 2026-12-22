@@ -65,10 +65,10 @@ export function attemptLimit(){
   };
 }
 
-export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,sqlite,clientOrigin=''}){
+export function createAuth({username,hash,secret,secure=true,now=Date.now,staff,sqlite,clientOrigin='',attempts=attemptLimit()}){
   if(!username||!hash||!secret||secret.length<32)throw new Error('Configure owner and session secret before starting.');
   const owner={id:'owner',username,name:username,role:'owner',scope:'all',enabled:true,hash};
-  const attempts=attemptLimit(),sessions=sessionRegistry(sqlite);
+  const sessions=sessionRegistry(sqlite);
   const ownerLogin=username.trim().toLowerCase();
   // A cookie is shared by all ports on the same host. For local SSH access
   // a second, origin-scoped value must accompany every protected API request.
