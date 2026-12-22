@@ -1,5 +1,5 @@
-import {STATUS,TRANSITIONS,STAGE_OPTIONS,canEditOrder,dueFor,isClosed,paid,rub,total,orderWorkItems} from './shared.js';
-import {badge,btn,e,empty,field,icon,input,options,statusBadge,dueView,date} from './ui-utils.js';
+import {STATUS,TRANSITIONS,STAGE_OPTIONS,canEditOrder,dueFor,isClosed,paid,rub,total,orderWorkItems,hasUnallocatedArchivePayment,unallocatedPaymentNotice} from './shared.js';
+import {badge,btn,e,empty,field,icon,input,options,statusBadge,dueView,date,notice} from './ui-utils.js';
 import {frame} from './forms.js';
 import {orderDeviceFields} from './device-fields.js';
 
@@ -142,7 +142,7 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
     paymentAllowed?btn('order-pay','Оплата',attrs,emphasis(!open)):'',
     step].join('');
   const more=[open?btn('order-return','Вернуть без ремонта',attrs):'',
-    paid(s,o.id)>0?btn('order-refund','Возврат средств',attrs):'',
+    paid(s,o.id)>0&&!hasUnallocatedArchivePayment(o)?btn('order-refund','Возврат средств',attrs):'',
     open?btn('order-delete','Удалить заказ',attrs,'danger-text'):''].join('');
   const footer=`<div class="order-footer-actions">
     ${open?btn('issue',o.status==='ready'?'Выдать':'Выдать…',attrs,emphasis(readyToIssue)):''}
@@ -163,6 +163,7 @@ export function orderDetail(s,o,tab='items',editingDevice=false){
     </div><div class="order-stage-row"><div class="order-stage stage-${STATUS[o.status].tone}">${status}</div>
     ${o.dueAt?'<span class="order-stage-due small" title="Срок готовности">'+(dueView(o)||'Плановый срок ремонта · '+date(o.dueAt))+'</span>':''}
     ${oldInstallation?btn('order-reopen','Вернуть в работу',attrs,'sm ghost'):''}</div>
+    ${hasUnallocatedArchivePayment(o)?notice(unallocatedPaymentNotice):''}
     ${tab==='info'?orderInformation(o):orderItems(s,o,open)}</div>
     <footer class="drawer-footer order-card-footer"><div class="form-error" role="alert"></div>${footer}</footer>
     </div>${orderHistory(s,o)}</div>`;

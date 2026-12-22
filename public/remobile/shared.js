@@ -48,6 +48,10 @@ export const norm = s => String(s??'').toLowerCase().replace(/ё/g,'е').replace
 export const purchaseTotal = p => p.lines.reduce((n,l)=>n+l.unitCost*l.quantity,0);
 export const purchasePaid = (s,id) => s.transactions.filter(t=>t.purchaseId===id&&t.kind==='purchase').reduce((n,t)=>n+t.amount,0);
 export const isClosed = o => ['issued','cancelled','lost'].includes(o.status);
+// The archive flag survives materialisation into an editable LiveSklad order.
+// Always use the stored flag, never infer a refund decision from a zero price.
+export const hasUnallocatedArchivePayment = o => o.archivedUnallocatedPayment===true;
+export const unallocatedPaymentNotice = 'В архиве есть оплата при нулевой стоимости заказа. Возврат недоступен до сверки документов.';
 export const canEditOrder=o=>!isClosed(o)||Boolean(o.legacy||o.importSource==='LiveSklad');
 export const canEditOrderPrice=o=>!isClosed(o)||(o.status==='issued'&&canEditOrder(o));
 export function parseCSV(text) {

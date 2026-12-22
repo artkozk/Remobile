@@ -113,4 +113,47 @@ assert.match(refusal({current:true}),/Возвращено·Наличные:700
 assert.equal(refusal(),initial);
 command('order.create',sample);
 assert.match(text(printMarkup(state,state.orders[0],'intake')),/Предоплата:0,00Ориентировочнаястоимостьремонта:Согласуемпоследиагностики/);
+// The final archive contains an issue payment that used to be a local row.
+// Check both a full payment and a payment added to an earlier imported advance.
+for(const base of [0,50000]){
+  state=emptyState();
+  const id=command('order.create',{...sample,repairTotalKopeks:250000});
+  const issued=()=>state.orders.find(o=>o.id===id);
+  Object.assign(issued(),{legacy:false,importSource:'LiveSklad',importedPaidKopeks:base});
+  command('order.issue',{orderId:id,amount:250000-base,account:'cash'});
+  const snapshot=structuredClone(issued().documents.issue);
+  const payment=snapshot.transactions[0];
+  const markup=(kind,options)=>printMarkup(state,issued(),kind,'real',undefined,options);
+  const receipt=markup('settlement'),bundle=markup('package');
+  Object.assign(issued(),{importedPaidKopeks:250000,reconciledPaymentIds:[payment.id]});
+  state.transactions=[{id:'opening',kind:'opening',direction:'in',amount:50000,account:'cash'}];
+  assert.equal(printRevision(state,issued(),'settlement'),null);
+  assert.equal(markup('settlement',{current:true}),receipt);
+  command('order.refund',{orderId:id,amount:25001,account:'cash'});
+  for(const kind of ['package','settlement']){
+    assert.equal(printRevision(state,issued(),kind).current,true);
+    const updated=text(markup(kind,{current:true}));
+    assert.match(updated,/Оплаченодопереноса:2500₽Возвращено·Наличные:250,01₽Оплаченозавычетомвозвратов:2249,99₽/);
+    assert.match(updated,/Стоимостьпослевозвратаповыданномузаказу:2249,99₽Остатоккоплате:0₽/);
+    assert.doesNotMatch(updated,/Получено·Наличные/);
+  }
+  assert.equal(markup('settlement'),receipt);
+  assert.equal(markup('package'),bundle);
+  assert.match(text(markup('settlement',{current:false})),/Расчётнамоментвыдачи/);
+  assert.deepEqual(issued().documents.issue,snapshot);
+  for(const change of [
+    {importSource:'CSV'},{legacy:true},{importedPaidKopeks:249999},{reconciledPaymentIds:undefined},
+    {reconciledPaymentIds:[payment.id,payment.id]},{reconciledPaymentIds:['other-id']},
+  ]){
+    const changed={...issued(),...change};
+    assert.equal(printRevision({...state,orders:[changed]},changed,'settlement'),null);
+  }
+  for(const change of [{orderId:'other-id'},{kind:'refund'},{amount:payment.amount+1}]){
+    const changed=structuredClone(issued());
+    Object.assign(changed.documents.issue.transactions[0],change);
+    assert.equal(printRevision({...state,orders:[changed]},changed,'settlement'),null);
+  }
+  assert.equal(printRevision({...state,transactions:[...state.transactions,payment]},issued(),'package'),null);
+  assert.equal(printRevision({...state,transactions:[]},issued(),'settlement'),null);
+}
 console.log('Archive estimates, advance, deferred settlement, two types of refunds, identity changes and frozen copies verified.');

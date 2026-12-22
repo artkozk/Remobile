@@ -77,6 +77,15 @@ def exercise(folder):
     assert '19.12.2026' in preview['sections'][1]['dates'][0]
     assert preview['orders'] == dict(previous=4, full=5, validated=3, added=1, unchanged=1, changed=1,
                                      held=2, heldLines=[2, 7], previousHeldLines=[3, 6], heldPaidKopeks=11000)
+    archived = folder/'archived.json'
+    stats = invoke(*args, *others, '--archive-held', '--output', archived)
+    complete = json.loads(archived.read_bytes())['datasets'][0]
+    assert not stats['partial'] and stats['orders']['validated'] == complete['expected'] == 5
+    assert complete['runId'] == 'ls-orders-' + digest(complete['records'])
+    kept = [item['data'] for item in complete['records'] if item['data'].get('archivedUnallocatedPayment')]
+    assert len(kept) == 2 and sum(o['paidKopeks'] for o in kept) == 11000
+    assert all(o['status'] == 'lost' and o['agreedKopeks'] == 0 for o in kept)
+    invoke(*args[:4], '--archive-held', expected=1)
     assert invoke(*args, *others, '--output', target) == dict(preview, status='saved')
     expected, _ = review(dict(orders=valid, transactions=transactions, stock=stock),
                          open_advances=True, preserve_transactions=True)

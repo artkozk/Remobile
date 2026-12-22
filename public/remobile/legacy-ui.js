@@ -1,6 +1,6 @@
 import {apiFetch} from './http-client.js';
 import {e,btn,search,options,notice,pageHeading,filePicker} from './ui-utils.js';
-import {rub,total} from './shared.js';
+import {rub,total,hasUnallocatedArchivePayment,unallocatedPaymentNotice} from './shared.js';
 import {frame} from './forms.js';
 export async function fetchArchive(kind,offset,q,signal){
   try{
@@ -71,14 +71,15 @@ export function archiveView(s,u){
 export function archiveDetail(r){
   const fields=r.sourceFields,ready=r.status==='ready';
   const timestamp=archiveDate(r.at||r.createdAt);
-  const summary=notice(ready?'Заказ перенесён из LiveSklad. При выдаче учтём уже внесённую оплату.':'Историческая запись из LiveSklad.')
+  const summary=notice(hasUnallocatedArchivePayment(r)?unallocatedPaymentNotice:
+    ready?'Заказ перенесён из LiveSklad. При выдаче учтём уже внесённую оплату.':'Историческая запись из LiveSklad.')
     +`<div class="detail-value" style="margin:16px 0">${e(r.customer||r.name||r.category||'')}<br>${e(r.device||r.description||'')}<br>${e(r.phone||'')}</div>`;
   const original=fields?`<dl class="legacy-fields">${Object.entries(fields).map(([k,v])=>`<dt>${e(k)}</dt><dd>${e(v===null?'':String(v))}</dd>`).join('')}</dl>`
     :btn('archive-record','Показать все исходные поля',`data-id="${e(r.id)}"`,r.number?'':'primary');
   const attrs=`data-id="${e(r.id)}"`;
   const actions=r.number?btn('order','Открыть заказ',attrs,'primary'):'';
   return frame(r.number?'Заказ '+e(r.number):'Исходная запись LiveSklad',e(r.location||'Локация не указана')+(timestamp==='—'?'':' · '+e(timestamp)+' МСК'),summary+original,
-    {footer:actions+(ready?btn('issue','Выдать',attrs):['issued','cancelled','lost'].includes(r.status)&&r.paidKopeks>0?btn('order-refund','Возврат средств',attrs):'')});
+    {footer:actions+(ready?btn('issue','Выдать',attrs):['issued','cancelled','lost'].includes(r.status)&&r.paidKopeks>0&&!hasUnallocatedArchivePayment(r)?btn('order-refund','Возврат средств',attrs):'')});
 }
 const sections={orders:'Заказы',transactions:'Транзакции',stock:'Склад'};
 const uploadChunk=480000;

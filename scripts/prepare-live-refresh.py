@@ -36,7 +36,7 @@ class Arguments(argparse.ArgumentParser):
                   '--transactions, --stock и --output.\n')
 
 
-def inspect_orders(path, label, dates=None):
+def inspect_orders(path, label, dates=None, preserved=None):
     """Validate all rows, retaining only fingerprints and counters for holds."""
     remainder['check_path'](path, label)
     held, seen, folded = {}, set(), set()
@@ -55,6 +55,12 @@ def inspect_orders(path, label, dates=None):
             return row
         paid, size = remainder['held_payment'](row)
         held[identity] = Held(digest(row), line, paid, size)
+        if preserved is not None:
+            record = remainder['held_archive_record'](row)
+            record['data']['archivedUnallocatedPayment'] = True
+            if len(stringify(record).encode()) > 49000:
+                raise Stop('Архивная строка превышает ограничение размера записи.')
+            preserved.append(record)
         return None
 
     check = SheetCheck()
@@ -73,7 +79,7 @@ def inspect_orders(path, label, dates=None):
     return section, held
 
 
-def reconcile(orders, previous, requested, dates):
+def reconcile(orders, previous, requested, dates, archive_held=False):
     approved = set() if requested is None else remainder['selected_lines'](requested)
     old, held = inspect_orders(previous, 'Предыдущая книга')
     if {item.line for item in held.values()} != approved:
@@ -81,7 +87,8 @@ def reconcile(orders, previous, requested, dates):
                    'Сверьте исходную книгу с отчётом переноса.')
     fingerprints = {r['id']: digest(r) for r in old['records']}
     del old
-    latest, pending = inspect_orders(orders, 'Новая книга', dates)
+    preserved = [] if archive_held else None
+    latest, pending = inspect_orders(orders, 'Новая книга', dates, preserved)
     changed = {k for k in held.keys() & pending.keys() if held[k].fingerprint != pending[k].fingerprint}
     missing, extra = held.keys() - pending.keys(), pending.keys() - held.keys()
     if changed or missing or extra:
@@ -100,10 +107,17 @@ def reconcile(orders, previous, requested, dates):
                   added=len(current) - len(fingerprints), held=len(pending),
                   heldLines=sorted(item.line for item in pending.values()),
                   previousHeldLines=sorted(approved), heldPaidKopeks=sum(item.paid for item in pending.values()))
+    if archive_held:
+        rows = sorted([*latest['records'], *preserved], key=lambda r: r['id'])
+        latest.update(records=rows, expected=len(rows), runId='ls-orders-' + digest(rows))
+        report.update(archived=len(preserved), validated=len(rows), added=report['added'] + len(preserved))
     return latest, report
 
 
-def prepare_refresh(*, orders=None, previous=None, hold_lost_deposits=None, transactions=None, stock=None):
+def prepare_refresh(*, orders=None, previous=None, hold_lost_deposits=None, transactions=None, stock=None,
+                    archive_held=False):
+    if archive_held and not (orders and previous and hold_lost_deposits):
+        raise Stop('Для сохранения архивных платежей нужны две книги заказов и ранее отложенные строки.')
     if not any((orders, transactions, stock)):
         raise Stop('Нужна хотя бы одна полная книга.')
     if bool(orders) != bool(previous) or (not orders and hold_lost_deposits is not None):
@@ -113,9 +127,9 @@ def prepare_refresh(*, orders=None, previous=None, hold_lost_deposits=None, tran
         warnings.simplefilter('ignore')
         if orders:
             dates['orders'] = {}
-            section, report['orders'] = reconcile(orders, previous, hold_lost_deposits, dates['orders'])
+            section, report['orders'] = reconcile(orders, previous, hold_lost_deposits, dates['orders'], archive_held)
             datasets.append(section)
-            if report['orders']['held']:
+            if report['orders']['held'] and not archive_held:
                 report.update(partial=True, warning='Удержанные заказы и их оплаты исключены из раздела заказов.')
         others = {k: v for k, v in (('transactions', transactions), ('stock', stock)) if v}
         if others:
@@ -149,6 +163,8 @@ def main():
         parser.add_argument('--' + field, type=Path, action=Once)
     parser.add_argument('--hold-lost-deposits', type=remainder['parse_lines'], action=Once, metavar='N,M',
                         help='Согласованные номера строк только ПРЕДЫДУЩЕЙ полной книги заказов.')
+    parser.add_argument('--archive-held', action='store_true',
+                        help='Включить неизменные отложенные строки в архив без новых проводок.')
     args = vars(parser.parse_args())
     target = args.pop('output')
     try:

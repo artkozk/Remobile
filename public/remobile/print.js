@@ -185,13 +185,38 @@ export function printRevision(s,o,kind){
   // A partial response must never turn a known payment into a debt.
   if(!Array.isArray(s.transactions)||!Array.isArray(record.transactions))return null;
   const available=s.transactions.filter(t=>t.orderId===o.id);
-  for(const entry of record.transactions){
+  let priorOrder=record.order,priorEntries=record.transactions;
+  if(o.reconciledPaymentIds!==undefined){
+    // The full snapshot may already include one former local issue payment.
+    // Match the frozen receipt exactly. An arbitrary missing payment, refund
+    // or a second live copy must never qualify as a reconciled receipt.
+    const ids=o.reconciledPaymentIds;
+    if(o.importSource!=='LiveSklad'||o.legacy||o.status!=='issued'||priorOrder.status!=='issued'||
+      kind==='refusal'||!Array.isArray(ids)||ids.length!==1||typeof ids[0]!=='string'||!ids[0].trim())return null;
+    const matches=priorEntries.filter(t=>t.id===ids[0]);
+    const entry=matches[0],base=priorOrder.importedPaidKopeks??0;
+    if(matches.length!==1||entry.orderId!==o.id||entry.kind!=='payment'||
+      !Number.isSafeInteger(entry.amount)||entry.amount<=0||!Number.isSafeInteger(base)||base<0||
+      !Number.isSafeInteger(o.importedPaidKopeks)||o.importedPaidKopeks!==base+entry.amount||
+      s.transactions.some(t=>t.id===entry.id))return null;
+    // Compare like for like so the migration alone offers no correction.
+    // The original document still prints its exact breakdown and cash method.
+    priorOrder={...priorOrder,importedPaidKopeks:o.importedPaidKopeks};
+    priorEntries=priorEntries.filter(t=>t!==entry);
+  }
+  for(const entry of priorEntries){
+    if(entry.orderId!==o.id)return null;
     const index=available.findIndex(t=>t.id===entry.id&&t.kind===entry.kind&&t.amount===entry.amount&&t.account===entry.account);
     if(index===-1)return null;
     available.splice(index,1);
   }
-  const previous={orders:[record.order],transactions:record.transactions};
-  if(settlement(previous,record.order)===settlement(s,o)&&total(record.order)===total(o))return null;
+  if(priorOrder!==record.order){
+    // A compact response can contain the changed order before its refund.
+    const refunded=available.filter(t=>t.kind==='refund').reduce((n,t)=>n+t.amount,priorOrder.refundedAfterIssue??0);
+    if(refunded!==(o.refundedAfterIssue??0))return null;
+  }
+  const previous={orders:[priorOrder],transactions:priorEntries};
+  if(settlement(previous,priorOrder)===settlement(s,o)&&total(priorOrder)===total(o))return null;
   return {current:true,label:'Учесть последующие платежи и возвраты'};
 }
 function printVersion(s,o,item,record,options){

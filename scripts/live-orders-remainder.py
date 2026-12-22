@@ -72,8 +72,8 @@ def parse_lines(value):
     return [int(n) for n in value.split(',')]
 
 
-def held_payment(row):
-    """Validate all other fields without ever returning a replacement order."""
+def held_archive_record(row):
+    """Keep the original fields and payment for independent offline verification."""
     paid = money(row, 'Оплачено по заказу')
     if (key(row.get('Статус', '')) != 'слился' or money(row, 'Сумма заказа') != 0 or paid <= 0):
         raise Stop('Указанная строка не соответствует условиям карантина. Проверьте номера и исходные поля.')
@@ -87,8 +87,14 @@ def held_payment(row):
     location = row.get('Локация', '')
     rid = 'ls-orders-' + digest(['orders', key(location), key(code)])
     fields.update(id=rid, location=location, sourceFields=row, paidKopeks=paid)
-    size = len(stringify(dict(id=rid, location=location, externalId=code, sortAt=sort_at,
-                              searchText=' '.join(search).lower(), data=fields)).encode())
+    return dict(id=rid, location=location, externalId=code, sortAt=sort_at,
+                searchText=' '.join(search).lower(), data=fields)
+
+
+def held_payment(row):
+    record = held_archive_record(row)
+    paid = record['data']['paidKopeks']
+    size = len(stringify(record).encode())
     if size > 49000:
         raise Stop('Удерживаемая строка превышает ограничение размера записи.')
     return paid, size

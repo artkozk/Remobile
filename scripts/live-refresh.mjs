@@ -82,7 +82,9 @@ function baseId(kind,row){
   return prefix(kind)+sha(canonical(identity));
 }
 function validateSet(set){
-  try{validateBatch(set,true);}
+  // Only the offline refresh accepts explicitly reviewed lost payments.
+  // Recheck the same invariants for the incoming, persisted and replayed rows.
+  try{validateBatch(set,true,true);}
   catch{throw new RefreshError('Раздел не прошёл штатную проверку Remobile. Сверьте его в конвертере.');}
   const {kind,records}=set;
   let previous='';
@@ -108,7 +110,7 @@ function validateSet(set){
   }
   check(runId(kind,records)===set.runId,'Содержимое партии не соответствует её контрольной сумме.');
 }
-function decode(bytes){
+export function decode(bytes){
   let bundle;
   try{bundle=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
   catch{throw new RefreshError('Проверьте формат JSON и кодировку UTF-8.');}
@@ -124,7 +126,7 @@ function decode(bytes){
   return sets;
 }
 
-function snapshot(sqlite){
+export function snapshot(sqlite){
   const workspace=sqlite.prepare("SELECT * FROM remobile_workspaces WHERE id='real'").get();
   check(workspace&&Number.isSafeInteger(workspace.revision)&&workspace.revision>=0,'Нужна существующая рабочая база Remobile.');
   const state=JSON.parse(workspace.data);
@@ -152,11 +154,13 @@ function snapshot(sqlite){
 function fromDb(row){
   return {id:row.id,externalId:row.external_id,location:row.location,sortAt:row.sort_at,searchText:row.search_text,data:JSON.parse(row.data)};
 }
-const workingStock=row=>({...row.data,legacy:true,location:row.location||'Основной склад'});
+export const workingStock=row=>({...row.data,legacy:true,location:row.location||'Основной склад'});
 function totals(kind,rows){
   if(kind==='orders'){
     let active=0,advances=0,advanceKopeks=0,issuedDebts=0,issuedDebtKopeks=0,unpriced=0,missingPayments=0;
+    let unallocatedPayments=0,unallocatedKopeks=0;
     for(const {data:o} of rows){
+      if(o.archivedUnallocatedPayment===true){unallocatedPayments++;unallocatedKopeks+=o.paidKopeks;}
       if(ACTIVE.includes(o.status)){
         active++;
         if(!o.priceConfirmed)unpriced++;
@@ -167,7 +171,8 @@ function totals(kind,rows){
         if(due>0){issuedDebts++;issuedDebtKopeks+=due;}
       }
     }
-    return {active,closed:rows.length-active,advances,advanceKopeks,issuedDebts,issuedDebtKopeks,unpriced,missingPayments};
+    return {active,closed:rows.length-active,advances,advanceKopeks,issuedDebts,issuedDebtKopeks,unpriced,missingPayments,
+      unallocatedPayments,unallocatedKopeks};
   }
   if(kind==='stock'){
     let units=0n,cost=0n;
@@ -207,7 +212,7 @@ function ledgerReview(records,added){
   return {all,inserted,day,lastDay};
 }
 
-function inspectSection(before,set){
+export function inspectSection(before,set){
   const {kind,records}=set;
   const {state}=before;
   const runs=[...before.imports.values()].filter(r=>r.kind===kind);

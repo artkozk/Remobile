@@ -16,6 +16,27 @@ const keyFor=order=>JSON.stringify([fold(order.location),fold(order.number)]);
 const stockKey=item=>JSON.stringify([fold(item.location||'Основной склад'),fold(item.sku),fold(item.supplier||'Ручное поступление')]);
 const rowIssue=(set,index,message)=>fail(labels[set.kind]+', запись '+(index+1)+'. '+message);
 
+// Match the converter's decimal notation without rounding a floating-point
+// number of rubles. Missing, malformed and negative values cannot pass as 0.
+function sourceKopeks(raw){
+  if(typeof raw!=='string')return null;
+  const value=raw.replace(/\s*(?:₽|руб\.?)$/iu,'');
+  const fields=/^\+?(\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[,.](\d{1,2}))?$/.exec(value);
+  if(!fields)return null;
+  const result=Number(fields[1].replace(/\s/g,'')+(fields[2]||'').padEnd(2,'0'));
+  return amount(result)?result:null;
+}
+
+function reviewedLostPayment(item){
+  const fields=item.sourceFields;
+  return item.legacy===true&&item.status==='lost'&&item.archivedUnallocatedPayment===true&&
+    item.priceConfirmed===true&&item.agreedKopeks===0&&item.laborKopeks===0&&
+    item.paymentDeferred===false&&item.paidKopeks>0&&amount(item.paidKopeks)&&
+    !item.refundedAfterIssue&&!item.parts.length&&Array.isArray(item.workLines)&&!item.workLines.length&&
+    fold(fields?.['Статус'])==='слился'&&sourceKopeks(fields['Сумма заказа'])===0&&
+    sourceKopeks(fields['Оплачено по заказу'])===item.paidKopeks;
+}
+
 function validateRecord(set,row,index){
   const item=row.data;
   const bad=message=>rowIssue(set,index,message);
@@ -24,6 +45,7 @@ function validateRecord(set,row,index){
   if(row.sortAt&&!date(row.sortAt))bad('Проверьте дату сортировки.');
   if(item.sourceFields!==undefined&&!object(item.sourceFields))bad('Проверьте исходные поля.');
   if(set.kind==='orders'){
+    const marked=Object.hasOwn(item,'archivedUnallocatedPayment');
     if(item.legacy!==true||!nonempty(item.customer)||!date(item.createdAt)||!Object.hasOwn(STATUS,item.status))
       bad('Проверьте признак архива, клиента, дату приёма и статус.');
     if(!(Number.isSafeInteger(item.number)&&item.number>=0||nonempty(item.number))||String(item.number).length>60||
@@ -43,7 +65,9 @@ function validateRecord(set,row,index){
     const price=total(item),refund=item.refundedAfterIssue||0;
     if(!amount(price)||!amount(partsAmount(item))||!unknown&&partsAmount(item)>price)
       bad('Сверьте стоимость деталей и сумму заказа.');
-    if(refund&&!issued||!unknown&&(item.paidKopeks||0)+refund>price)
+    if(marked&&!reviewedLostPayment(item))
+      bad('Сверьте статус «Слился», нулевую сумму и фактическую оплату с исходной строкой.');
+    if(refund&&!issued||!marked&&!unknown&&(item.paidKopeks||0)+refund>price)
       bad('Проверьте статус, оплату и возврат после выдачи. Внесённая сумма с учётом возврата превышает цену или возврат указан до выдачи.');
     if(item.issuedAt&&(!issued||!date(item.issuedAt)||Date.parse(item.issuedAt)<Date.parse(item.createdAt))||
       item.cancelledAt&&(!cancelled||!date(item.cancelledAt)||Date.parse(item.cancelledAt)<Date.parse(item.createdAt)))
@@ -62,13 +86,15 @@ function validateRecord(set,row,index){
 
 // A single in-process batch is still used by recovery tests. Only checked
 // whole bundles are accepted via the authenticated HTTP path.
-export function validateBatch(set,whole=false){
+export function validateBatch(set,whole=false,allowArchivedUnallocatedPayment=false){
   if(!object(set)||!Object.hasOwn(labels,set.kind)||typeof set.runId!=='string'||!/^[-a-z0-9]{10,100}$/i.test(set.runId)
     ||!Number.isInteger(set.expected)||set.expected<1||set.expected>30000)fail('Некорректный раздел архива LiveSklad.');
   if(!Array.isArray(set.records)||(whole?set.records.length!==set.expected:set.records.length>80))
     fail(labels[set.kind]+'. Проверьте число строк и размер пакета.');
   for(const [index,row] of set.records.entries()){
     if(!object(row)||!validId(row.id)||!object(row.data)||JSON.stringify(row).length>50000)rowIssue(set,index,'Проверьте идентификатор, размер и данные строки.');
+    if(Object.hasOwn(row.data,'archivedUnallocatedPayment')&&(!whole||set.kind!=='orders'||allowArchivedUnallocatedPayment!==true))
+      rowIssue(set,index,'Платёж без стоимости допускается только при сверке полного архива заказов.');
     if(whole)validateRecord(set,row,index);
   }
   return set;

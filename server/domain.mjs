@@ -1,7 +1,7 @@
 import {applySale,SalesError} from './sales.mjs';
 import {reversalLines} from '../public/remobile/finance-reversal.js';
 import {blockedPart,roundRepairQuote} from '../public/remobile/pricing.js';
-import { STATUS, ACTIVE, TRANSITIONS, SERVICE_TYPES, partService, partsAmount, addedWorkAmount, total, paid, dueFor, balance, available, purchaseTotal, purchasePaid, isClosed, canEditOrder, canEditOrderPrice, norm, parseCSV } from '../public/remobile/shared.js';
+import { STATUS, ACTIVE, TRANSITIONS, SERVICE_TYPES, partService, partsAmount, addedWorkAmount, total, paid, dueFor, balance, available, purchaseTotal, purchasePaid, isClosed, canEditOrder, canEditOrderPrice, norm, parseCSV, hasUnallocatedArchivePayment, unallocatedPaymentNotice } from '../public/remobile/shared.js';
 import {applyPayroll,preparePayrollPayment,PayrollError} from './payroll.mjs';
 import {applyOpeningBalance,LaunchError} from './launch.mjs';
 export class DomainError extends Error { constructor(message,code='validation'){super(message);this.code=code;} }
@@ -192,6 +192,7 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     const o=type==='order.issue'?order():find(s.orders,p.orderId,'Заказ');
     if(type==='order.payment'&&isClosed(o)&&!(o.status==='issued'&&o.paymentDeferred&&dueFor(s,o)>0))fail('Заказ закрыт.');
     const isRefund=type==='order.refund',collectInCash=type==='order.issue'&&p.collectInCash===true;
+    if(isRefund&&hasUnallocatedArchivePayment(o))fail(unallocatedPaymentNotice);
     if(type==='order.issue'){
       if(o.priceConfirmed===false&&p.finalTotalKopeks===undefined)fail('Укажите итоговую стоимость в карточке заказа перед выдачей.');
       const price=p.finalTotalKopeks===undefined?total(o):amount(p.finalTotalKopeks,'стоимость ремонта',true);
