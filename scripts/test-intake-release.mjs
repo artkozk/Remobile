@@ -61,6 +61,17 @@ await testPreview(async origin=>{
       assert.ok(await first('#intake-form').isVisible());
     };
     await page.goto(origin);
+    await first('.order-link').waitFor();
+    await page.evaluate(()=>document.fonts.ready);
+    const layout=await page.evaluate(()=>{
+      const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+      const sidebar=rect('.desk-sidebar'),logo=rect('.desk-wordmark'),queue=rect('.orders-table');
+      return {missing:[...document.querySelectorAll('link[rel="stylesheet"]')]
+        .filter(el=>{try{return !el.sheet?.cssRules.length;}catch{return true;}}).map(el=>el.getAttribute('href')),
+        menu:[sidebar.x,sidebar.width],logo:logo.width,queue:[queue.x,queue.y]};
+    });
+    assert.deepEqual(layout,{missing:[],menu:[0,190],logo:122,queue:[215,115]},'Preview must include every stylesheet and preserve the desktop workspace');
+    console.log('Desktop: sidebar 190, logo 122, table x=215 y=115. No empty stylesheets.');
     await open();
     const start=await read();
     await first('[name=customer]').fill('Пробный заказ');

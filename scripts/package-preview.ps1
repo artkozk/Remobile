@@ -41,7 +41,7 @@ $groups = [ordered]@{
   'server/suppliers' = 'catalog.mjs liberti-html.mjs query.mjs smart48-html.mjs smart48-session.mjs smart48-status.mjs snapshots.mjs'
   'public/fonts' = 'inter-cyrillic.woff2 inter-latin-ext.woff2 inter-latin.woff2 inter-OFL.txt pt-root-medium.woff pt-root-regular.woff pt-root-bold.woff pt-root-OFL.txt'
   'public/remobile' = @"
-device-picker.css fault-suggestions.js finance-layout.css form-exit.js intake-print.js intake-work.js order-footer.css overview.js payroll-layout.css
+desk.css device-picker.css fault-suggestions.js finance-layout.css form-exit.js intake-print.js intake-work.js order-footer.css overview.js payroll-layout.css
 roboto-cyrillic.woff2 roboto-latin-ext.woff2 roboto-latin.woff2 roboto-OFL.txt
 service-components.js service-devices.js service-lookup.js service-quote.js service-samsung-codes.js service-tariffs-data.js service-tariffs.js
 stock-picker.css stock-picker.js tools-layout.css trade-layout.css work-offers.js work-offers.css work-materials.js work-picker.css work-picker.js
@@ -60,6 +60,13 @@ portal-staff.js portal-staff.css styles.css supplier-ui.js table-labels.js trans
 }
 $sourcePaths = foreach ($group in $groups.Keys) {
   foreach ($name in $groups[$group] -split '\s+') {"$group/$name"}
+}
+# Validate the list against the actual entry point before creating any files.
+# Reject missing dependencies rather than silently packaging an incomplete UI.
+$index = [IO.File]::ReadAllText((Join-Path $root 'public/remobile/index.html'))
+foreach ($link in [regex]::Matches($index, '(?:src|href)=["''](/(?:remobile|fonts)/[^"''?#]+)')) {
+  $asset = 'public' + $link.Groups[1].Value
+  if ($sourcePaths -cnotcontains $asset) {throw "Missing preview asset: $asset"}
 }
 $commit = git -C $root rev-parse --verify HEAD
 if ($LASTEXITCODE -ne 0) {throw 'Cannot determine Git revision.'}
