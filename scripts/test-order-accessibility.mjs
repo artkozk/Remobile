@@ -38,7 +38,9 @@ await testPreview(async origin=>{
         return .2126*values[0]+.7152*values[1]+.0722*values[2];
       };
       return [...document.querySelectorAll('h1,.desk-nav-item,.order-link,.order-client,.stage-trigger,.orders-table th,.order-cell-meta,.mobile-order-client,.mobile-order-due,[data-action=intake],.orders-tab,.orders-footer')].filter(n=>n.offsetWidth).map(n=>{
-        let bg=n;
+        // A desktop label paints its own background inside a stable target. On phones the hit area paints it.
+        const label=n.matches('.stage-trigger')?n.querySelector('span'):null;
+        let bg=label&&getComputedStyle(label).backgroundColor!=='rgba(0, 0, 0, 0)'?label:n;
         while(bg&&getComputedStyle(bg).backgroundColor==='rgba(0, 0, 0, 0)')bg=bg.parentElement;
         const layer=getComputedStyle(n,'::before');
         const fill=layer.content!=='none'&&layer.backgroundColor!=='rgba(0, 0, 0, 0)'?layer.backgroundColor:bg&&getComputedStyle(bg).backgroundColor;

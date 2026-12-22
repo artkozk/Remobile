@@ -75,7 +75,8 @@ const server = createServer(async (req, res) => {
   if (pathname === '/api/staff') return json({ users: [owner, employee], history: [] });
   if (pathname === '/api/staff/invitations') return json({ invitations: [] });
   if (pathname === '/api/workspace') return json({ state, session: owner, revision: 1, orders: [], legacyCounts: state.legacyCounts });
-  if (pathname === '/api/reports') return json(summarizePeriods(state, [], periodFor('month')));
+  if (pathname === '/api/reports') return json(summarizePeriods(state, [], periodFor('month'),{daily:searchParams.get('daily')==='1'}));
+  if (pathname === '/api/finance/history') return json({records:[]});
   if (pathname === '/api/migration') return json(searchParams.has('id') ? { record } : { records: [record], total: 1 });
   if (pathname === '/api/suppliers/smart48/status') return json({ status: 'pending', channel: 'account' });
   if (pathname === '/api/suppliers') return json({ offers: [], suppliers: [] });

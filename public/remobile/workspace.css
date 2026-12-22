@@ -374,7 +374,7 @@ dialog:has(#drawer-body[data-view=picker]) { inline-size: min(960px, 100%); }
   .drawer-header, .drawer-content, .drawer-footer { padding-inline: var(--s3); }
 }
 
-#drawer { border-radius: 12px 0 0 12px; }
+#drawer { border-radius: 0; }
 #drawer .drawer-header { min-block-size: 56px; }
 #drawer .order-heading h2 { font-weight: 500; }
 #drawer .order-history h3 { font-size: 18px; font-weight: 500; line-height: 26px; }

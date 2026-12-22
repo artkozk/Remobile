@@ -41,3 +41,56 @@
 @media (pointer: coarse), (max-width: 600px) {
   .intake-options [role=option] { min-block-size: 44px; }
 }
+
+/* The priority is part of intake, not a hidden extra. The amount is the
+   last field on the right, so showing its account never reflows assignment. */
+#drawer .intake-compact .intake-order-type {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) max-content;
+  gap: 12px;
+  align-items: center;
+}
+#drawer .intake-compact .intake-tail { margin-block-start: 6px; }
+#drawer .intake-tail .intake-more { grid-column: 1 / -1; }
+@media (width > 600px) {
+  #drawer .intake-compact .field:has(> .date-entry) {
+    grid-template-columns: max-content minmax(0,1fr);
+    align-items: baseline;
+  }
+  #drawer .intake-compact .field > .date-entry { grid-column: 1 / -1; }
+  #drawer .intake-compact .intake-date-hint {
+    grid-area: 1 / 2;
+    text-align: end;
+    font: 400 12px/16px var(--font);
+  }
+  #drawer .intake-tail [data-deposit-account] {
+    grid-area: 1 / 2;
+    min-inline-size: 0;
+    z-index: 1;
+  }
+  #drawer .intake-tail .intake-more { grid-row: 1; }
+  /* The summary shares a line with the account. Expanded fields use both
+     columns underneath, including the full-width customer receipt note. */
+  #drawer .intake-tail:has([data-deposit-account]:not([hidden])) .intake-more > summary {
+    min-block-size: 50px;
+  }
+}
+@media (width > 600px) and (width <= 680px), (width > 600px) and (pointer: coarse) {
+  #drawer .intake-tail:has([data-deposit-account]:not([hidden])) .intake-more > summary { min-block-size: 60px; }
+}
+@media (min-width: 681px) and (pointer: fine) and (max-height: 780px) {
+  #drawer:has(.intake-compact) .drawer-content { padding-block-start: 4px; }
+  #drawer .intake-compact > .intake-section { margin-block-start: 8px; }
+  #drawer .intake-compact .intake-section h3 { margin-block-end: 4px; }
+  #drawer .intake-compact .form-grid { row-gap: 4px; }
+  #drawer .intake-compact .intake-tail { margin-block-start: 4px; }
+  /* The heading and the select already say "Работы" and "Выбрать работу".
+     Keep the accessible name without spending a third line on the same word. */
+  #drawer .intake-compact .field:has(select[name=serviceId]) > span:first-child {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

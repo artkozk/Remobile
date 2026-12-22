@@ -26,7 +26,7 @@ function dimensions(scope){
   return {
     viewport:innerWidth,overflow:Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth),
     title:box(document.querySelector('.page-heading h1')),bar:box(root.querySelector('.table-toolbar')),
-    field:box(field),scroll:box(container),tableOverflow:container?container.scrollWidth-container.clientWidth:0,
+    field:box(field),scroll:box(container),groups:box(root.querySelector('.stock-group-list')),tableOverflow:container?container.scrollWidth-container.clientWidth:0,
     header:box(wideHeader),first:box(first),second:box(rows[1]),button:box(primary),footer:box(footer),
     visible:rows.filter(row=>row.getBoundingClientRect().bottom<=Math.min(limit,innerHeight)).length,
     font:first?getComputedStyle(first).fontFamily:'',amountInset:first?.querySelector('.money')?getComputedStyle(first.querySelector('.money')).paddingRight:null,
@@ -120,8 +120,8 @@ await testPreview(async origin=>{
         await repeat.locator('button').scrollIntoViewIfNeeded();
         await record('selection','#drawer');
         if(width>=1101){
-          check(stock.scroll[0]===215&&stock.scroll[1]===stock.field[1]+50,'table origin');
-          check(stock.field[1]>=65&&stock.field[1]<=67&&stock.field[2]===318&&stock.field[3]===30,'stock search');
+          check(stock.scroll[0]===215+(stock.groups?.[2]||0)&&stock.scroll[1]===stock.field[1]+50,'table origin');
+          check(stock.field[1]>=65&&stock.field[1]<=67&&stock.field[2]===(width<1200&&stock.groups?256:318)&&stock.field[3]===30,'stock search');
           check(prices.field[0]===215&&prices.field[1]===stock.field[1]+30&&prices.field[2]>=320&&prices.field[3]===30,'prices search');
           check(filtered.footer[1]-filtered.scroll[1]-filtered.scroll[3]===8,'summary separation');
           check(stock.header[3]===40,'header height');

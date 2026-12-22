@@ -36,7 +36,9 @@ try{
         {state:structuredClone(state),revision:1},session,url.searchParams.get('view')==='history')});
       if(url.pathname==='/api/reports'){
         assert.equal(url.searchParams.get('daily'),'1');
-        return route.fulfill({json:{totals,days:sampleDays}});
+        const week=[{day:'2026-12-21',cashIn:2035100,cashOut:38000},{day:'2026-12-22',cashIn:1234000,cashOut:1045000}];
+        const sources=[{label:'Авито',count:21,priced:19,value:6200000},{label:'Проходящий трафик',count:12,priced:12,value:3000000},{label:'Яндекс Карты',count:10,priced:10,value:4100000},{label:'Рекомендации знакомых',count:9,priced:9,value:3080000},{label:'Не указан',count:2,priced:0,value:0}];
+        return route.fulfill({json:{totals,days:sampleDays,week,sources}});
       }
       const path=url.pathname==='/'?'/remobile/index.html':url.pathname;
       assert.match(path,/^\/(remobile|fonts)\/[\w.-]+\.(js|css|html|json|woff2?|svg)$/u);
@@ -88,6 +90,15 @@ try{
   const stats=summarizePeriods(source,[],period,{daily:true});
   assert.deepEqual(stats.days.map(r=>r.received),[1,0,0]);
   assert.equal(summarizePeriods(source,[],period).days,undefined);
+  const dec=periodFor('month','','','2026-12-01T10:00:00Z');
+  const at='2026-11-30T12:00:00Z',order={createdAt:'2026-12-01T10:20:00Z',agreedKopeks:123450,advertisingSource:' Авито  '};
+  const check=summarizePeriods({orders:[order,{...order,advertisingSource:'авито',priceConfirmed:false},{...order,advertisingSource:''},{...order,createdAt:at}],
+    transactions:[{at,direction:'in',amount:501},{at,direction:'out',amount:503,kind:'transfer'},
+    {at,direction:'in',amount:100,kind:'opening'},{at:'2026-11-30T21:00:00Z',direction:'out',amount:203}]},
+    [{at,signedKopeks:700}],dec,{daily:true});
+  assert.deepEqual(check.week,[{day:'2026-11-30',cashIn:501,cashOut:0},{day:'2026-12-01',cashIn:0,cashOut:203}]);
+  assert.equal(check.totals.cashIn,0);
+  assert.deepEqual(check.sources,[{label:'Авито',count:2,priced:1,value:123450},{label:'Не указан',count:1,priced:1,value:123450}]);
   // A quiet shift similar to the customer's screenshot. 2 waiting are
   // included in the 6 working. Only 8 of 9 active orders have a balance.
   await page.setViewportSize({width:1366,height:768});
@@ -112,6 +123,24 @@ try{
     }
     await page.setViewportSize({width:1366,height:768});
   }
+  for(const width of [320,390,1280,1920,3440]){
+    await page.setViewportSize({width,height:800});
+    await page.locator('#shift-week').click();
+    assert.equal(await page.locator('.week-chart .shift-day').count(),2);
+    assert.match((await page.locator('.week-legend').innerText()).replace(/\s/g,''),/21861₽/);
+    for(const mode of ['money','sources','orders']){
+      const button=page.locator('.chart-modes [data-mode='+mode+']');
+      await button.click();
+      assert.equal(await button.getAttribute('aria-pressed'),'true');
+      if(mode==='sources'){
+        assert.equal(await page.locator('.channel-list .channel-grid').count(),5);
+        assert.equal(await page.locator('.channel-list small').first().innerText(),'Без цены · 2');
+      }
+      assert.equal(await page.locator('#month-overview').evaluate(panel=>[panel,...panel.querySelectorAll('*')].some(item=>item.clientWidth&&item.scrollWidth>item.clientWidth+1)),false,width+' '+mode);
+      if(process.env.DESK_REVIEW_DIR&&width!==3440)await page.screenshot({path:join(process.env.DESK_REVIEW_DIR,mode+'-'+width+'.png'),fullPage:true});
+    }
+  }
+  await page.setViewportSize({width:1366,height:768});
   const rows=page.locator('.orders-table tbody tr[data-id]');
   for(const [selector,count] of [['.shift-link[data-page=orders]',6],['.sector-waiting',2],['.sector-new',1],['.sector-approval',1],['.sector-repair',2],['button.shift-member',5],['[data-order-status=due]',8]]){
     await page.locator(selector.startsWith('.sector')?'button'+selector:selector).first().click();

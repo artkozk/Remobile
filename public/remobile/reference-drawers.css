@@ -1,7 +1,7 @@
 /* Order intake and order details only. */
 #drawer:has(.intake-compact, .order-card) {
   --panel-edge: 16px;
-  border-start-start-radius: var(--radius-card);
+  border-start-start-radius: 0;
 }
 #drawer:has(.intake-compact, .order-card) .drawer-header {
   padding-block: 8px;
@@ -38,9 +38,10 @@
   min-block-size: 33px;
   padding: 5px 10px;
   border-radius: var(--radius);
-  font: 400 14px/21px var(--font);
+  font: 500 14px/21px var(--font);
 }
-#drawer .order-info-panel .field :is(input,textarea)::placeholder { font-weight: 400; }
+#drawer :is(.intake-compact,.order-info-panel) .field :is(input,textarea)::placeholder { font-weight: 400; }
+#drawer :is(.intake-compact,.order-info-panel) .field :is(textarea,.choice-trigger:disabled) { font-weight: 400; }
 
 /* Leave at least 600 px for a table on a 1280 px laptop, next to history. */
 #drawer:has(.order-card) { inline-size: min(100%,clamp(864px,68vi,1020px)); }
@@ -52,70 +53,82 @@
   font: 500 19px/30px var(--font);
 }
 #drawer .order-history h3 .icon { display: none; }
-#drawer .order-history { background:var(--sidebar); }
-#drawer .order-card-head { background: var(--canvas); }
-#drawer .order-card-head .icon-button:not(:hover,:focus-visible) { background: transparent; }
-#drawer .order-card-main .drawer-content { padding-block: 0 12px; }
+#drawer .order-history {background:#f7f7f7;border-inline-start:1px solid var(--rule)}
+#drawer .order-history h3 {position:sticky;top:0;z-index:1;background:inherit}
+#drawer .order-events li {padding-inline-start:20px; padding-block-end:18px}
+#drawer .order-events li time {color:var(--text-secondary); font-size:12px; line-height:18px}
+#drawer .order-events li p {color:var(--text); font:500 13px/18px var(--font)}
+#drawer .order-events li::after {border-color:var(--accent); background:white}
+#drawer .order-card-head {background:white; border-bottom:1px solid var(--rule)}
+#drawer .order-card-head .icon-button:not(:hover,:focus-visible) {background:transparent}
+#drawer .order-card-main .drawer-content {padding-block:0 12px}
 #drawer .order-card-tabs {
-  justify-content: start;
-  gap: 14px;
-  margin-inline: calc(-1 * var(--panel-edge));
-  padding: 4px var(--panel-edge) 0;
-  background: var(--canvas);
-  border-block-end: 1px solid var(--rule);
+  justify-content:center;
+  gap:0;
+  padding:12px 0 0;
+  background:var(--surface);
 }
 #drawer .order-card-tabs button {
-  min-inline-size: 0;
-  inline-size: 180px;
-  min-block-size: 35px;
-  margin-block-end: -1px;
-  padding: 4px 8px;
-  border: 0;
-  border-block-end: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-muted);
-  font: 400 14px/18px var(--font);
-  white-space: normal;
-  text-wrap: balance;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  position:relative;
+  min-inline-size:0;
+  inline-size:min(50%,220px);
+  min-block-size:35px;
+  padding:4px 28px;
+  border:1px solid var(--border);
+  background:var(--surface);
+  color:var(--text);
+  font:400 14px/18px var(--font);
+  white-space:normal;
+  text-wrap:balance;
 }
-#drawer .order-card-tabs button:hover { background: var(--hover); color: var(--text); }
-#drawer .order-card-tabs button[aria-selected=true] {
-  border-color: var(--accent);
-  color: var(--link);
-  font-weight: 500;
-}
-#drawer .order-card-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+#drawer .order-card-tabs button .icon {position:absolute;width:16px;height:16px}
+#drawer #order-tab-info .icon {inset-inline-start:10px}
+#drawer #order-tab-items .icon {inset-inline-end:10px}
+#drawer .order-card-tabs button + button {border-inline-start:0}
+#drawer .order-card-tabs button:hover {background:var(--hover);color:var(--link)}
+#drawer .order-card-tabs button[aria-selected=true] {background:#f0f1f3;color:var(--heading);font-weight:500}
+#drawer .order-card-tabs button:focus-visible {outline:2px solid var(--focus);outline-offset:-3px}
 
-/* The stage label stays centred between equally wide dot and arrow slots. */
-#drawer .order-stage-row { justify-content: start; padding-block: 10px; }
+/* Status must stay in the middle even if the deadline changes or is missing. */
+#drawer .order-stage-row {
+  display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  gap:4px 12px; align-items:center; padding-block:7px;
+}
+#drawer .order-stage-row .order-stage-due {grid-column:3;text-align:end;overflow-wrap:anywhere}
+#drawer .order-stage-row [data-action=order-reopen] {grid-row:1;grid-column:1;justify-self:start}
 #drawer .order-stage {
-  --stage-tone: var(--tone-bg,var(--status-closed));
-  background: transparent;
-  color: color-mix(in srgb,var(--stage-tone) 60%,var(--heading));
+  grid-column:2; grid-row:1; justify-self:center;
+  background:transparent; color:var(--tone-text,white);
 }
-#drawer .order-stage:is(.stage-yellow,.stage-amber) { color: var(--stage-waiting-text); }
 #drawer .order-stage :is(.choice-trigger,.order-status) {
-  position: relative;
-  min-block-size: 24px;
-  padding: 1px 21px;
-  border-radius: 12px;
-  color: inherit;
-  background: color-mix(in srgb,var(--stage-tone) 13%,var(--surface));
-  font: 500 13px/22px var(--font);
+  position:relative; border:none; min-block-size:22px; padding:3.5px 10px;
+  border-radius:var(--radius-status); color:inherit;
+  background:var(--tone-bg,var(--status-closed)); font:500 12px/15px var(--font);
 }
-#drawer .order-stage :is(.choice-trigger,.order-status)::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 9px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  pointer-events: none;
+#drawer .order-stage .choice-chevron {display:none}
+#drawer .choice-menu [role=option] .stage-label {
+  display:inline-flex; min-block-size:22px; padding:3.5px 10px;
+  font:500 12px/15px var(--font); color:var(--tone-text,white);
 }
-#drawer .order-stage .choice-trigger:hover { background-color: color-mix(in srgb,var(--stage-tone) 21%,var(--surface)); }
-#drawer .order-stage .choice-chevron { inset-inline-end: 7px; }
+#drawer .order-stage .choice-trigger:hover {filter:brightness(.93)}
+#drawer .order-stage .choice-trigger:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
+#drawer .order-card .order-items-actions .btn {border-color:var(--border);color:var(--text);background:var(--surface)}
+#drawer .order-card .order-items-actions .btn:hover {background:var(--hover)}
+#drawer .order-card .order-items-actions :is(.order-add-menu summary,[data-action=order-parts]) {
+  background:var(--active-bg);border-color:var(--active-border);color:var(--link);
+}
+#drawer .order-card .order-items-actions :is(.order-add-menu summary,[data-action=order-parts]):hover {background:#dceaff}
+#drawer .order-card .order-items-actions .btn:focus-visible {outline:2px solid var(--focus);outline-offset:1px}
+@media (min-width:801px) {
+  #drawer .order-card-head {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  #drawer .order-card-head .icon-button {grid-column:2;grid-row:1}
+  #drawer .order-card-head .order-heading h2 {min-inline-size:0;overflow-wrap:anywhere}
+  #drawer .order-card-head .order-heading {flex-wrap:wrap;gap:0 12px}
+  #drawer .order-card-head .order-heading p {margin:0;overflow-wrap:anywhere;min-inline-size:0}
+}
 #drawer .order-master-field {
   display: flex;
   align-items: center;
@@ -130,7 +143,7 @@
   max-inline-size: 210px;
   flex: 1;
   font-weight: 600;
-  border-radius: 7px;
+  border-radius: var(--radius);
 }
 #drawer .order-items-toolbar { margin-block-end: 8px; }
 #drawer .order-items-panel .table-scroll { border: 0; border-radius: 0; border-block-end: 1px solid var(--rule); }
@@ -141,7 +154,28 @@
   color: var(--text-muted);
   font: 400 12px/16px var(--font);
 }
-#drawer .order-items-table td { overflow-wrap: anywhere; }
+#drawer .order-items-table td { overflow-wrap:anywhere; }
+#drawer .order-items-table .order-row-actions {justify-content:start;gap:4px 12px}
+#drawer .order-items-table .order-row-actions .btn {padding-inline:0;color:var(--link);border:0}
+#drawer .order-items-table .order-row-actions .btn:hover {text-decoration:underline}
+#drawer .order-items-table .order-row-actions:empty {display:none}
+#drawer .order-items-table .order-row-actions [data-action^=remove],
+#drawer .order-items-table .order-row-actions [data-action=order-work-remove] {color:var(--danger)}
+#drawer .order-items-table :is(td,th):last-child {padding-inline-end:0}
+@container workspace-table (width >= 600px) {
+  #drawer .order-items-table :is(td,th):first-child {padding-inline-start:0;inline-size:42%}
+  #drawer .order-items-table td {vertical-align:top}
+  #drawer .order-items-table td:not(:first-child) {padding-top:12px}
+}
+#drawer .order-items-panel .order-note-form {grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#drawer .order-note-form .field {grid-column:1/-1}
+#drawer .order-note-form [data-draft-status] {justify-self:start}
+#drawer .order-note-form {scroll-margin-block-end:86px}
+@media (width <= 600px) {
+  #drawer .order-items-panel .order-note-form {row-gap:4px;margin-block-start:8px}
+  #drawer .order-note-form .field {scroll-margin-block-end:130px}
+  #drawer .order-note-form .btn {max-inline-size:100%;white-space:normal}
+}
 #drawer .order-amounts { background: var(--surface); padding: 0; }
 #drawer .order-card .order-amounts > div:nth-child(2):not(.order-amount-due) > strong { color: var(--positive); }
 #drawer .order-card .order-amounts .order-amount-due > strong { color: var(--heading); font-weight: 700; }
@@ -165,11 +199,6 @@
 }
 
 /* Tabs stay in reach when a lengthy list of parts or the device editor scrolls. */
-@media (width > 800px) and (pointer: fine) {
-  #drawer .order-card-main .drawer-content {
-    background: linear-gradient(var(--canvas) 38px,var(--surface) 38px);
-  }
-}
 @media (width > 800px) and (height > 520px) {
   #drawer .order-card-main .drawer-content { scroll-padding-block-start: 56px; }
   #drawer .order-card-tabs { position: sticky; inset-block-start: 0; z-index: var(--z-sticky); }
@@ -221,8 +250,13 @@
 @media (max-width: 600px) {
   #drawer:has(.intake-compact,.order-card) { --panel-edge: 12px; }
   #drawer:has(.intake-compact) { inline-size: 100%; }
-  #drawer .order-card-tabs { gap: 8px; }
-  #drawer .order-card-tabs button { flex: 1; }
+  #drawer .order-card-tabs {padding-top:6px}
+  #drawer .order-card-actions:has(> .btn:nth-child(3)) {display:flex;flex-wrap:wrap}
+  #drawer .order-card-actions:has(> .btn:nth-child(3)) > .btn {flex:1;padding-inline:5px}
+  #drawer .order-card-tabs button {flex:1;padding-inline:4px}
+  #drawer .order-card-tabs button .icon {display:none}
+  #drawer .order-stage-row {display:flex;flex-direction:column;justify-content:center;align-items:center}
+  #drawer .order-stage-row .order-stage-due {text-align:center}
   #drawer .order-stage-row { padding-block: 3px; row-gap: 2px; }
   #drawer .order-master-field { inline-size: 100%; }
   #drawer .order-master-field .choice-trigger { max-inline-size: none; }
@@ -250,7 +284,14 @@
   #drawer .order-card :is(.btn,summary,.order-card-tabs button,.choice-trigger) { min-block-size: 44px; }
   #drawer .order-stage .choice-trigger {
     border-block: 10px solid transparent;
-    border-radius: 22px;
+    border-radius: 6px;
     background-clip: padding-box;
   }
+}
+
+
+@container workspace-table (width < 380px) {
+  #drawer .order-items-table tbody tr {grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px}
+  #drawer .order-items-table tbody td:is(:nth-child(3),:nth-child(5)) {text-align:end}
+  #drawer .order-items-table tbody td.money:nth-child(4) {text-align:start}
 }

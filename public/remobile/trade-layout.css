@@ -1,11 +1,11 @@
 /* Keep the trade ledgers flush with Orders. Only the table scrolls on desktop. */
 #workspace-view .trade-table, #workspace-view .quote-workspace .table-scroll,
 #workspace-view .inventory-page .stock-scroll, .price-samples {
-  border:1px solid #e1e6ed;
-  border-radius:8px;
+  border:1px solid var(--rule);
+  border-radius:var(--radius-card);
   background:#fff;
 }
-.inventory-page,.quote-workspace { --stock-frame:#e1e6ed; --table-head:#f6f7fa; --rule:#e1e6ed; }
+.inventory-page,.quote-workspace { --stock-frame:var(--rule); }
 .trade-table .adaptive-table { font-variant-numeric:tabular-nums; }
 #workspace-view :is(.trade-table,.inventory-page,.quote-workspace) :is(tr,button):focus-visible {
   outline:2px solid var(--link);
@@ -55,6 +55,94 @@
   text-wrap:pretty;
 }
 #workspace-view .inventory-page .stock-scroll .empty { padding-inline:15px; }
+
+/* Supplier commitments and actual receipts are different paths. Show both
+   only before the first purchase, with no inactive search or status filters. */
+.app-shell[data-section=purchases] #workspace-view .empty.purchase-start {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,328px),1fr));
+  align-items:stretch; justify-items:stretch; gap:24px;
+  max-inline-size:848px; padding-block:20px; margin-block-start:12px;
+}
+.purchase-start > section {
+  display:flex; flex-direction:column; align-items:flex-start; min-width:0; gap:8px;
+}
+.purchase-start h2 {
+  font:500 17px/24px var(--font); color:var(--heading); margin:0; text-wrap:balance;
+}
+#workspace-view .purchase-start p {
+  font:400 14px/20px var(--font); color:var(--text-secondary);
+  margin:0 0 8px; flex:1;
+}
+#workspace-view .purchase-start :is(.table-toolbar:not(.journal-filters),.btn) { margin:0; }
+#workspace-view .purchase-start .btn {
+  max-inline-size:100%; min-block-size:36px; white-space:normal;
+}
+#workspace-view .purchase-toolbar .tabs .tab {
+  min-inline-size:32px; justify-content:center; font-weight:500;
+}
+#workspace-view .purchase-toolbar .tabs .tab.active {
+  color:var(--link); border-color:var(--accent);
+}
+#workspace-view .purchase-toolbar .tabs .tab:not(.active):hover {
+  color:var(--link); background:var(--hover);
+}
+#workspace-view .purchase-list tbody tr:hover { background:var(--hover); }
+#workspace-view .purchase-list tbody tr:focus-within {
+  background:var(--orders-selected); box-shadow:inset 3px 0 var(--accent);
+}
+#workspace-view .purchase-list tbody tr:focus-within :is(.cell-sub,.muted),
+#workspace-view .purchase-list tbody tr:focus-within td::before {color:var(--text-secondary);}
+#workspace-view .purchase-list button[data-action=purchase-detail]:focus-visible {outline-offset:1px;}
+#workspace-view .purchase-list tbody td .action-link {
+  inline-size:min(100%,156px); background:var(--surface);
+  border-color:var(--active-border); font-weight:500; text-align:center;
+}
+#workspace-view .purchase-list tbody td .action-link:is(:hover,:focus-visible) {
+  border-color:var(--link); background:var(--active-bg);
+}
+#workspace-view .purchase-list .badge,#drawer .purchase-meta .badge {
+  --tone-bg:var(--status-closed); --tone-text:var(--on-accent);
+  min-block-size:22px; font:500 12px/16px var(--font); padding:3px 8px;
+}
+#workspace-view .purchase-list .badge.orange,#drawer .purchase-meta .badge.orange {
+  --tone-bg:var(--status-waiting); --tone-text:var(--stage-waiting-text);
+}
+#workspace-view .purchase-list .badge.amber,#drawer .purchase-meta .badge.amber {
+  --tone-bg:var(--status-approval,#ffcb86); --tone-text:var(--stage-waiting-text);
+}
+#workspace-view .purchase-list .badge.green,#drawer .purchase-meta .badge.green {
+  --tone-bg:var(--status-ready);
+}
+#workspace-view .purchase-list .badge.red,#drawer .purchase-meta .badge.red {
+  --tone-bg:var(--status-returned);
+}
+#drawer .purchase-meta {justify-content:flex-start; gap:8px 16px; align-items:center; overflow-wrap:anywhere; }
+#drawer .purchase-meta > span:first-child {margin-inline-end:auto; }
+#drawer .purchase-lines > table {font-variant-numeric:tabular-nums;}
+@media (max-width:759px) {
+  #workspace-view .purchase-start .btn {min-block-size:44px;}
+  #workspace-view .table-toolbar.purchase-toolbar:has(> .primary) {
+    display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px;
+  }
+  #workspace-view .purchase-toolbar .btn.primary {padding-inline:8px;}
+  #workspace-view .purchase-toolbar .tabs {grid-column:1/-1;}
+  #workspace-view .purchase-toolbar .tabs .tab {min-inline-size:44px;}
+}
+@media (max-width:540px) {
+  #workspace-view .purchase-toolbar .tabs {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px 8px;
+  }
+  #workspace-view .purchase-toolbar .tabs .tab {
+    white-space:normal; overflow-wrap:anywhere;
+  }
+  #workspace-view .purchase-toolbar .tabs .tab.active {background:var(--hover);}
+  #workspace-view .purchase-toolbar .search-field kbd {display:none;}
+  #workspace-view .purchase-toolbar .search-field input {padding-inline-end:8px;}
+}
+@media (max-width:359px) {
+  #workspace-view .purchase-toolbar .btn.primary .icon { display:none; }
+  #workspace-view .purchase-toolbar .btn.primary { padding-inline:6px; }
+}
 @media (min-width:760px) {
   #workspace-view .quote-start :is(h3,p span:first-child) { flex:0 0 124px; }
   .price-samples .price-example { grid-template-columns:minmax(0,1fr) 16% 18% 12% 14%; padding-inline:15px 20px; }
@@ -65,7 +153,7 @@
   #workspace-view .stock-balance tbody td.money { white-space:normal; overflow-wrap:anywhere; }
   #workspace-view .trade-table table { table-layout:fixed; }
   #workspace-view .trade-table table :is(td,th) { white-space:normal; overflow-wrap:anywhere; }
-  #workspace-view .trade-table table td { vertical-align:middle; font-size:14px; line-height:18px; padding-block:6px; }
+  #workspace-view .trade-table table td { vertical-align:top; font-size:13px; line-height:18px; padding-block:7px; }
   #workspace-view .trade-table table .cell-sub { margin-top:1px; font-size:13px; color:var(--text-secondary); }
   #workspace-view .trade-table table td.money:not(:last-child) { font-weight:500; }
   #workspace-view .trade-table table th { font-size:13px; }
@@ -76,11 +164,16 @@
   .contact-list th:nth-child(2) { width:20%; }
   .contact-list th.numeric { width:12%; }
   .contact-list th.money { width:14%; }
-  .purchase-list th:first-child { width:10%; }
+  .purchase-list th:first-child { width:9%; }
   .purchase-list th:nth-child(2) { width:14%; }
-  .purchase-list th:nth-child(4) { width:15%; }
-  .purchase-list th.money { width:11%; }
-  .purchase-list th:last-child { width:188px; }
+  .purchase-list th:nth-child(4) { width:164px; }
+  .purchase-list th.money { width:10%; }
+  .purchase-list th:last-child { width:180px; }
+  #workspace-view .purchase-list table td:first-child .btn.ghost {
+    min-block-size:24px; padding-block:0; margin-block:-3px;
+  }
+  #workspace-view .purchase-list table td:last-child .btn {margin-block:-3px;}
+  #workspace-view .purchase-list table td .badge {margin-block-start:-2px;}
   #workspace-view .purchase-list tbody td:last-child { text-align:end; }
   #workspace-view .purchase-list tbody td .btn { white-space:normal; }
 }
@@ -88,12 +181,13 @@
   #workspace-view .purchase-list :is(td,th) { padding-inline:5px; font-size:13px; }
   .purchase-list th:first-child { width:11%; }
   .purchase-list th:nth-child(2) { width:13%; }
-  .purchase-list th:nth-child(4) { width:16%; }
+  .purchase-list th:nth-child(4) { width:17%; }
   .purchase-list th:last-child { width:16%; }
   #workspace-view .purchase-list td .badge { max-inline-size:100%; white-space:normal; height:auto; text-align:center; }
   #workspace-view .purchase-list td .btn { min-inline-size:0; height:auto; padding-inline:3px; }
 }
 @container workspace-table (width >= 1240px) {
+  .purchase-list th:nth-child(4) { width:14%; }
   .inventory-page .stock-balance th:nth-child(2) { width:14%; }
   .inventory-page .stock-balance th.numeric,.inventory-page .stock-balance th.numeric:nth-child(5) { width:8%; }
   .inventory-page .stock-balance th.money { width:11%; }
@@ -147,7 +241,7 @@
   #workspace-view .stock-balance tbody tr { gap:3px 8px; padding-block:8px; }
   #workspace-view .stock-balance tbody td:nth-child(2)::before { display:none; }
 }
-@container workspace-table (340px <= width < 600px) {
+@container workspace-table (312px <= width < 600px) {
   /* Full references get their own line. The compact header is for ordinary supplier names. */
   #workspace-view .purchase-list tbody tr:not(.long-supplier) {
     grid-template-columns:54px minmax(0,1fr) minmax(0,48%);
@@ -167,8 +261,12 @@
   }
 }
 
+@container workspace-table (width < 312px) {
+  #workspace-view .purchase-list tbody tr {grid-template-columns:minmax(0,1fr) 54%; gap:4px;}
+  #workspace-view .purchase-list tbody td:nth-child(7) .btn {padding-inline:4px;}
+}
 /* A short receiving action must stay on one line even with a classic scrollbar. */
-@container workspace-table (width < 340px) {
+@container workspace-table (width < 272px) {
   #workspace-view .purchase-list tbody td:nth-child(7) { grid-area:6/1/7/-1; }
-  #workspace-view .purchase-list tbody td:nth-child(7) .btn { inline-size:100%; }
+  #workspace-view .purchase-list tbody td:nth-child(7) .btn.action-link { inline-size:100%; }
 }

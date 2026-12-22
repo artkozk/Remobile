@@ -89,6 +89,12 @@ try{
         for(const node of container.querySelectorAll('.sample-paper,.sample-controls,.receipt,.receipt-table')){
           if(node.clientWidth&&node.scrollWidth>node.clientWidth+1)wide.push(node.className);
         }
+        if(container.id==='settings-sample'&&container.getBoundingClientRect().right>document.documentElement.clientWidth+1)wide.push('settings-sample');
+        if(container.id==='settings-sample'&&innerWidth<=390){
+          const close=container.querySelector('[data-close-sample]').getBoundingClientRect();
+          const first=container.querySelector('[data-sample]').getBoundingClientRect();
+          if(Math.abs(close.y-first.y)>1||close.x<first.right)wide.push('sample-close');
+        }
         const outer=document.documentElement.scrollWidth>innerWidth;
         const content=view.getBoundingClientRect();
         const gap=Math.max(0,...[...view.querySelectorAll('.page-heading,.management-settings [role=tabpanel]:not([hidden]),#archive-results')].map(n=>{
@@ -99,7 +105,7 @@ try{
         const save=view.querySelector('#settings-form button[type=submit]')?.getBoundingClientRect().bottom;
         return {outer,wide,gap,tiny,save};
       });
-      if(directory&&([1280,2560,390].includes(width)||width===320&&['empty','archive','stock'].includes(name)||width===1366&&height===650&&name==='service')){
+      if(directory&&([1280,2560,390].includes(width)||width===320&&['empty','archive','stock','paper','paper-intake'].includes(name)||width===1366&&height===650&&name==='service')){
         await page.screenshot({path:join(directory,name+'-'+width+'.png')});
       }
       measured.push({name,width,height,...result});
@@ -187,6 +193,26 @@ try{
   await click('.sample-mobile');
   await click('#settings-sample [data-close-sample]');
   await focused('.sample-mobile');
+  await click('.sample-mobile');
+  await click('#settings-sample [data-sample=intake]');
+  const intake='#settings-form [name=intakeTerms]';
+  const initialIntake=await page.inputValue(intake);
+  await click('[data-show-terms]');
+  assert.match(await page.innerText('#settings-sample .receipt-terms'),/Срок бесплатного хранения[\s\S]*___ руб в сутки[\s\S]*6\. В случае утери/);
+  assert.match(await page.innerText('#settings-sample [data-proof-note]'),/тариф/);
+  assert.equal(await page.inputValue(intake),initialIntake);
+  await measure('paper-intake');
+  await page.setViewportSize({width:320,height:640});
+  page.once('dialog',d=>d.accept());
+  await click('[data-use-terms]');
+  const copied=await page.inputValue(intake);
+  assert.equal(await page.locator(intake).evaluate(n=>n.value.slice(n.selectionStart,n.selectionEnd)),'___');
+  assert.equal(await page.locator(intake).evaluate(n=>n.checkValidity()),true);
+  assert.match(copied,/___ руб в сутки/);
+  assert.deepEqual(calls,[]);
+  await page.fill(intake,copied.replace('___','15'));
+  assert.equal(await page.locator(intake).evaluate(n=>n.checkValidity()),true);
+  assert.match(await page.inputValue(warranty),/6\. Устройство/);
   await page.setViewportSize({width:1366,height:768});
   await click('[data-settings-jump=staff]');
   await focused('[data-settings-tab=staff]');
@@ -287,6 +313,7 @@ try{
   assert.equal(state.settings.warrantyText,'45 календарных дней');
   assert.equal(state.settings.city,'Новый город');
   assert.match(state.settings.warrantyTerms,/6\. Устройство/);
+  assert.match(state.settings.intakeTerms,/15 руб в сутки/);
   assert.equal(state.orders.length+state.transactions.length,0);
   await click('.sidebar [data-action=activity]');
   assert.match(await page.locator('#drawer .timeline-item time').first().textContent(),/2026/);

@@ -1,12 +1,12 @@
 /* The work area follows the shell. Keep input groups short, with help alongside on a wide desk. */
 .management-settings {
   container: settings / inline-size;
-  --tools-rule: #dfe6f0;
+  --tools-rule: var(--rule);
   --tools-gap: 24px;
-  --tools-blue: #1f60dd;
+  --tools-blue: var(--link);
   --tools-soft: #edf4ff;
-  --tools-text: #172339;
-  --tools-secondary: #52657e;
+  --tools-text: var(--text);
+  --tools-secondary: var(--text-secondary);
   color: var(--tools-text); background: white;
 }
 #workspace-view .management-settings,
@@ -16,19 +16,19 @@
   padding: 0; border: 0; background: white;
 }
 .management-settings .settings-tabs {
-  display: flex; flex-wrap: wrap; gap: 4px; padding-block-end: 12px;
+  display: flex; flex-wrap: wrap; gap: 4px; padding-block-end: 0;
   border-block-end: 1px solid var(--tools-rule); margin-block-end: 20px;
 }
 .management-settings .settings-tabs [role=tab] {
   display: inline-flex; gap: 8px; align-items: center; justify-content: center;
-  min-block-size: 36px; border: 0; padding: 8px 12px; border-radius: 8px;
+  min-block-size: 36px; border: 0; padding: 8px 12px; border-radius: var(--radius);
   font: 400 14px/20px var(--font); color: var(--tools-secondary); background: white;
   transition: background-color .14s, color .14s;
 }
 .management-settings .settings-tabs [role=tab] .icon { width: 18px; height: 18px; stroke-width: 1.65; }
 .management-settings .settings-tabs [role=tab]:hover { color: var(--tools-blue); background: #f5f9ff; }
 .management-settings .settings-tabs [role=tab][aria-selected=true] {
-  font-weight: 500; background: var(--tools-soft); color: #1554c0;
+  font-weight:500; color:var(--heading); box-shadow:inset 0 -3px var(--reference-blue); border-radius:0;
 }
 .management-settings [data-settings-jump] {
   background: none; border: 0; color: var(--tools-blue); padding: 0; font: inherit;
@@ -41,13 +41,13 @@
   color: var(--tools-text); font-size: 17px; font-weight: 500; line-height: 24px; margin: 0 0 8px;
 }
 .management-settings [role=tabpanel] h3:not(.receipt h3) { font-size: 15px; margin-bottom: 4px; }
-.management-settings [role=tabpanel] .btn { border-radius: 8px; white-space: normal; max-inline-size: 100%; }
+.management-settings [role=tabpanel] .btn { border-radius: var(--radius); white-space: normal; max-inline-size: 100%; }
 #workspace-view .management-settings [role=tabpanel] :is(.btn,.field input,.choice-trigger,textarea) {
-  min-block-size: 36px; font-size: 14px; font-weight: 400; line-height: 20px; border-radius: 8px;
+  min-block-size: 36px; font-size: 14px; font-weight: 400; line-height: 20px; border-radius: var(--radius);
 }
 #workspace-view .management-settings [role=tabpanel] .btn.primary { font-weight: 500; }
 #workspace-view .management-settings [role=tabpanel] .field > span { color: var(--tools-secondary); font-size: 14px; font-weight: 400; line-height: 20px; }
-#workspace-view .management-settings .field :is(input,textarea,.choice-trigger):not(:focus,:hover) { border-color: #cbd6e6; }
+#workspace-view .management-settings .field :is(input,textarea,.choice-trigger):not(:focus,:hover) { border-color:var(--border); }
 #workspace-view .management-settings .field :is(input,textarea,.choice-trigger):focus-visible {
   outline: 2px solid var(--tools-blue); outline-offset: 1px;
 }
@@ -273,7 +273,7 @@
   .management-settings .settings-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
   .management-settings .settings-tabs [role=tab]:first-child { grid-column: 1 / -1; }
   .management-settings .settings-tabs [role=tab] { padding-inline: 4px; white-space: normal; text-wrap: balance; }
-  .management-settings #settings-sample { padding: 12px; inline-size: 100vw; max-inline-size: 100vw; block-size: 100dvh; max-block-size: none; border: 0; border-radius: 0; }
+  .management-settings #settings-sample { padding: 12px; inline-size: 100%; max-inline-size: 100%; block-size: 100dvh; max-block-size: none; border: 0; border-radius: 0; }
   .management-settings #settings-sample .sample-paper { padding: 12px; }
   #workspace-view .management-settings #settings-sample .sample-controls .btn { padding-inline: 5px; }
 }
@@ -286,7 +286,7 @@
 }
 
 /* Preserve the same labels in compact archive rows and full desktop tables. */
-#archive-results { border: 1px solid #e1e6ed; border-radius: 8px; background: var(--surface); }
+#archive-results { border: 1px solid #e1e6ed; border-radius: var(--radius); background: var(--surface); }
 #archive-results .table-scroll { border: 0; border-radius: 8px 8px 0 0; }
 #archive-results .archive-empty { padding: 16px; line-height: 20px; }
 #archive-results .archive-empty p { margin-top: 4px; color: var(--text-secondary); }

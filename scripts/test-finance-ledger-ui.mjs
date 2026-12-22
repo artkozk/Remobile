@@ -111,7 +111,7 @@ async function review(browser,width){
   const recent=view.locator('.cash-workspace');
   const balances=async()=>{
     assert.deepEqual((await recent.locator('.cash-balances dd').allTextContents()).map(money),
-      [560025,210025,350000].map(label),'Past income and expenses must not change actual balances');
+      [210025,350000,560025].map(label),'Past income and expenses must not change actual balances');
   };
   await navigate('cash');
   await recent.locator('.cash-actions').waitFor();
@@ -146,7 +146,7 @@ async function review(browser,width){
   assert.equal(await page.locator('#finance-range').inputValue(),'all');
   assert.equal(await page.locator('#finance-source').inputValue(),'');
   await expectRows(all);
-  await measure(page,'journal','#transaction-list,.journal-filters,#workspace-view .stats-grid');
+  await measure(page,'journal','.journal-period,#transaction-list,.journal-filters,#workspace-view .stats-grid');
   await select('source','current');
   await expectRows(current);
   await select('source','legacy');
@@ -195,19 +195,18 @@ async function review(browser,width){
   await expectRows(all);
 
   await navigate('payroll');
+  await page.selectOption('#payroll-range','all',{force:true});
+  assert.match(await view.locator('.payroll-layout').textContent(),/нет начислений Remobile/i);
+  assert.equal(await view.locator('[data-action=payroll-pay]').count(),0,'Archive payments must not create payable work');
+  assert.equal(await view.locator('.payroll-employees tfoot td:last-child').textContent().then(money),label(0));
+  await press(view.locator('#payroll-tab-statistics'));
   const salary=view.locator('.salary-archive');
   await salary.locator(source(wage.id)).waitFor();
   assert.equal(await salary.locator('tbody tr').count(),1);
   assert.equal(await salary.locator(source(wage.id)).textContent(),wage.recipient);
   assert.equal(money(await salary.locator('td.money').textContent()),label(-wage.signedKopeks));
-  assert.match(await view.locator('.salary-start').textContent(),/нет начислений Remobile/i);
-  assert.equal(await view.locator('.payroll-summary').count(),0,'Archive payments must not create accruals');
   assert.equal(await salary.locator('[data-action=payroll-pay]').count(),0);
-  await measure(page,'payroll','.payroll-layout,.salary-start,.salary-archive');
-  await press(view.locator('[data-action=payroll-pay]').first());
-  await page.locator('#drawer[open]').getByText(/Нет согласованных невыплаченных начислений/).waitFor();
-  assert.equal(await page.locator('#drawer[open] [data-payroll-payment-line]').count(),0);
-  await press(page.locator('#drawer[open] [data-action=close]').first());
+  await measure(page,'payroll','.payroll-layout,.payroll-statistics,.salary-archive');
   await press(salary.locator('[data-action=ledger-wages]'));
   await journal.locator(source(wage.id)).waitFor();
   await expectRows([wage]);

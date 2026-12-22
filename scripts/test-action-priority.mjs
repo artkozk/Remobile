@@ -129,7 +129,19 @@ async function check(browser,origin,width,height){
     await priority('label[for=catalog-file]');await close();
     await nav('purchases');await priority('.table-toolbar [data-page=parts].btn');
     await row('.btn[data-action=purchase-receive]');
-    await nav('finance');await priority('[data-action=finance-contribution]');
+    await nav('finance');
+    await page.mouse.move(0,0);
+    const actions=page.locator('.cash-actions .btn');
+    assert.deepEqual(await actions.allTextContents(),['Выдача','Внесение','Перевод']);
+    const top=(await actions.first().boundingBox()).y;
+    for(const action of await actions.all()){
+      const {bg,fg}=await paint(action);
+      assert.equal(bg,blue);assert.equal(fg,white);
+      assert.ok(contrast(bg,fg)>=4.5);
+      assert.equal((await action.boundingBox()).y,top);
+      assert.ok(await action.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+    }
+    steps++;
     await nav('reports');await page.waitForSelector('.report-table');await priority('[data-action=export-report]');
     await nav('clients');await priority(null);
     await nav('archive');await first('.archive-load summary').click();await priority('label[for=migration-bundle]');

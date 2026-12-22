@@ -1,8 +1,10 @@
-import {currentMonthOverview} from './reports.js';
+import {currentMonthOverview,overviewWeek} from './reports.js';
 import {filteredOrders,activeOrderDue} from './orders-list.js';
-import {ACTIVE,purchaseTotal,purchasePaid,rub} from './shared.js';
-import {e,icon,btn,date,pageHeading,countLabel,today,statusBadge,repairDeadline,initials} from './ui-utils.js';
+import {ACTIVE,STATUS,purchaseTotal,purchasePaid,rub} from './shared.js';
+import {e,icon,btn,date,pageHeading,countLabel,today,statusBadge,repairDeadline} from './ui-utils.js';
 
+// The queue, stage links and chart use the same tones, even if a tone changes.
+const stageClass=id=>'sector-'+id+' stage-'+STATUS[id].tone;
 const stages=[
   ['new','Новые'],['approval','На согласовании'],['repair','В ремонте'],['waiting','Ждут запчастей']
 ];
@@ -18,7 +20,7 @@ function pipeline(working){
     offset+=part;
     if(!part)return '';
     const span=part===100?part:part-Math.min(.6,part*.15);
-    return `<circle class="sector-${stages[i][0]}" pathLength="100" cx="60" cy="60" r="52" stroke="currentColor"
+    return `<circle class="${stageClass(stages[i][0])}" pathLength="100" cx="60" cy="60" r="52" stroke="currentColor"
       stroke-dasharray="${span} ${100-span}" stroke-dashoffset="${-start}"/>`;
   }).join('');
   return `<section class="shift-panel shift-stages">
@@ -34,7 +36,7 @@ function pipeline(working){
       </div>
       <div class="stage-breakdown">
         ${stages.map(([id,label],i)=>`<button type="button" data-action="nav" data-page="orders" data-order-status="${id==='waiting'?'waiting':'repair'}"
-          data-order-stage="${id==='waiting'?'':id}" class="shift-stage sector-${id}">
+          data-order-stage="${id==='waiting'?'':id}" class="shift-stage ${stageClass(id)}">
           <span class="shift-dot"></span><span>${label}</span><strong>${counts[i]}</strong>${icon('chevron')}
         </button>`).join('')}
       </div>
@@ -50,8 +52,7 @@ function masterLoad(s,working){
   }
   const names=[...counts].sort((a,b)=>b[1]-a[1]);
   const list=rows=>rows.map(([name,count])=>{
-    const row=`<span class="shift-initials" aria-hidden="true">${name?e(initials(name)):icon('person')}</span>
-      <span class="shift-worker">${e(name||'Без мастера')}</span>
+    const row=`<span class="shift-worker">${e(name||'Без мастера')}</span>
       <span class="shift-count">${countLabel(count,'заказ','заказа','заказов')}</span>
       <span class="shift-share" aria-hidden="true"><i style="width:${100*count/(working.length||1)}%"></i></span>`;
     return name&&count?`<button class="shift-member" type="button" data-action="nav" data-page="orders" data-order-status="repair"
@@ -78,6 +79,7 @@ function priorities(orders,day){
     </button></li>`;
   };
   return `<section class="shift-panel work-queue"><div class="shift-head"><h2>Требуют внимания · ${orders.length}</h2></div>
+    <div class="queue-columns" aria-hidden="true"><span>Заказ</span><span>Устройство и клиент</span><span>Статус</span><span>Срок ремонта</span></div>
     <ul>${orders.slice(0,4).map(row).join('')}</ul>
     ${orders.length>4?`<details><summary>Показать ещё ${orders.length-4}</summary><ul>${orders.slice(4).map(row).join('')}</ul></details>`:''}
   </section>`;
@@ -99,6 +101,7 @@ export function overviewView(s,u){
       ${currentMonthOverview(u)}
       <section class="shift-panel shift-balances">
         <div class="shift-head"><h2>Расчёты</h2><time datetime="${day}">${date(day,false,true)}</time></div>
+        ${overviewWeek(u)}
         <button type="button" class="shift-balance" data-action="nav" data-page="orders" data-order-status="due">
           <span>К получению по заказам</span><strong>${rub(due)}</strong>${icon('chevron')}
         </button>

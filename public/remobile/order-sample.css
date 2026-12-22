@@ -2,11 +2,11 @@
    Files already distributed with Remobile, see fonts/pt-root-OFL.txt. */
 @font-face {
   font-family: "PT Root UI"; font-style: normal; font-weight: 400;
-  font-display: optional; src: url("/fonts/pt-root-regular.woff") format("woff");
+  font-display: swap; src: url("/fonts/pt-root-regular.woff") format("woff");
 }
 @font-face {
   font-family: "PT Root UI"; font-style: normal; font-weight: 500 600;
-  font-display: optional; src: url("/fonts/pt-root-medium.woff") format("woff");
+  font-display: swap; src: url("/fonts/pt-root-medium.woff") format("woff");
 }
 .desk-sidebar, .order-desk, .desk-stage-popover,
 #drawer:has([data-view]:is([data-view="order"],[data-view="intake"],[data-view="edit"],[data-view="picker"],[data-view="attach"],[data-view="issue"])){
@@ -54,14 +54,11 @@
   .order-desk .orders-table .order-cell-meta.order-nested { display:block; }
 }
 .order-desk .orders-table .order-balance { color:var(--text); font-weight:500; }
-/* The next stage replaces the current one in place. Keep a single anchor for
-   the pointer, text centre and menu, including read-only orders. */
+/* Keep the button anchored while the visible status follows the text.
+   Its mobile hit area and centred text are defined in mobile-orders.css. */
 .order-desk .orders-table td[data-column=status] :is(.stage-label,.stage-trigger),
 .desk-stage-popover .stage-menu-item .stage-label {
-  inline-size:min(100%,110px); padding-inline:4px; font:500 12px/17px var(--font);
-}
-.order-desk .orders-table td[data-column=status] .stage-label.stage-gray {
-  --tone-bg:#edf1f6; --tone-text:#455671;
+  font:500 12px/15px var(--font); min-block-size:22px; padding:3.5px 10px;
 }
 .order-desk .orders-table td[data-column=status] .order-deadline:has(.today,.overdue) {
   background:none; padding:0; font-weight:400;
@@ -98,7 +95,7 @@
   .order-desk .desk-order-number { column-gap:2px; }
   .order-desk .desk-order-number:has(.urgent) .desk-contact-icon { margin-inline-start:-1px; }
   .order-desk .desk-order-number .urgent { padding:0; }
-  .order-desk .orders-table .stage-trigger:hover { box-shadow:inset 0 0 0 1px rgba(0,0,0,.2); }
+  .order-desk .orders-table .stage-trigger:hover span { box-shadow:inset 0 0 0 1px rgb(0 0 0 / 16%); }
   .order-desk .orders-table .desk-order-master { color:var(--text); }
 }
 @container order-queue (width >= 1250px) {

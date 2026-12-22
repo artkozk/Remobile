@@ -71,8 +71,11 @@ async function measure(page){
     const overflow=[document.documentElement,scroller,...rows,...rows.flatMap(r=>[...r.querySelectorAll('.mobile-order span,button')])]
       .filter(n=>visible(n)&&n.scrollWidth>n.clientWidth+1).map(n=>n.className);
     const centers=[...document.querySelectorAll('.orders-table .stage-trigger')].filter(visible).map(button=>{
-      const b=box(button),t=box(button.querySelector('span'));
-      return Math.max(Math.abs((b.left+b.right-t.left-t.right)/2),Math.abs((b.top+b.bottom-t.top-t.bottom)/2));
+      const label=button.querySelector('span'),range=document.createRange();
+      range.selectNodeContents(label);
+      const b=box(button),t=box(label),ink=range.getBoundingClientRect();
+      const face=getComputedStyle(label).backgroundColor==='rgba(0, 0, 0, 0)'?b:t;
+      return Math.max(Math.abs((face.left+face.right-ink.left-ink.right)/2),Math.abs((b.top+b.bottom-t.top-t.bottom)/2));
     });
     return {width:scroller.clientWidth,first:box(first).top,height:box(first).height,
       complete:rows.filter(n=>box(n).bottom<=innerHeight&&box(n).top>=0).length,

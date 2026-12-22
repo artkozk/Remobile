@@ -44,7 +44,12 @@ function toggle(select,button){
     const item=document.createElement('div');
     item.id=menu.id+'-'+String(choices.length);
     item.setAttribute('role','option');item.setAttribute('aria-selected',String(option.selected));
-    item.textContent=option.textContent;
+    if(option.dataset.tone){
+      const label=document.createElement('span');
+      label.className='stage-label stage-'+option.dataset.tone;
+      label.textContent=option.textContent;
+      item.append(label);
+    }else item.textContent=option.textContent;
     item.addEventListener('pointerdown',event=>event.preventDefault());
     item.addEventListener('click',()=>choose(option));
     choices.push({item,option});menu.append(item);

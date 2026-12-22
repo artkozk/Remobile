@@ -25,7 +25,6 @@
   .app-shell:not(.order-desk) .desk-main .page-heading h1 { padding-inline-start:54px; min-block-size:44px; display:flex; align-items:center; }
 
 }
-:root { --radius:6px; --radius-card:7px; --rule:#e1e6ee; }
 .app-shell :is(button,a,summary):focus-visible, #drawer :is(button,a,summary):focus-visible {
   outline:2px solid var(--link); outline-offset:-2px;
 }
@@ -38,21 +37,24 @@
 
 /* White work surfaces. Typography and states are shared by every internal
    page. Keep the queue's compact row height and its responsive breakpoints. */
-:root,.app-shell .desk-sidebar,.app-shell.order-desk,.desk-stage-popover,#drawer:has([data-view]) {
-  --canvas:#fff; --surface:#fff; --sidebar:#f7faff; --table-head:#f6f8fc;
-  --status-ready:#24774e; --status-closed:#606d7a; --status-repair:#6941bf;
-  --text:#19273e; --heading:#101e34; --text-secondary:#42546c; --text-muted:#55677f;
-  --link:#165cc7; --accent:#2166df; --hover:#f1f6ff; --reference-ink:#324359;
-  --border:#d6dfec; --rule:#e1e8f1; --radius:7px; --radius-card:10px;
+:root {
+  --canvas:#fff; --surface:#fff; --sidebar:#f6f7f8; --table-head:#f2f3f5;
+  --text:#192030; --heading:#101828; --text-secondary:#424b5c; --text-muted:#596477;
+  --link:#165cc7; --accent:#2166df; --hover:#e6f1ff; --orders-selected:#c9e1ff; --reference-ink:#303848;
+  --border:#d4d8df; --rule:#e6e6e6; --radius:4px; --radius-card:4px; --radius-status:5px;
+  --type-page:22px; --type-section:16px;
 }
 .app-shell,.desk-main,#workspace-view {background:white}
 .app-shell .desk-sidebar {background:var(--sidebar); border-color:var(--rule)}
-.app-shell .desk-sidebar .desk-nav-item {font-weight:400; border-radius:7px}
+.app-shell .desk-sidebar .desk-nav-item {font-weight:500; border-radius:var(--radius)}
+.app-shell .desk-sidebar .desk-nav-children .desk-nav-item {font-weight:400;position:relative}
+.app-shell .desk-sidebar .desk-nav-children .desk-nav-item::before {content:"";position:absolute;inset-inline-start:-12px;width:4px;height:4px;background:var(--border);border-radius:50%}
+.app-shell .desk-sidebar .desk-nav-children .desk-nav-item.is-current::before {background:var(--accent)}
 .app-shell .desk-sidebar .desk-nav-item .desk-icon {fill:none;stroke-width:1.55}
-.app-shell .desk-sidebar .desk-nav-group>.desk-nav-item.is-current {background:#e5efff;color:#1554b8;font-weight:500}
-.app-shell .desk-sidebar .desk-nav-children .desk-nav-item.is-current {background:#e5efff;color:#1554b8;font-weight:500}
+.app-shell .desk-sidebar .desk-nav-group>.desk-nav-item.is-current {background:#e5efff;border-color:#aecbff;color:#145dcc;font-weight:500}
+.app-shell .desk-sidebar .desk-nav-children .desk-nav-item.is-current {background:#e5efff;border-color:#aecbff;color:#145dcc;font-weight:500}
 @media(min-width:1101px),(max-width:800px),(max-height:620px) {
-  .app-shell .desk-sidebar .desk-nav-group:has(.desk-nav-children .is-current)>.desk-nav-item.is-current {background:transparent;color:var(--reference-ink);font-weight:400}
+  .app-shell .desk-sidebar .desk-nav-group:has(.desk-nav-children .is-current)>.desk-nav-item.is-current {background:transparent;border-color:transparent;color:var(--reference-ink);font-weight:500}
 }
 .app-shell .desk-sidebar .desk-nav-item.is-current .desk-icon {fill:none;color:currentColor}
 .app-shell .desk-sidebar .desk-brand {color:#185bcd;font-weight:500;letter-spacing:-.03em}
@@ -63,12 +65,12 @@
   .app-shell .desk-brand .brand-mark {display:block;inline-size:32px;block-size:32px}
 }
 .app-shell .desk-main :is(.page-heading,.orders-titlebar) h1 {
-  font-weight:500; letter-spacing:-.025em; color:var(--heading);
+  font-weight:500; letter-spacing:0; color:var(--heading);
 }
 .app-shell .desk-main :is(.page-heading,.orders-titlebar,.orders-tools,.table-toolbar) .btn,
 #drawer .btn {font-weight:500;border-radius:var(--radius)}
 .app-shell .desk-main :is(.orders-tab.selected .orders-tab-name,.table-toolbar .tab.active,.orders-footer b) {font-weight:500}
-.app-shell .desk-main :is(.table-scroll,.orders-scroll) th {background:var(--table-head);color:#435675}
+.app-shell .desk-main :is(.table-scroll,.orders-scroll) th {background:var(--table-head);color:var(--reference-ink)}
 .app-shell .desk-main :is(.table-scroll,.orders-scroll) td {border-color:var(--rule)}
 .app-shell .desk-main .table-scroll {border-color:var(--rule)}
 #drawer .drawer-header :is(h1,h2) {font-weight:500;letter-spacing:-.02em}
@@ -77,14 +79,16 @@
 #drawer .drawer-footer {background:white}
 .app-shell .desk-main :is(.stats-grid,.surface-card,.order-queues) {box-shadow:none}
 @media(min-width:1101px) {
-  .app-shell .desk-main :is(.page-heading,.orders-titlebar) h1 {font-size:23px}
+  .app-shell .desk-main :is(.page-heading,.orders-titlebar) h1 {font-size:22px;line-height:30px}
+  .app-shell .desk-main :is(.page-heading,.orders-titlebar) .btn {padding-block:4px}
+  .app-shell .desk-main :is(.page-heading,.orders-titlebar) .btn.ghost {font-weight:400}
   .app-shell .desk-main :is(.page-heading,.orders-titlebar) {align-items:start}
-  .app-shell .desk-main .page-heading :is(.primary,.btn:not(.sm)) {min-height:32px}
-  .app-shell .desk-sidebar .desk-navigation .desk-nav-group:has([data-page=settings]) {margin-block-start:5px;border-top:1px solid var(--rule);padding-top:5px}
+  .app-shell .desk-main .page-heading :is(.primary,.btn:not(.sm)) {min-height:30px}
+  .app-shell .desk-sidebar .desk-navigation .desk-nav-group:has([data-page=settings]) {margin-block-start:auto;padding-top:5px}
   .app-shell .desk-sidebar .desk-side-foot {border-top:1px solid var(--rule)}
 }
 @media(min-width:1101px) and (max-height:755px) {
-  .app-shell .desk-sidebar .desk-navigation .desk-nav-group:has([data-page=settings]) {margin-top:0;padding-top:1px}
+  .app-shell .desk-sidebar .desk-navigation .desk-nav-group:has([data-page=settings]) {padding-top:1px}
 }
 
 .overview-layout.management-overview {
@@ -256,4 +260,58 @@
     min-block-size:44px;
   }
   #drawer #order-device-form :is(input,.choice-trigger) { font-size:16px; }
+}
+
+.order-desk .orders-table tbody tr:not(.selected):hover { background:#e0edff; }
+.order-desk .orders-table tbody tr.selected:hover { background:#bbd7ff; }
+.order-desk .orders-table tbody tr.selected > td:first-child { box-shadow:inset 3px 0 var(--accent); }
+
+
+/* One chart with explicit time bounds, no rotating content. */
+#month-overview .chart-modes {display:flex;align-items:center;gap:16px;border-bottom:1px solid var(--rule);margin:0 0 12px}
+#month-overview .chart-modes button {
+  cursor:pointer;background:transparent;color:var(--text-secondary);
+  padding:0 2px;min-height:34px;border:0;border-bottom:2px solid transparent;
+  font:500 14px/18px var(--font);margin-bottom:-1px;
+}
+#month-overview .chart-modes button:is(:hover,[aria-pressed=true]) {color:var(--link);border-color:var(--accent)}
+#month-overview .chart-modes button:hover {background:var(--hover)}
+.shift-week {
+  border:none;border-bottom:1px solid var(--rule);color:var(--text);background:transparent;
+  display:flex;align-items:center;gap:2px 12px;padding:8px;flex-wrap:wrap;text-align:left;cursor:pointer;
+  font:400 14px/19px var(--font);min-inline-size:0;
+}
+.shift-week:hover {background:var(--hover)}
+.shift-week strong {margin-inline-start:auto;color:var(--link);font:500 18px/23px var(--font)}
+.shift-week small,.channel-chart small,.week-chart>small {width:100%;display:block;color:var(--text-muted);font:400 12px/16px var(--font)}
+.channel-grid {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(58px,.6fr) minmax(86px,1fr);align-items:center;gap:8px;
+  min-height:40px;padding:4px 0;font:400 14px/18px var(--font);text-align:right;font-variant-numeric:tabular-nums}
+.channel-grid>span:first-child{text-align:left}
+.channel-grid strong {font-weight:500;}
+.channel-grid i {display:block;border-radius:2px;height:5px;background:var(--series-in);margin-top:4px}
+.channel-head {min-height:26px;font-size:13px;color:var(--text-secondary);border-bottom:1px solid var(--rule)}
+.channel-list {max-height:208px;overflow:auto;scrollbar-width:thin;margin-bottom:8px}
+.week-chart {--series-in:#0c8877;--series-out:#d5692e}
+.week-legend {display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13px;color:var(--text-secondary)}
+.week-legend strong {font:500 17px/24px var(--font);color:var(--text);display:block}
+.week-legend span:nth-child(-n+2)::before {content:"";display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--series-in);margin-right:5px}
+.week-legend span:nth-child(2)::before {background:var(--series-out)}
+#month-overview .week-chart .shift-plot {margin:14px 0 6px}
+.week-chart .shift-day i {max-width:28px}
+@container shift (width >= 1620px) {
+  .management-overview .shift-board:not(:has(.work-queue)) #month-overview:has(.shift-plot,.channel-chart) {
+    display:grid;grid-template-columns:minmax(344px,1fr) minmax(0,2fr);grid-template-rows:auto auto 1fr;
+    align-content:start;align-items:start;
+  }
+  #month-overview > :is(.shift-plot,.week-chart,.channel-chart) {grid-column:2;grid-row:1/4;}
+  #month-overview > .stats-grid {grid-column:1;grid-row:3}
+  .management-overview .shift-board:not(:has(.work-queue)) #month-overview .stats-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:680px) {
+  #month-overview .chart-modes {gap:12px}
+  #month-overview .chart-modes button {min-height:44px;font-size:13px}
+  .week-legend {gap:6px 12px}
+  .week-legend strong {font-size:15px}
+  .channel-grid {font-size:13px;gap:5px}
+  .shift-week {padding-inline:0}
 }

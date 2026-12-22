@@ -73,7 +73,7 @@ try{
       const rows=[...table.querySelectorAll('tbody tr')],first=rows[0];
       const visible=rows.filter(r=>r.getBoundingClientRect().bottom<=Math.min(rect.bottom,innerHeight)&&r.getBoundingClientRect().top>=rect.top).length;
       const short=[...view.querySelectorAll('.table-toolbar .btn,.table-toolbar .tab,.page-heading .btn,.trade-table td button,.price-stock button')].filter(el=>el.offsetHeight>0&&el.offsetHeight<44);
-      return {viewport:innerWidth,overflow:Math.max(0,document.documentElement.scrollWidth-innerWidth),view:width(view),table:width(table),x:rect?.x,y:rect?.y,
+      return {viewport:innerWidth,overflow:Math.max(0,document.documentElement.scrollWidth-innerWidth),view:width(view),table:width(table),groups:width(view.querySelector('.stock-group-list')),x:rect?.x,y:rect?.y,
         visible,short:[...new Set(short.map(el=>el.className))],firstWidth:width(first?.cells[0]),lastWidth:width(first?.lastElementChild),height:first?.offsetHeight,
         clipped:[...new Set(clipped.map(el=>el.tagName+'.'+el.className+' '+el.scrollWidth+'/'+el.clientWidth))].slice(0,4)};
     });
@@ -95,7 +95,7 @@ try{
       }
     }
   }
-  const failures=results.filter(r=>r.overflow||r.clipped.length||Math.abs(r.table-r.view)>1||r.viewport<=390&&r.short.length);
+  const failures=results.filter(r=>r.overflow||r.clipped.length||Math.abs(r.table+r.groups-r.view)>1||r.viewport<=390&&r.short.length);
   console.log('Layout',results.length,'failures',failures.length,failures.slice(0,5));
   for(const [key,min] of Object.entries({clients:5,purchases:4,sales:4})){
     const r=results.find(r=>r.key===key&&r.viewport===390);
@@ -111,6 +111,23 @@ try{
   const phoneStock=results.find(r=>r.key==='stock'&&r.viewport===390);
   assert.ok(phoneStock.height<=190&&phoneStock.visible>=3,JSON.stringify(phoneStock));
   await page.setViewportSize({width:1280,height:720});
+  await page.setViewportSize({width:1600,height:900});
+  await nav('stock');
+  const summary=await page.locator('.stock-summary').innerText();
+  await click('[data-family=battery]');
+  const names=await page.locator('.stock-balance tbody .cell-title').allTextContents();
+  assert.ok(names.length>0&&names.length<28&&names.every(s=>s.includes('Аккумулятор')));
+  assert.equal(await page.locator('.stock-group-list [aria-pressed=true]').getAttribute('data-family'),'battery');
+  await page.fill('#main-search','PART-101');
+  await page.waitForFunction(()=>document.querySelectorAll('.stock-balance tbody tr').length===1);
+  assert.equal(await page.locator('.stock-summary').innerText(),summary);
+  await page.fill('#main-search','');
+  await page.waitForFunction(n=>document.querySelectorAll('.stock-balance tbody tr').length===n,names.length);
+  await page.setViewportSize({width:1280,height:720});
+  await click('.stock-type-field .choice-trigger');
+  await page.locator('.choice-menu [role=option]').filter({hasText:'Дисплеи'}).click();
+  assert.equal(await page.inputValue('#stock-family'),'display');
+  assert.match(await page.locator('.stock-balance tbody tr').first().innerText(),/Дисплей/);
   for(const movements of [true,false]){
     await nav('stock');
     if(movements)await click('[data-action=stock-tab][data-tab=movements]');
@@ -212,7 +229,7 @@ try{
   await page.waitForFunction(()=>document.querySelector('tr[data-action=purchase-detail][data-id=p0]')?.innerText.includes('Заказ №12560 · Получено'));
   assert.match(await partial.innerText(),/Дисплей[\s\S]*Заказ №12560 · Получено/);
   state.transactions.pop();
-  state.purchases[0]=purchase;
+  state.purchases[0]=structuredClone(purchase);
   console.log('Partial delivery, pending repair, received SKU and remaining amount passed');
   const long='Маркировка'+('1234567890'.repeat(7));
   Object.assign(state.stock[0],{name:long,sku:long,location:long,saleKopeks:9876543219,unitCost:9765432198});
@@ -231,13 +248,80 @@ try{
   const overflow=results.filter(r=>r.key.endsWith('-long')&&(r.overflow||r.clipped.length));
   if(overflow.length)console.log('Long values',overflow);
   console.log('Long value layouts',results.length-sizes.length*7,'failures',overflow.length);
+  // An item can still need receiving even after full payment. Conversely,
+  // a complete delivery can still have an outstanding supplier balance.
+  state.purchases=['draft','ordered','partial','received','cancelled'].map((status,i)=>{
+    const item=structuredClone(purchase);
+    Object.assign(item,{id:'proof-'+i,number:1000+i,status});
+    Object.assign(item.lines[0],{quantity:2,unitCost:42000,received:[0,0,1,2,0][i]});
+    return item;
+  });
+  state.transactions.push({kind:'purchase',purchaseId:'proof-1',amount:84000},
+    {kind:'purchase',purchaseId:'proof-2',amount:42000});
+  await page.reload();await nav('purchases');
+  const filters=page.locator('.purchase-toolbar .tab');
+  const positions=()=>filters.evaluateAll(nodes=>nodes.map(el=>{
+    const {x,y,width,height}=el.getBoundingClientRect();return [x,y,width,height];
+  }));
+  const list=page.locator('.purchase-list tbody tr');
+  const ids=()=>list.evaluateAll(rows=>rows.map(r=>Number(r.dataset.id.split('-')[1])));
+  const choose=async status=>{
+    const tab=page.locator('.purchase-toolbar [data-status="'+status+'"]');
+    await tab.press('Enter');
+    assert.equal(await tab.getAttribute('aria-pressed'),'true');
+    assert.ok(await tab.evaluate(el=>document.activeElement===el),'Lost filter focus');
+  };
+  for(const [width,height] of [[1280,720],[390,844],[320,640]]){
+    await page.setViewportSize({width,height});await choose('active');
+    const start=await positions();
+    assert.equal(start.length,6);
+    if(width<=390)assert.ok(start.every(([, ,w,h])=>w>=44&&h>=44));
+    for(const [status,expected] of Object.entries({active:[0,1,2],draft:[0],awaiting:[1,2],received:[3],due:[2,3],all:[0,1,2,3,4]})){
+      await choose(status);assert.deepEqual(await ids(),expected);
+      assert.deepEqual(await positions(),start,'Unstable purchase filters at '+width);
+    }
+    const paint=()=>list.first().evaluate(el=>getComputedStyle(el).backgroundColor);
+    await page.mouse.move(0,0);const normal=await paint();
+    await list.first().hover();const hover=await paint();
+    await list.first().locator('[data-action=purchase-detail]').focus();
+    assert.equal(new Set([normal,hover,await paint()]).size,3);
+    const colors=await list.locator('.badge').evaluateAll(nodes=>nodes.map(el=>{
+      const style=getComputedStyle(el);
+      const luminance=value=>value.match(/\d+/g).slice(0,3).reduce((sum,n,i)=>{
+        const c=Number(n)/255;return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+      },0);
+      const l=luminance(style.backgroundColor),t=luminance(style.color);
+      return {color:style.backgroundColor,contrast:(Math.max(l,t)+.05)/(Math.min(l,t)+.05)};
+    }));
+    assert.ok(colors.every(c=>c.contrast>=4.5),JSON.stringify(colors));
+    assert.equal(new Set(colors.map(c=>c.color)).size,5);
+    if(shots)await page.screenshot({path:join(shots,'purchase-filters-'+width+'.png')});
+    await page.fill('#main-search','З-1001');
+    await page.waitForFunction(()=>document.querySelectorAll('.purchase-list tbody tr').length===1);
+    await choose('due');assert.equal(await list.count(),0);
+    assert.equal(await page.inputValue('#main-search'),'З-1001');
+    await choose('awaiting');assert.deepEqual(await ids(),[1]);
+    await page.fill('#main-search','');
+    await page.waitForFunction(()=>document.querySelectorAll('.purchase-list tbody tr').length===2);
+  }
+  console.log('Purchases: separate receipt and payment filters, search, keyboard, contrast and stable targets passed');
   state.purchases=[];state.stock=[];state.sales=[];state.orders=[];state.movements=[];
+  await page.setViewportSize({width:2560,height:1010});
   await page.reload();
   for(const key of ['purchases','sales','clients','stock','parts']){
     await nav(key);
     if(shots)await page.screenshot({path:join(shots,key+'-empty-2560.png')});
     assert.ok(await page.isVisible('#workspace-view '+(key==='parts'?'.quote-start':'.empty')));
-    if(key==='purchases')await drawer('.empty [data-action=stock-intake]','receipt-empty');
+    if(key==='purchases'){
+      assert.equal(await page.locator('#workspace-view .empty [data-page=parts]').count(),1);
+      assert.equal(await page.locator('#workspace-view .tab,#main-search').count(),0);
+      await drawer('.empty [data-action=stock-intake]','receipt-empty');
+      await page.setViewportSize({width:320,height:640});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(shots)await page.screenshot({path:join(shots,'purchases-empty-320.png')});
+      await drawer('.empty [data-action=stock-intake]','receipt-empty');
+      await page.setViewportSize({width:2560,height:1010});
+    }
   }
   if(shots)await writeFile(join(shots,'positions.json'),JSON.stringify(results,null,2));
   assert.deepEqual(overflow,[]);

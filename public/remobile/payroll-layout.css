@@ -1,0 +1,102 @@
+/* The register always keeps its three columns and total in the same grid.
+   Only longer work and payment ledgers use adaptive multi-line rows. */
+#workspace-view .payroll-layout { min-width:0; }
+#workspace-view .payroll-layout > .page-heading { margin-bottom:8px; }
+#workspace-view .payroll-tabs {
+  display:flex; align-items:end; flex-wrap:wrap; gap:0 22px;
+  margin-bottom:16px; border-bottom:1px solid var(--rule);
+}
+#workspace-view .payroll-tabs button {
+  appearance:none; background:none; border:0; border-bottom:2px solid transparent; border-radius:0;
+  margin-bottom:-1px; padding:0 0 1px; min-height:36px;
+  color:var(--text-muted); font:inherit; font-weight:500; cursor:pointer;
+}
+#workspace-view .payroll-tabs button[aria-pressed=true] { border-color:var(--accent); color:var(--text); }
+#workspace-view .payroll-tabs button:is(:hover,:focus-visible) { color:var(--link); }
+#workspace-view .payroll-tabs button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#workspace-view .payroll-layout .payroll-filters {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:0 0 16px; padding:0;
+}
+#workspace-view .payroll-filters .search-field { --search-width:232px; flex:0 1 232px; min-width:0; }
+#workspace-view .payroll-range { flex:0 1 220px; min-width:0; }
+#workspace-view .payroll-filters > .primary { margin-inline-start:auto; }
+#workspace-view .payroll-layout .payroll-employees { max-height:none; overflow:hidden; }
+#workspace-view .payroll-employees table { width:100%; table-layout:fixed; }
+#workspace-view .payroll-employees th { width:30%; position:static; }
+#workspace-view .payroll-employees th:first-child { width:40%; }
+#workspace-view .payroll-employees :is(td,th) {
+  height:40px; padding-inline:12px; white-space:normal; overflow-wrap:anywhere;
+}
+#workspace-view .payroll-employees tbody .payroll-zero,
+#workspace-view .payroll-statistics tbody tr:not(:last-child) .payroll-zero { color:var(--text-muted); }
+#workspace-view .payroll-employees .report-link {
+  display:inline-block; max-width:100%; min-height:28px; padding:0;
+  text-align:right; font-size:inherit; white-space:normal; overflow-wrap:anywhere;
+}
+#workspace-view .payroll-employees tbody td:has(.report-link) { padding-block:0; }
+#workspace-view .payroll-employees tfoot td,
+#workspace-view .payroll-statistics > .table-scroll:first-child tbody tr:last-child td {
+  border-top:1px solid var(--rule); border-bottom:0; background:var(--table-head); font-weight:500;
+}
+#workspace-view .payroll-layout .payroll-note {
+  margin:8px 0; color:var(--text-muted); font-size:13px; line-height:19px;
+}
+#workspace-view .payroll-detail { margin-top:12px; }
+#workspace-view .payroll-detail summary { width:fit-content; line-height:32px; cursor:pointer; color:var(--link); }
+#workspace-view .payroll-detail summary:hover { text-decoration:underline; }
+#workspace-view .payroll-layout :is(.payroll-review,.payroll-pending,.salary-archive),
+#workspace-view .payroll-statistics > h2 { margin-top:20px; }
+#workspace-view .payroll-layout :is(.payroll-review,.payroll-statistics,.payroll-period-editor) > h2 {
+  margin-bottom:10px; font-size:16px; line-height:22px; font-weight:500;
+}
+#workspace-view .payroll-layout .payroll-period-editor { max-width:760px; padding-top:4px; }
+#workspace-view .payroll-dates { display:flex; align-items:end; flex-wrap:wrap; gap:10px 12px; }
+#workspace-view .payroll-dates .field { flex:0 1 166px; margin:0; min-width:0; }
+#workspace-view .payroll-dates .field:first-child { flex-basis:204px; }
+#workspace-view .payroll-period-editor dl {
+  margin-top:24px; display:grid; grid-template-columns:max-content minmax(0,1fr);
+  gap:12px 24px; border-top:1px solid var(--rule); padding-top:16px; font-size:13px; line-height:20px;
+}
+#workspace-view .payroll-period-editor dt { font-weight:500; }
+#workspace-view .payroll-period-editor dd { color:var(--text-muted); margin:0; }
+@media (max-width:800px) {
+  #workspace-view .payroll-tabs { gap:0 12px; margin-bottom:12px; }
+  #workspace-view .payroll-tabs button { font-size:13px; min-height:44px; }
+  #workspace-view .payroll-layout .payroll-filters { gap:8px; margin-bottom:12px; }
+  #workspace-view .payroll-filters .search-field { flex:1 0 100%; }
+  #workspace-view .payroll-range { flex:1 1 200px; }
+  #workspace-view .payroll-filters .primary { flex:1 1 auto; }
+  #workspace-view .payroll-layout .payroll-employees :is(td,th) { font-size:13px; padding-inline:6px; }
+  #workspace-view .payroll-employees .report-link { min-height:44px; min-width:44px; }
+  #workspace-view .payroll-detail summary { line-height:44px; }
+  #workspace-view .payroll-dates .field { flex:1 1 124px; }
+  #workspace-view .payroll-dates .field:first-child { flex-basis:100%; }
+  #workspace-view .payroll-dates :is(input[type=date],.primary) { width:100%; min-height:44px; }
+}
+@media (max-width:510px) {
+  #workspace-view .payroll-period-editor dl { grid-template-columns:1fr; gap:4px; }
+  #workspace-view .payroll-period-editor dt:not(:first-child) { margin-top:10px; }
+}
+
+@media (max-width:800px) {
+  #workspace-view .payroll-layout > .payroll-filters {
+    display:grid; grid-template-columns:minmax(0,1fr) max-content;
+  }
+  #workspace-view .payroll-filters > .search-field { --search-width:100%; width:100%; grid-column:1/-1; }
+  #workspace-view .payroll-layout .payroll-filters > .primary { order:0; width:auto; }
+  #workspace-view .payroll-range .choice-trigger { width:100%; min-width:0; }
+}
+@media (max-width:374px) {
+  #workspace-view .payroll-tabs { justify-content:space-between; gap:0 4px; }
+  #workspace-view .payroll-tabs button { font-size:12px; }
+  #workspace-view .payroll-layout > .payroll-filters { grid-template-columns: minmax(0,1fr); }
+  #workspace-view .payroll-layout .payroll-filters > .primary { width:100%; }
+}
+
+
+@container workspace-table (width < 600px) {
+  #workspace-view .payroll-statistics > .table-scroll:first-child tbody tr:last-child { background:var(--table-head); }
+  #workspace-view .payroll-statistics > .table-scroll:first-child tbody tr:last-child td { background:transparent; border:0; }
+  #workspace-view .payroll-statistics > .table-scroll:first-child tbody tr:last-child td:first-child {grid-column:1/-1}
+  #workspace-view .payroll-statistics > .table-scroll:first-child tbody tr:last-child td:first-child::before {display:none}
+}

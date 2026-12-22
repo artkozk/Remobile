@@ -11,7 +11,7 @@ const at='2026-03-10T09:00:00Z';
 const text=html=>html.replace(/<[^>]*>/g,'').replace(/\s/g,'');
 const db=openDatabase(':memory:');
 try{
-  const examples=[[1500,'1500₽'],['1 200,50 — 2 300 ₽','1200,50—2300₽'],['500+300','500+300₽'],[0,'0₽'],
+  const examples=[[1500,'1500'],['1 200,50 — 2 300 ₽','1200,50—2300₽'],['500+300','500+300'],[0,'0'],
     [null,null],['=IMPORT(12345)',null],['1200-1500 2000',null],['<i>123</i>',null]];
   db.sqlite.prepare('INSERT INTO remobile_imports VALUES (?,?,?,?,?)').run('run','orders',examples.length,1,at);
   const insert=db.sqlite.prepare('INSERT INTO remobile_legacy VALUES (?,?,?,?,?,?,?,?)');
@@ -27,8 +27,9 @@ try{
   for(const [i,[,expected]] of examples.entries()){
     const o=state.orders.find(row=>row.id==='old-'+i);
     const intake=text(printMarkup(state,o,'intake'));
-    assert.ok(intake.includes('Ориентировочнаястоимостьремонта:'+(expected||'Нетданныхввыгрузке')));
-    assert.match(intake,/Предоплата:Нетданныхввыгрузке/);
+    assert.ok(intake.includes('Ориентировочнаястоимостьремонта:'+(expected??'')+'Ориентировочнаядатаготовности:'));
+    assert.match(intake,/Предоплата:Ориентировочнаястоимостьремонта:/);
+    assert.doesNotMatch(intake,/выгрузке|Предоплата:0/);
     assert.match(intake,/Комплектация:Чехол/);
     assert.doesNotMatch(intake,/PRIVATE|9876|IMPORT/);
     const issue=text(printMarkup(state,o,'package'));
@@ -74,7 +75,7 @@ const orderId=command('order.create',{...sample,repairTotalKopeks:200000,deposit
 const order=()=>state.orders.find(row=>row.id===orderId);
 const print=(kind,options)=>printMarkup(state,order(),kind,'real',undefined,options);
 const intake=print('intake');
-assert.match(text(intake),/Предоплата:1000₽Ориентировочнаястоимостьремонта:2000₽/);
+assert.match(text(intake),/Предоплата:1000,00Ориентировочнаястоимостьремонта:2000,00/);
 command('order.issue',{orderId,finalTotalKopeks:250000,amount:50000,account:'cash',paymentDeferred:true});
 const original=print('package');
 assert.match(text(original),/Остатоккоплате:1000₽/);
@@ -111,5 +112,5 @@ command('order.refund',{orderId:refused,amount:20000,account:'cash'});
 assert.match(refusal({current:true}),/Возвращено·Наличные:700₽Оплаченозавычетомвозвратов:0₽Остатоккоплате:0₽/);
 assert.equal(refusal(),initial);
 command('order.create',sample);
-assert.match(text(printMarkup(state,state.orders[0],'intake')),/Предоплата:0₽Ориентировочнаястоимостьремонта:Согласуемпоследиагностики/);
+assert.match(text(printMarkup(state,state.orders[0],'intake')),/Предоплата:0,00Ориентировочнаястоимостьремонта:Согласуемпоследиагностики/);
 console.log('Archive estimates, advance, deferred settlement, two types of refunds, identity changes and frozen copies verified.');

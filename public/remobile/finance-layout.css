@@ -1,38 +1,57 @@
 /* Keep the same workspace edges as Orders. At large widths use the space
    alongside the list to reconcile figures and show action context. */
 .app-shell:is([data-section=finance],[data-section=payroll],[data-section=reports]) #workspace-view {
-  --link:#1f60dd;
-  --rule:#dfe6f0;
-  --radius-card:10px;
-  --line-finance:#dfe6f0;
-  --small-finance:#50617a;
-  color:#172339;
+  --line-finance:var(--rule);
+  --small-finance:var(--text-muted);
+  color:var(--text);
 }
 #workspace-view .finance-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
 #workspace-view .finance-layout > *, #workspace-view .ledger-aside > * { min-inline-size:0; }
 #workspace-view .ledger-aside small { display:block; font-size:12px; line-height:17px; color:var(--small-finance); }
 #workspace-view .ledger-aside h2 { font-size:15px; line-height:20px; font-weight:500; }
-#workspace-view :is(.salary-start,.payroll-summary,.journal-period,.selection-sums,:where(#report-results) .stats-grid) {
-  border:1px solid var(--line-finance); border-radius:10px; background:var(--surface); margin:0;
+#workspace-view :is(.salary-start,.payroll-summary,.selection-sums,:where(#report-results) .stats-grid) {
+  border:1px solid var(--line-finance); border-radius:4px; background:var(--surface); margin:0;
 }
 #workspace-view .journal-period {
   display:grid; grid-template-columns:max-content minmax(0,1fr);
-  align-items:center; gap:20px; padding:12px 16px; margin-block-end:16px;
-  background:#f7faff;
+  align-items:center; gap:16px; padding:0 0 10px; margin-block-end:12px;
+  margin-block-start:0; border-block-end:1px solid var(--line-finance);
 }
-#workspace-view .period-scope { display:grid; gap:6px; }
+#workspace-view .period-scope {
+  display:grid; grid-template-columns:minmax(0,1fr) max-content; align-items:center; gap:6px 12px;
+}
 #workspace-view .period-scope h2 { font-size:15px; line-height:20px; font-weight:500; margin:0; }
 #workspace-view .period-scope .period-controls { display:flex; flex-wrap:wrap; gap:8px; }
+#workspace-view .period-scope .period-controls .choice-trigger { color:var(--link); min-block-size:30px; }
+#workspace-view .ledger-shortcuts {
+  grid-column:1/-1; grid-row:2;
+  display:flex; align-items:stretch; gap:0; border-radius:var(--radius);
+}
+#workspace-view .ledger-shortcuts .btn {
+  flex:1 0 auto; padding:4px 10px; min-block-size:32px; border-radius:0;
+  color:#224268; border:1px solid #b2c4dd; font:500 13px/18px var(--font); white-space:nowrap;
+}
+#workspace-view .ledger-shortcuts .btn + .btn { margin-inline-start:-1px; }
+#workspace-view .ledger-shortcuts .btn:first-child { border-radius:var(--radius) 0 0 var(--radius); }
+#workspace-view .ledger-shortcuts .btn:last-child { border-radius:0 var(--radius) var(--radius) 0; }
+#workspace-view .ledger-shortcuts .btn:is(:hover,:focus-visible) {
+  position:relative; z-index:1; color:#104697; background:#dcecff; border-color:#4b88e7;
+}
+#workspace-view .ledger-shortcuts .btn[aria-pressed=true] {
+  position:relative; z-index:1; color:white; background:var(--accent); border-color:var(--accent);
+}
+#workspace-view .ledger-shortcuts .btn[aria-pressed=true]:hover { background:var(--accent-hover); }
+#workspace-view .ledger-shortcuts .btn:focus-visible { z-index:2; }
 #workspace-view .journal-period :is(.ledger-note,.report-status) { margin:0; }
 #workspace-view .journal-period .period-sums { min-inline-size:0; }
-#workspace-view .journal-period .stats-grid { background:transparent; }
+#workspace-view .journal-period .stats-grid { background:var(--surface); }
 #workspace-view .journal-period .stat-value { font-variant-numeric:tabular-nums; }
 #workspace-view .journal-period:has(#finance-from) { grid-template-columns:minmax(0,1fr); gap:8px; }
 #workspace-view .journal-period:has(#finance-from) .period-scope { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
 #workspace-view .selection-sums { padding:10px 14px; }
 #workspace-view .period-sums .stats-grid { margin:0; border:0; }
-#workspace-view .period-sums .stat-card { justify-content:space-between; gap:3px; padding:6px 12px; }
-#workspace-view .period-sums .stat-card:first-child { padding-inline-start:0; }
+#workspace-view .period-sums .stat-card { justify-content:space-between; gap:4px; padding:4px 12px; }
+#workspace-view .journal-period .period-sums .stat-card { padding:8px 12px; }
 #workspace-view .period-sums .stat-card:last-child .stat-value { color:var(--link); }
 #workspace-view :is(.period-sums,:where(#report-results)) .stat-value { font-size:18px; font-weight:500; }
 #workspace-view :is(.period-sums,:where(#report-results)) .stat-label { color:var(--small-finance); font-size:13px; }
@@ -42,7 +61,11 @@
 #workspace-view .selection-sums b { font-weight:500; color:var(--text); font-variant-numeric:tabular-nums; }
 #workspace-view .selection-sums strong { font-weight:500; }
 #workspace-view .ledger-aside .ledger-note { margin:6px 0 0; }
-#workspace-view .period-sums .stat-card:hover,#report-results .stat-card:hover { background:#f6f9ff; }
+#workspace-view .period-sums .stat-card:hover,#report-results .stat-card:hover { background:var(--hover); }
+#workspace-view .journal-period .period-sums .stat-card:is(:hover,:focus-within) {
+  background:#e1eeff; box-shadow:inset 0 -2px var(--accent);
+}
+#workspace-view .journal-period .stat-card:is(:hover,:focus-within) :is(.stat-label,.report-link) { color:#104697; }
 :is(#transaction-list,.journal-period,.payroll-layout,#report-results,#drawer .report-lines) .report-link {
   text-decoration:none; font-weight:500; color:var(--link);
 }
@@ -51,26 +74,30 @@
 }
 :is(.journal-period,#report-results) .stat-value .report-link { color:inherit; font-weight:inherit; }
 #workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) .table-scroll {
-  border-radius:10px; border:1px solid var(--line-finance);
+  border-radius:4px; border:1px solid var(--line-finance);
   max-block-size:max(315px,calc(100dvh - 260px));
 }
 #workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) :is(td,th) {
-  padding:7px 10px; font-size:13px; line-height:18px; color:#172339; border-color:var(--line-finance); vertical-align:middle;
+  padding:7px 12px; font-size:13px; line-height:18px; color:var(--text); border-color:var(--line-finance); vertical-align:middle;
 }
 #workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) th {
-  font-weight:500; color:#455571; background:#f6f8fc; block-size:39px;
+  font-weight:500; color:var(--reference-ink); background:var(--table-head); block-size:40px; padding-block:2px; line-height:16px;
 }
 #workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) :is(th,td).money {
   text-align:right; font-variant-numeric:tabular-nums;
 }
-#workspace-view .movement-list :is(td,th) { block-size:41px; }
+#workspace-view .movement-list td { block-size:40px; }
+@container workspace-table (width >= 910px) {
+  #workspace-view :is(.movement-list,.payroll-layout) :is(td,th):first-child { padding-inline-start:15px; }
+  #workspace-view :is(.movement-list,.payroll-layout) .money:last-child { padding-inline-end:20px; }
+}
 #workspace-view .movement-list td { overflow-wrap:anywhere; }
 #workspace-view .movement-list .move-date, #workspace-view .movement-list .move-source { color:var(--small-finance); }
 #workspace-view .movement-list td.positive { color:#14724b; }
 #workspace-view .movement-list td.negative { color:#bc3641; }
 #workspace-view .movement-list .move-action { text-align:right; }
 #transaction-list .movement-list tr[data-action] { cursor:pointer; }
-#transaction-list .movement-list tr[data-action]:is(:hover,:focus-within) td { background:#f3f7ff; }
+#transaction-list .movement-list tr[data-action]:is(:hover,:focus-within) td { background:#e1eeff; }
 #transaction-list .tx-open {
   display:block; font:inherit; font-variant-numeric:tabular-nums; color:inherit;
   background:none; border:0; text-align:start; padding:0; min-height:24px;
@@ -89,7 +116,7 @@
 #drawer .drawer-footer .btn[form="finance-reverse-form"]:is(:hover,:focus-visible) { background:#92202c; }
 #drawer:has(.transaction-info) {
   --drawer-offset:0px;
-  inset:0; margin:auto; border:0; border-radius:10px; block-size:fit-content;
+  inset:0; margin:auto; border:0; border-radius:4px; block-size:fit-content;
   max-block-size:calc(100dvh - 24px); max-inline-size:calc(100vw - 24px); inline-size:520px;
 }
 #drawer:has(.transaction-info) #drawer-body { block-size:auto; max-block-size:inherit; }
@@ -103,13 +130,13 @@
 #drawer .transaction-info .tx-money,#drawer .transaction-info dl > div {
   display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:4px 12px;
 }
-#drawer .transaction-info .tx-money { font-size:16px; border-bottom:1px solid #dfe6f0; padding-block-end:12px; }
+#drawer .transaction-info .tx-money { font-size:16px; border-bottom:1px solid var(--rule); padding-block-end:12px; }
 #drawer .transaction-info .tx-money strong { font-size:22px; font-weight:500; line-height:28px; }
 #drawer .transaction-info .positive { color:#14724b; }
 #drawer .transaction-info .negative { color:#b02736; }
 #drawer .transaction-info dl { display:grid; gap:10px; }
 #drawer .transaction-info dl:not(:has(dt)) { display:none; }
-#drawer .transaction-info dt,#drawer .transaction-info p { color:#50617a; }
+#drawer .transaction-info dt,#drawer .transaction-info p { color:var(--text-muted); }
 #drawer .transaction-info dd { margin-inline-start:auto; font-variant-numeric:tabular-nums; text-align:end; }
 #drawer .transaction-info h3 { font-weight:500; font-size:16px; }
 #drawer .transaction-info :is(.report-link,.btn) { justify-self:start; }
@@ -128,7 +155,7 @@
 #workspace-view .employee-dues > summary { color:var(--link); padding-block:6px; cursor:pointer; font-weight:500; }
 #workspace-view .employee-dues .picker-row { padding-block:7px; }
 #workspace-view .payroll-summary .summary-row span { color:var(--small-finance); font-size:13px; }
-#workspace-view .payroll-summary .summary-row.total { background:#edf4ff; }
+#workspace-view .payroll-summary .summary-row.total { background:var(--hover); }
 #workspace-view .payroll-summary .summary-row strong { font-weight:500; }
 @media (min-width:1320px) {
   #workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) td { font-size:14px; }
@@ -138,7 +165,7 @@
   #workspace-view .payroll-layout td, #workspace-view .movement-list td { font-size:14px; }
 }
 #workspace-view .payroll-summary .analytics-note { padding:6px 12px; }
-#workspace-view .payroll-summary .analytics-note strong { color:#172339; font-weight:500; margin-inline-end:10px; white-space:nowrap; }
+#workspace-view .payroll-summary .analytics-note strong { color:var(--text); font-weight:500; margin-inline-end:10px; white-space:nowrap; }
 #workspace-view .payroll-layout .finance-layout:not(:has(.ledger-aside)) { grid-template-columns:minmax(0,1fr); }
 #workspace-view .payroll-layout .payroll-lines:empty { display:none; }
 #workspace-view .payroll-layout .payroll-lines:empty + .payroll-pending { margin-block-start:0; }
@@ -146,150 +173,127 @@
 #workspace-view .payroll-layout :is(.panel,.salary-archive) .table-scroll {
   block-size:auto; max-block-size:none; overflow:visible;
 }
-#workspace-view .payroll-layout .table-scroll th:first-child { border-start-start-radius:10px; }
-#workspace-view .payroll-layout .table-scroll th:last-child { border-start-end-radius:10px; }
+#workspace-view .payroll-layout .table-scroll th:first-child { border-start-start-radius:4px; }
+#workspace-view .payroll-layout .table-scroll th:last-child { border-start-end-radius:4px; }
+#workspace-view .payroll-pending .panel-heading .muted {
+  padding:0; background:transparent; color:var(--small-finance); font-size:13px;
+}
+#workspace-view .payroll-layout :is(.salary-archive,.payroll-pending,.payroll-lines) .btn.action-link {
+  border-color:transparent; background:transparent; color:var(--link);
+}
+#workspace-view .payroll-layout :is(.salary-archive,.payroll-pending,.payroll-lines) .btn.action-link:is(:hover,:focus-visible) {
+  text-decoration:underline; text-underline-offset:2px; background:var(--hover);
+}
+@container workspace-table (width >= 600px) {
+  #workspace-view .payroll-pending td:last-child { width:1%; text-align:end; }
+  #workspace-view .payroll-pending td:first-child { width:15%; }
+}
 #workspace-view .payroll-lines td.payable { font-weight:500; }
 #workspace-view .payroll-lines .cell-sub { line-height:17px; font-size:12px; }
 #workspace-view .payroll-lines .btn { padding-inline:8px; }
-#workspace-view #report-results .stats-grid { margin-block-end:14px; }
-#workspace-view #report-results .stat-card { padding:9px 14px; gap:3px; }
+#workspace-view #report-results .stats-grid { margin-block-end:16px; }
+#workspace-view #report-results .stat-card { padding:8px 12px; gap:4px; }
 #workspace-view #report-results .stat-sub { color:var(--small-finance); font-size:12px; line-height:16px; }
 #workspace-view #report-results .report-status:empty { display:none; }
-#workspace-view #report-results .analytics-note { line-height:1.45; }
-/* Balance and reconciliation belong together. The journal lives on its own tab.
-   Use two independent touch targets and a single set of transaction actions. */
-#workspace-view .cash-workspace {
-  --cash-accent:var(--accent);
-  --cash-active:#edf4ff;
-  --cash-ink:#172339;
-  --cash-sub:#50617a;
-  color:var(--cash-ink); font-size:14px; line-height:20px;
+#workspace-view #report-results .analytics-note { line-height:18px; max-inline-size:105ch; }
+#workspace-view :is(#report-results,.journal-period) .stat-card:focus-within {
+  outline:2px solid var(--link); outline-offset:-2px;
 }
-#workspace-view .cash-desk { max-inline-size:1240px; }
+/* One desk, two balances. A selected row supplies all three operations.
+   Reconciliation is scoped to the same selection and never reads the archive. */
+#workspace-view .cash-workspace { color:var(--text); font:400 14px/20px var(--font); }
+#workspace-view .cash-desk { max-inline-size:508px; }
 #workspace-view .cash-board {
-  display:grid; grid-template-columns:minmax(0,0.87fr) minmax(0,1.13fr);
-  align-items:start; gap:clamp(24px,4vw,64px); padding-block-start:12px;
+  background:var(--surface); padding:16px; border:1px solid #99bff6;
+  border-radius:var(--radius); min-inline-size:0;
+}
+#workspace-view #cash-heading {
+  margin:0 0 12px; font:500 17px/22px var(--font); overflow-wrap:anywhere;
 }
 #workspace-view .cash-workspace .cash-balances {
-  display:grid; grid-template-columns:minmax(0,1fr); gap:12px;
+  display:grid; grid-template-columns:minmax(0,1fr); gap:0;
   margin:0; border:0; background:none; padding:0;
 }
 #workspace-view .cash-workspace .cash-balances > div {
-  padding:0; margin:0; min-inline-size:0; grid-column:1;
-  background:none; color:inherit; border:0; font-size:14px;
+  display:flex; flex-flow:row wrap; gap:0 8px; align-items:center;
+  padding:0 10px; min-inline-size:0; grid-column:1; position:relative;
+  background:none; color:inherit; border:0; font-size:14px; min-block-size:40px;
 }
 #workspace-view .cash-workspace dd {
-  margin:0; color:inherit; font-weight:500; text-align:right;
+  margin:0 0 0 auto; color:inherit; font-weight:500; text-align:end;
   font-variant-numeric:tabular-nums; overflow-wrap:anywhere; line-height:1.28;
 }
-#workspace-view .cash-workspace .cash-balances .cash-total {
-  display:grid; gap:4px; padding-block:4px 12px; color:var(--cash-sub);
-}
-#workspace-view .cash-workspace .cash-total dd {
-  font-size:36px; line-height:1.18; letter-spacing:-.02em; text-align:left; color:var(--cash-ink);
-}
-#workspace-view .cash-workspace .cash-balances .cash-account {
-  display:flex; flex-flow:row wrap; justify-content:space-between; gap:0 12px;
-  align-items:center; position:relative; border:1px solid var(--line-finance); border-radius:10px;
-  padding:12px 20px; transition:background-color .14s,border-color .14s;
-}
+#workspace-view .cash-account dd { font-size:16px; min-inline-size:0; }
 #workspace-view .cash-account .cash-select {
-  display:flex; align-items:center; gap:12px; min-block-size:44px;
-  padding:0; font:inherit; font-weight:500; color:inherit; text-align:start;
-  background:none; border:none; cursor:pointer;
+  display:flex; align-items:center; gap:8px; min-block-size:40px; padding:0;
+  font:inherit; text-align:start; background:none; border:0; color:inherit; cursor:pointer;
 }
-#workspace-view .cash-account .cash-select::after { content:''; position:absolute; inset:0; border-radius:10px; }
-#workspace-view .cash-account .cash-select .icon { width:24px; height:24px; color:var(--cash-sub); stroke-width:1.6; }
+#workspace-view .cash-account .cash-select::before {
+  content:''; flex:none; height:14px; width:14px; box-sizing:border-box;
+  background:white; border:1px solid #768aa6; border-radius:50%;
+}
+#workspace-view .cash-account .cash-select::after { content:''; position:absolute; inset:0; border-radius:var(--radius); }
 #workspace-view .cash-account .cash-select:focus-visible { outline:none; }
-#workspace-view .cash-account .cash-select:focus-visible::after { outline:2px solid var(--cash-accent); outline-offset:3px; }
-#workspace-view .cash-account dd { margin-inline-start:auto; font-size:20px; min-inline-size:0; }
-#workspace-view .cash-workspace .cash-balances .cash-account:hover { border-color:#9bb8f2; }
+#workspace-view .cash-account .cash-select:focus-visible::after { outline:2px solid var(--focus); outline-offset:1px; }
+#workspace-view .cash-workspace .cash-balances .cash-account { border-radius:var(--radius); }
+#workspace-view .cash-workspace .cash-balances .cash-account:hover { background:#edf4ff; }
 #workspace-view .cash-workspace .cash-balances .cash-account:has([aria-pressed=true]) {
-  background:var(--cash-active); border-color:var(--cash-accent);
+  background:#e1eeff; color:#104697;
 }
-#workspace-view .cash-account .cash-select[aria-pressed=true],
-#workspace-view .cash-account .cash-select[aria-pressed=true] .icon { color:#154faf; }
-#workspace-view #cash-panel {
-  background:white; padding:24px 28px; border:1px solid var(--line-finance); border-radius:10px; min-inline-size:0;
+#workspace-view .cash-account .cash-select[aria-pressed=true]::before { border:4px solid var(--accent); }
+#workspace-view .cash-workspace .cash-balances .cash-total {
+  border-block-start:1px solid var(--rule); margin-block-start:4px; padding-block-start:4px; font-weight:500;
 }
-#workspace-view #cash-panel h2 {
-  display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px;
-  font-size:18px; font-weight:500; line-height:26px; margin:0;
-}
-#workspace-view #cash-heading strong { font-weight:500; font-size:21px; font-variant-numeric:tabular-nums; }
-#workspace-view #cash-heading span { color:var(--cash-sub); }
+#workspace-view .cash-total small { display:inline; color:var(--text-muted); font:400 13px/18px var(--font); }
+#workspace-view .cash-workspace .cash-total dd { font:500 20px/26px var(--font); font-variant-numeric:tabular-nums; }
 #workspace-view .cash-workspace .cash-actions {
-  display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:16px 0 10px;
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0 8px;
 }
-#workspace-view .cash-workspace .btn {
-  min-block-size:40px; border-radius:8px; padding-inline:16px; font-size:14px;
-  font-weight:500; gap:8px;
+#workspace-view .cash-workspace .cash-actions .btn {
+  min-block-size:36px; border-radius:var(--radius); padding-inline:4px; font-size:14px; font-weight:500; gap:8px;
 }
-#workspace-view .cash-workspace .cash-actions .btn { flex:1 1 auto; border-radius:6px; }
-#workspace-view .cash-workspace .cash-actions .btn:not(.primary) { border-color:var(--line-finance); color:var(--cash-ink); }
-#workspace-view .cash-workspace .cash-actions .btn:not(.primary):hover { color:var(--cash-accent); border-color:#9bb8f2; }
-#workspace-view .cash-workspace .cash-actions .primary { background:var(--cash-accent); border-color:var(--cash-accent); color:white; }
-#workspace-view .cash-workspace .cash-actions .primary:hover { background:#184eb9; }
-#workspace-view .cash-workspace .btn .icon { width:18px; height:18px; stroke-width:1.7; }
-#workspace-view .cash-workspace .cash-link { color:var(--cash-accent); padding-inline:4px; gap:4px; }
-#workspace-view .cash-workspace .cash-link:hover { background:var(--cash-active); }
-#workspace-view .cash-check { margin:0; }
-#workspace-view .cash-check dd { margin-inline-start:auto; }
+#workspace-view .cash-workspace .btn .icon { width:16px; height:16px; stroke-width:2; }
+#workspace-view .cash-actions .cash-up { transform:rotate(-90deg); }
+#workspace-view .cash-actions .cash-down { transform:rotate(90deg); }
+#workspace-view .cash-workspace .cash-link { color:var(--link); padding-inline:4px; gap:4px; font-size:13px; }
+#workspace-view .cash-workspace .cash-link:hover { background:var(--active-bg); }
+#workspace-view .cash-check { margin:0; font-size:13px; }
 #workspace-view .cash-check > div {
-  display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between;
-  column-gap:12px; min-block-size:36px; padding-block:8px;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0 8px; min-block-size:32px;
 }
-#workspace-view .cash-check dt { color:var(--cash-sub); }
-#workspace-view .cash-check .cash-opening { align-items:center; padding-block:2px; min-block-size:44px; }
-#workspace-view .cash-check .cash-link { min-block-size:34px; }
-@media (min-width:981px) {
-  #workspace-view .cash-check, #workspace-view .cash-workspace .cash-balances > div { font-size:15px; line-height:22px; }
-  #workspace-view .cash-check dd { font-size:16px; }
-  #workspace-view .cash-check .cash-opening span { font-size:15px; }
-  #workspace-view #cash-panel p { font-size:14px; line-height:20px; }
+#workspace-view .cash-check dt,#workspace-view .cash-reconcile small { color:var(--text-muted); }
+#workspace-view .cash-check .cash-opening { min-block-size:40px; }
+#workspace-view .cash-opening small { display:block; font-size:12px; }
+#workspace-view .cash-opening dd { display:flex; align-items:center; gap:4px 8px; flex-wrap:wrap; }
+#workspace-view .cash-opening dd span { color:var(--text-muted); font-weight:400; }
+#workspace-view .cash-reconcile { font:400 13px/18px var(--font); }
+#workspace-view .cash-reconcile summary { cursor:pointer; padding-block:6px; color:var(--link); }
+#workspace-view .cash-reconcile summary:hover { text-decoration:underline; }
+@media (width <= 760px), (pointer:coarse) {
+  #workspace-view .cash-workspace .cash-actions .btn,
+  #workspace-view .cash-workspace .cash-link, #workspace-view .cash-account .cash-select { min-block-size:44px; }
+  #workspace-view .cash-reconcile summary { padding-block:12px; }
 }
-
-#workspace-view .cash-opening small { display:block; font-size:13px; }
-#workspace-view .cash-opening dd { display:flex; align-items:center; gap:4px 12px; flex-wrap:wrap; }
-#workspace-view .cash-opening dd span { color:var(--cash-sub); font-weight:400; }
-#workspace-view #cash-panel p {
-  margin:6px 0 2px; padding-block-start:14px; color:var(--cash-sub);
-  border-top:1px solid var(--line-finance);
-}
-#workspace-view .cash-turnover dt { color:var(--cash-ink); }
-@media (max-width:980px) {
-  #workspace-view .cash-board { grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr); gap:20px; }
-  #workspace-view .cash-workspace .cash-balances .cash-account { padding:8px 12px; }
-  #workspace-view .cash-workspace .cash-account dd { font-size:17px; }
-  #workspace-view #cash-panel { padding:20px; }
-  #workspace-view #cash-panel p { font-size:13px; line-height:18px; }
-  #workspace-view .cash-workspace .btn { padding-inline:10px; }
-  #workspace-view .cash-account .cash-select { gap:8px; }
-}
-@media (max-width:820px) {
-  #workspace-view .cash-board { grid-template-columns:minmax(0,1fr); gap:24px; padding-block-start:4px; }
-  #workspace-view .cash-workspace .cash-balances { gap:8px; }
-  #workspace-view .cash-workspace .cash-balances .cash-total { padding-block:0 6px; }
-  #workspace-view .cash-workspace .cash-total dd { font-size:32px; }
-  #workspace-view .cash-workspace .cash-account dd { font-size:18px; }
-  #workspace-view .cash-workspace .btn, #workspace-view .cash-check .cash-link { min-block-size:44px; }
-  #workspace-view .cash-workspace .cash-link { font-size:13px; padding-inline:0; }
-  #workspace-view #cash-panel { padding:0; border:none; }
-  #workspace-view .cash-workspace .cash-actions { margin:12px 0; }
-  #workspace-view .cash-workspace .cash-actions .btn { padding-inline:8px; gap:6px; }
-  #workspace-view .cash-check .cash-opening { padding-block:0; }
-  #workspace-view .cash-opening dd { gap:8px; }
-}
-@media (max-width:410px) {
-  #workspace-view .cash-workspace .cash-actions .btn .icon { display:none; }
-  #workspace-view .cash-workspace .cash-actions .btn { padding-inline:6px; }
+@media (width <= 510px) {
+  #workspace-view .cash-board { padding:12px; }
+  #workspace-view .cash-workspace .cash-balances > div { padding-inline:6px; font-size:13px; }
+  #workspace-view .cash-workspace .cash-total dd { font-size:18px; }
+  #workspace-view .cash-workspace .cash-actions { gap:4px; }
+  #workspace-view .cash-workspace .cash-actions .btn { padding-inline:2px; font-size:13px; gap:4px; }
   #workspace-view .cash-opening:has(.cash-link) dd { flex-basis:100%; justify-content:space-between; }
+}
+@media (width <= 370px) {
+  #workspace-view .cash-workspace .cash-actions .btn .icon { width:13px; height:13px; }
+  #workspace-view .cash-workspace .cash-actions .btn { gap:2px; }
+  #workspace-view .cash-account .cash-select { gap:4px; }
+  #workspace-view .cash-account dd { font-size:14px; }
+  #workspace-view .cash-total small { display:block; font-size:12px; }
 }
 #drawer:has(#finance-transfer-form,#finance-expense-form,#finance-contribution-form,#finance-reverse-form) {
   inline-size:min(100%,520px);
 }
 #drawer #finance-transfer-form .analytics-note {
-  padding:10px 12px; color:#334963; background:#f4f7fb; border-radius:6px; margin-block:14px 0;
+  padding:10px 12px; color:#334963; background:#f4f7fb; border-radius:4px; margin-block:14px 0;
 }
 @media (max-width:760px) {
   #drawer:has(#finance-transfer-form,#finance-expense-form,#finance-contribution-form,#finance-reverse-form,#payroll-form,#payroll-payment-form) :is(input:not([type=hidden]),.choice-trigger,.btn,.icon-button) {
@@ -299,9 +303,9 @@
 @media (min-width:1100px) {
   #workspace-view .movement-list table { table-layout:auto; }
   #workspace-view .movement-list .move-doc { width:23%; }
-  #workspace-view .movement-list .move-category { width:20%; }
+  #workspace-view .movement-list .move-category { width:18%; }
   #workspace-view .movement-list .move-source { width:10%; }
-  #workspace-view .movement-list .move-who { width:15%; }
+  #workspace-view .movement-list .move-who { width:17%; }
   #workspace-view .movement-list .move-date { width:14%; font-variant-numeric:tabular-nums; white-space:nowrap; }
   #workspace-view .movement-list td.money { width:11%; }
   #workspace-view .movement-list :is(.move-action,.move-account) { white-space:nowrap; }
@@ -317,7 +321,7 @@
   #report-results .report-table tbody { display:table-row-group; }
   #report-results .report-table tbody tr { display:table-row; }
   #report-results .report-cell-label { display:none; }
-  #workspace-view #report-results .report-table :is(td,th) { padding-inline:7px; border-bottom:1px solid var(--line-finance); block-size:42px; }
+  #workspace-view #report-results .report-table :is(td,th) { padding-inline:7px; border-bottom:1px solid var(--line-finance); block-size:40px; }
   #workspace-view #report-results .report-table th.numeric { text-align:right; }
   #workspace-view #report-results .report-table th:nth-last-child(-n+2) { white-space:normal; }
   #workspace-view #report-results .report-table td { min-inline-size:0; white-space:normal; overflow-wrap:normal; }
@@ -350,7 +354,7 @@
     display:flex; flex-direction:row; flex-wrap:wrap; align-items:baseline; justify-content:space-between;
     padding:11px 16px; gap:4px 12px; border-inline-start:none; border-block-end:1px solid var(--line-finance);
   }
-  #workspace-view .payroll-summary .summary-row.total { border-radius:8px 8px 0 0; }
+  #workspace-view .payroll-summary .summary-row.total { border-radius:3px 3px 0 0; }
   #workspace-view .payroll-summary .analytics-note { border-block-start:0; padding:10px 16px; }
   #workspace-view .selection-sums { display:block; }
   #workspace-view .selection-sums > div { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin:12px 0; }
@@ -381,17 +385,22 @@
   #workspace-view :is(.movement-list,.payroll-lines) .money { white-space:normal; overflow-wrap:anywhere; }
 }
 @media (761px <= width < 1580px) {
-  #workspace-view .selection-sums { display:grid; grid-template-columns:minmax(115px,140px) minmax(0,1fr); align-items:baseline; gap:3px 14px; }
+  #workspace-view .selection-sums { display:grid; grid-template-columns:112px minmax(0,1fr); align-items:baseline; gap:4px 16px; }
   #workspace-view .selection-sums h2 { grid-column:1; grid-row:1; font-weight:500; }
-  #workspace-view .selection-sums > div { grid-column:2; display:grid; grid-template-columns: minmax(135px,175px) minmax(0,235px) minmax(0,210px); gap:4px 16px; }
+  #workspace-view .selection-sums > div { grid-column:2; display:grid; grid-template-columns: minmax(132px,164px) minmax(0,194px) minmax(0,180px); gap:4px 20px; }
   #workspace-view .selection-sums span { justify-content:space-between; gap:0 6px; }
   #workspace-view .selection-sums b { text-align:end; overflow-wrap:anywhere; margin-inline-start:auto; }
   #workspace-view .selection-sums small { grid-column:1/-1; }
 }
 @media (max-width:760px) {
   #workspace-view .journal-filters { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }
-  #workspace-view .journal-period { padding:8px 10px 6px; margin-block-end:12px; }
+  #workspace-view .journal-period { padding:0 0 8px; margin-block-end:12px; }
   #workspace-view .period-scope { gap:8px; justify-content:space-between; }
+  #workspace-view .ledger-shortcuts { order:1; flex:1 1 270px; }
+  #workspace-view .ledger-shortcuts .btn { padding-inline:6px; min-block-size:44px; }
+  #workspace-view .journal-period .period-sums .stat-card { padding:4px 8px; gap:2px; min-block-size:44px; }
+  #workspace-view .journal-period .period-sums .stats-grid { margin:0; }
+  #workspace-view .journal-period .period-sums .stat-value .report-link { display:block; line-height:20px; }
   #workspace-view .period-scope .period-controls:has(#finance-from) {
     display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;
   }
@@ -419,10 +428,11 @@
   #workspace-view .ledger-aside small { font-size:12px; }
   #workspace-view :is(.finance-layout,.payroll-layout,:where(#report-results)) .table-scroll { max-block-size:none; }
   #workspace-view .payroll-summary .summary-row { gap:3px; padding:6px 10px; }
-  #workspace-view .payroll-summary .summary-row.total { flex-direction:row; justify-content:space-between; align-items:center; flex-wrap:wrap; border-radius:8px 8px 0 0; }
+  #workspace-view .payroll-summary .summary-row.total { flex-direction:row; justify-content:space-between; align-items:center; flex-wrap:wrap; border-radius:3px 3px 0 0; }
   #workspace-view .payroll-summary .summary-row strong { font-size:16px; }
   #workspace-view .employee-dues summary { min-block-size:44px; line-height:32px; }
-  .app-shell:is([data-section=finance],[data-section=reports],[data-section=payroll]) #workspace-view :is(.btn,.report-link,.choice-trigger,#main-search) { min-inline-size:44px; min-block-size:44px; }
+  /* The entire metric is the tap target. Adding another 44px to its number pushes the journal below the fold. */
+  .app-shell:is([data-section=finance],[data-section=reports],[data-section=payroll]) #workspace-view :is(.btn,.report-link:not(.journal-period .report-value),.choice-trigger,#main-search) { min-inline-size:44px; min-block-size:44px; }
   #workspace-view #report-results .stat-card { padding:6px 10px; gap:2px; }
   #workspace-view #report-results .stat-card .report-link,#workspace-view .journal-period .period-sums .report-link { min-block-size:0; text-align:start; }
   #workspace-view #report-results .stat-sub { line-height:15px; }
@@ -498,4 +508,94 @@
 @media (max-width:384px) {
   #workspace-view .payroll-layout > .table-toolbar { display:flex; flex-wrap:wrap; gap:8px; }
   #workspace-view .payroll-layout > .table-toolbar .search-field { flex-basis:100%; min-inline-size:0; max-inline-size:none; }
+}
+
+/* The first screen is an order queue and a shift summary. Columns continue
+   to line up when the order number, status or device wraps. */
+.management-overview .shift-board { gap:16px 24px; }
+.management-overview .shift-panel {
+  background:var(--surface); border:0; border-radius:0; padding:0;
+}
+.management-overview .shift-panel:not(.work-queue) { padding-block-start:12px; border-block-start:1px solid var(--rule); }
+.management-overview .shift-head { min-height:32px; margin-block-end:8px; }
+.management-overview .shift-head h2 { font-size:16px; line-height:22px; letter-spacing:0; }
+.management-overview .shift-board:not(:has(.work-queue)) :is(#month-overview,.shift-balances,.shift-load) { margin-top:0; }
+.management-overview .shift-board:not(:has(.work-queue)) { row-gap:0; }
+.management-overview .shift-board:not(:has(.work-queue)) .shift-panel { padding-block-end:16px; }
+.management-overview .shift-day small { white-space:nowrap; }
+.management-overview .work-queue {
+  --queue-columns:minmax(108px,15%) minmax(0,1fr) minmax(132px,21%) minmax(128px,18%) 14px;
+}
+.management-overview .queue-columns { display:none; }
+.management-overview .queue-order { font:400 13px/18px var(--font); min-block-size:48px; border-radius:0; }
+.management-overview .queue-stage .badge.order-status {
+  min-block-size:22px; padding:3.5px 10px; font:500 12px/15px var(--font); border-radius:var(--radius-status);
+}
+@container shift-queue (560px <= width < 680px) {
+  .management-overview .queue-order { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:4px 12px; }
+  .management-overview .queue-device { grid-column:1; grid-row:2; }
+  .management-overview .queue-stage { text-align:end; }
+  .management-overview .queue-order .icon { display:none; }
+}
+@container shift-queue (width >= 680px) {
+  .management-overview :is(.queue-columns,.queue-order) {
+    display:grid; grid-template-columns:var(--queue-columns); align-items:center;
+    padding:7px 12px 7px 15px; column-gap:12px; border-inline:1px solid var(--rule);
+  }
+  .management-overview .queue-columns {
+    min-block-size:40px; background:var(--table-head); border:1px solid var(--rule); border-radius:4px 4px 0 0;
+    font:500 13px/18px var(--font); color:var(--reference-ink);
+  }
+  .management-overview .queue-columns span:last-child { text-align:end; }
+  .management-overview .queue-stage { text-align:start; }
+  .management-overview .work-queue ul:last-child li:last-child .queue-order {
+    border-block-end:1px solid var(--rule); border-radius:0 0 4px 4px;
+  }
+}
+.management-overview .shift-distribution { gap:16px; }
+.management-overview .shift-ring { max-inline-size:140px; }
+.management-overview .shift-stage,.management-overview .shift-member {
+  padding:4px 8px; border-radius:4px; font-size:13px;
+}
+.management-overview .shift-stage { min-block-size:36px; gap:8px; }
+.management-overview .shift-member { grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; }
+.management-overview .shift-share { grid-column:1/-1; height:4px; background:var(--table-head); }
+.management-overview .shift-share i { background:var(--accent); }
+.management-overview .shift-ring strong { font-size:26px; line-height:32px; letter-spacing:0; }
+.management-overview .shift-stage strong { font-size:14px; }
+.management-overview .shift-board :is(.shift-stage,.shift-ring circle[class]) { --sector:var(--tone-bg); }
+.management-overview .shift-balance { padding:8px 0; gap:4px 12px; font-size:13px; }
+.management-overview .shift-balance :is(strong,.money) {
+  font:500 20px/26px var(--font); letter-spacing:0; font-variant-numeric:tabular-nums;
+}
+.management-overview .shift-panel .report-value { font-variant-numeric:tabular-nums; }
+.management-overview #month-overview .report-value { font-size:18px; letter-spacing:0; line-height:24px; }
+.management-overview :is(.shift-balance,button.shift-member,.shift-stage):is(:hover,:focus-visible) { background:var(--hover); }
+/* Let a short queue share its row with the status breakdown on a wide desk.
+   The month stays at full width when the queue is empty. */
+@container shift (width >= 1620px) {
+  .management-overview .shift-board:has(.work-queue) {
+    grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,1fr));
+    grid-template-areas:"alert alert stages" "months load balance";
+  }
+  .management-overview .shift-board:has(.work-queue) .shift-stages { padding-block-start:0; border-top:0; }
+  .management-overview .shift-board:has(.work-queue) #month-overview { display:block; }
+  .management-overview .shift-board:has(.work-queue) #month-overview .stats-grid {
+    grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px;
+  }
+  .management-overview .shift-board:has(.work-queue) #month-overview .shift-plot { height:130px; margin-block:20px 0; }
+}
+@container shift (width < 920px) {
+  .management-overview .shift-board { gap:12px 16px; }
+}
+@container shift (width < 640px) {
+  .management-overview .shift-board { gap:8px; }
+  .management-overview .shift-panel:not(.work-queue) { padding-block-start:8px; }
+  .management-overview .shift-board:not(:has(.work-queue)) .shift-panel { padding-block-end:8px; }
+  .management-overview .shift-stage,.management-overview .shift-member { min-block-size:44px; padding-inline:4px; gap:4px 8px; }
+  .management-overview .shift-stage { grid-template-columns:10px minmax(0,1fr) auto 12px; }
+  .management-overview .shift-distribution { grid-template-columns:minmax(72px,1fr) minmax(168px,1.8fr); gap:8px; }
+  .management-overview .shift-ring { max-inline-size:116px; }
+  .management-overview .shift-balance { min-block-size:52px; }
+  .management-overview .shift-balance :is(strong,.money) { font-size:18px; line-height:24px; }
 }

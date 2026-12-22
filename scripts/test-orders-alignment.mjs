@@ -113,6 +113,24 @@ try{
     assert.deepEqual(await ids(),expected.slice(0,100));
   }
   await page.setViewportSize({width:1366,height:768});
+  const issuedBadge=page.locator('td[data-column=status] .stage-label.stage-gray').first();
+  const issuedPaint=()=>issuedBadge.evaluate(b=>{
+    const row=b.closest('tr'),s=getComputedStyle(b);
+    return {row:getComputedStyle(row).backgroundColor,badge:s.backgroundColor,text:s.color,width:b.offsetWidth};
+  });
+  const basePaint=await issuedPaint();
+  assert.equal(basePaint.badge,'rgb(88, 99, 108)');
+  assert.equal(basePaint.text,'rgb(255, 255, 255)');
+  await issuedBadge.hover();
+  const hoverPaint=await issuedPaint();
+  assert.deepEqual(hoverPaint,{...basePaint,row:'rgb(224, 237, 255)'});
+  if(process.env.QUEUE_TEST_DIR)await page.screenshot({path:join(process.env.QUEUE_TEST_DIR,'queue-issued-hover.png')});
+  await issuedBadge.click();
+  await page.waitForSelector('#drawer .order-card-footer');
+  assert.equal(await issuedBadge.evaluate(b=>b.closest('tr').classList.contains('selected')),true);
+  assert.notEqual((await issuedPaint()).row,hoverPaint.row);
+  assert.equal((await issuedPaint()).badge,basePaint.badge);
+  await page.locator('#drawer .order-card-footer [data-action=close]').click();
   await page.click('[data-action=orders-page][data-offset="100"]');
   assert.deepEqual(await ids(),expected.slice(100));
   await page.click('[data-action=status-filter][data-status=ready]');
@@ -126,9 +144,15 @@ try{
     };
     const badge=row.querySelector('.stage-trigger');
     const [x,y,width,height]=box(badge);
-    const [left,top,w,h]=box(badge.querySelector('span'));
-    if(Math.abs(x+width/2-left-w/2)>1||Math.abs(y+height/2-top-h/2)>1||w>width||h>height)
-      throw new Error('Status text clipped or shifted from centre');
+    const label=badge.querySelector('span'),range=document.createRange();
+    range.selectNodeContents(label);
+    const text=range.getBoundingClientRect();
+    const [left,top,w,h]=box(label);
+    const painted=getComputedStyle(label).backgroundColor!=='rgba(0, 0, 0, 0)';
+    const center=painted?left+w/2:x+width/2;
+    if(Math.abs(center-text.left-text.width/2)>1||Math.abs(y+height/2-top-h/2)>1||w>width||h>height||
+       text.width>w+1||painted&&(Math.abs(left-x)>1||h!==22))
+      throw new Error('Status text, coloured label or hit area misaligned '+JSON.stringify({x,y,width,height,left,top,w,h,text}));
     return {stage:box(badge),id:box(row.querySelector('.order-link')),next:box(row.nextElementSibling),
       tabs:[...document.querySelectorAll('.orders-tab')].map(box)};
   });

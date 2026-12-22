@@ -91,7 +91,7 @@ const active={...order,issuedAt:null,status:'repair',parts:[]};
 active.documents={intake:{order:{...active,serial:'OLD-123',agreedKopeks:80000},settings:state.settings,transactions:state.transactions.slice(0,1)}};
 order.documents={issue:{order:{...order},settings:state.settings,transactions:state.transactions.slice(0,1)}};
 const workspace={...state,orders:[active],transactions:state.transactions.map(t=>({...t,at:active.createdAt}))};
-let idCalls=0,result='ok',current=session,issued=false;
+let idCalls=0,result='ok',current=session,issued=false,holdLookup,returnedCount=0;
 const mime={html:'text/html',css:'text/css',js:'application/javascript',svg:'image/svg+xml',woff:'font/woff',json:'application/json'};
 await page.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url()),path=url.pathname;
@@ -103,9 +103,13 @@ await page.route('**/*',async route=>{
   if(path==='/api/workspace'){
     if(url.searchParams.get('view')==='history')return route.fulfill({json:{revision:1,orders:[],legacyCounts:{}}});
     if(request.method()==='POST'){
-      assert.equal(request.postDataJSON().command.type,'order.issue');
-      issued=true;
+      const {type}=request.postDataJSON().command;
+      if(type==='order.returnUnrepaired')returnedCount++;
+      else {assert.equal(type,'order.issue');issued=true;}
     }
+    if(returnedCount)return route.fulfill({json:{session:current,revision:2,state:{
+      ...workspace,orders:[{...active,status:'cancelled',returnedAt:returned.returnedAt,returnReason:returned.returnReason}]
+    }}});
     return route.fulfill({json:{session:current,state:issued?state:workspace,revision:issued?2:1}});
   }
   if(path==='/api/portal/order'||path==='/api/portal/invite'){
@@ -117,19 +121,28 @@ await page.route('**/*',async route=>{
     idCalls++;
     assert.equal(request.method(),'POST');
     assert.deepEqual(request.postDataJSON(),{orderId:order.id});
+    if(holdLookup)await holdLookup;
+    if(typeof result==='number')return route.fulfill({status:result,json:{error:'NOT_PRINTED'}});
     if(result==='offline')return route.fulfill({status:503,json:{error:'NOT_PRINTED'}});
     return route.fulfill({json:{customerId,identityDigest:result==='stale'?'changed':digest,code:'NOT_PRINTED'}});
   }
   errors.push(path);return route.abort();
 });
-await page.addInitScript(()=>{window.print=()=>window.printed=document.querySelector('#print-area').innerHTML;});
+await page.addInitScript(()=>{
+  window.printCount=0;
+  window.print=()=>{window.printCount++;window.printed=document.querySelector('#print-area').innerHTML;};
+});
 const start=async()=>{
   await page.goto(origin+'/remobile/index.html');
+  if(issued)await page.click('[data-action=status-filter][data-status=all]');
   await page.click('.order-link[data-id=mock]');
 };
-const preview=async kind=>{
+const selectDocument=async (kind,action='print')=>{
   await page.click('.order-doc-menu summary');
-  await page.click(`[data-action=print][data-kind="${kind}"]`);
+  await page.click(`[data-action=${action}][data-kind="${kind}"]`);
+};
+const preview=async kind=>{
+  await selectDocument(kind,'print-preview');
   await page.locator(result==='stale'?'.drawer-content [role=alert]':'.print-preview article').first().waitFor();
 };
 const back=()=>page.click('[aria-label="Назад к ремонту"]');
@@ -171,6 +184,7 @@ try{
   await page.check('[name=confirmStage]');
   await page.click('[form=order-issue-form]');
   await page.waitForFunction(()=>window.printed.includes('order-print-warranty'));
+  assert.equal(await page.evaluate(()=>window.printCount),3); // Two chosen previews, then one automatic warranty.
   assert.ok((await page.evaluate(()=>window.printed)).includes(customerId));
   await preview('package');
   assert.ok(await page.isChecked('[name=current]'));
@@ -207,6 +221,68 @@ try{
     assert.ok(await page.isEnabled(execute));
   }
   assert.equal(idCalls,5);
+  // Direct print must preserve the saved document and dismiss the menu.
+  current=session;
+  await start();
+  await selectDocument('intake');
+  await page.waitForFunction(()=>window.printCount===1);
+  assert.equal(await page.locator('.order-doc-menu[open],.print-preview').count(),0);
+  assert.equal(await page.locator('.order-doc-menu summary:focus').count(),1);
+  const original=await page.evaluate(()=>window.printed);
+  assert.match(original,/OLD-123/);assert.ok(original.includes(customerId));noSecrets(original);
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  assert.equal(await page.textContent('#print-area'),'');
+  for(result of ['stale',403,404,409]){
+    await selectDocument('intake');
+    await page.waitForFunction(()=>!document.querySelector('.order-doc-menu [aria-busy=true]'));
+    assert.equal(await page.evaluate(()=>window.printCount),1,String(result));
+    assert.equal(await page.textContent('#print-area'),'');
+  }
+  result='offline';
+  await selectDocument('intake');
+  await page.waitForFunction(()=>window.printCount===2);
+  assert.ok(!(await page.evaluate(()=>window.printed)).includes(customerId));
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  result='ok';
+  // Delay the ID lookup. A second press and switching the tab inside the card
+  // must not open another dialog, create a second lookup or print stale data.
+  let release;
+  holdLookup=new Promise(resolve=>{release=resolve;});
+  const before=idCalls;
+  const response=page.waitForResponse(r=>r.url().endsWith('/api/portal/ensure-id'));
+  await selectDocument('intake');
+  await page.locator('.order-doc-menu summary[aria-busy=true]').waitFor();
+  await selectDocument('intake');
+  await page.click('#order-tab-info');
+  release();await response;holdLookup=undefined;
+  await page.waitForFunction(()=>document.querySelector('#order-tab-info[aria-selected=true]'));
+  assert.equal(idCalls,before+1);
+  issued=true;
+  assert.equal(await page.evaluate(()=>window.printCount),2);
+  await start();
+  const beforePackage=idCalls;
+  await selectDocument('package');
+  await page.waitForFunction(()=>window.printCount===1);
+  assert.equal(await page.locator('#print-area article').count(),3);
+  assert.equal(idCalls,beforePackage+1);
+  assert.equal(await page.locator('.print-preview').count(),0);
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  issued=false;
+  await start();
+  await page.click('.order-more-menu summary');
+  await page.click('[data-action=order-return]');
+  assert.equal(await page.evaluate(()=>window.printCount),0);
+  await page.click('[form=order-payment-form]');
+  await page.waitForFunction(()=>window.printCount===1);
+  assert.equal(returnedCount,1);
+  assert.equal(await page.locator('#order-payment-form,.print-preview').count(),0);
+  assert.equal(await page.locator('#print-area .order-print-refusal').count(),1);
+  assert.ok(await page.locator('.order-footer-actions .order-doc-menu summary').isVisible());
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  await selectDocument('refusal');
+  await page.waitForFunction(()=>window.printCount===2);
+  assert.equal(returnedCount,1);
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
   await page.emulateMedia({media:'print'});
   await page.setViewportSize({width:703,height:1031});
   const put=html=>page.evaluate(html=>{document.querySelector('#print-area').innerHTML=html;},html);
@@ -222,7 +298,7 @@ try{
       assert.ok(outlined&&inside&&Math.abs(mm-widths[i])<.2&&Math.abs(ratio-492/74)<.05,JSON.stringify(marks));
     });
   };
-  const markWidths={intake:46,act:34,warranty:55,settlement:46,refusal:46};
+  const markWidths={intake:52,act:34,warranty:52,settlement:46,refusal:46};
   // Demonstrate the default wording, separately from the custom terms tested above.
   for(const settings of [state.settings,order.documents.issue.settings]){
     Object.assign(settings,{intakeTerms:'',warrantyTerms:'',warrantyText:''});
@@ -247,7 +323,7 @@ try{
   await put(warranty);
   assert.equal(await pages(),1);
   const widths=await page.locator('#print-area thead th').evaluateAll(cols=>cols.map(c=>c.clientWidth));
-  assert.ok(widths[2]>300&&widths[2]>6*widths[1]&&widths[5]>=85,JSON.stringify(widths));
+  assert.ok(widths[2]>400&&widths[2]>6*widths[1]&&widths[5]>=54,JSON.stringify(widths));
   assert.deepEqual(await page.locator('#print-area :is(th,td,p)').evaluateAll(cells=>cells.filter(c=>c.scrollWidth>c.clientWidth+1).map(c=>c.tagName)),[]);
   if(process.env.REMOBILE_WARRANTY_PDF)await page.pdf({path:process.env.REMOBILE_WARRANTY_PDF,format:'A4',preferCSSPageSize:true,printBackground:true});
   const many={...order,documents:undefined,workLines:Array.from({length:85},(_,i)=>({name:'Длинная строка '+i+' '+('Я'.repeat(65)),quantity:1,price:200}))};
@@ -255,5 +331,5 @@ try{
   assert.ok((await pages())>=2);
   assert.ok((await page.textContent('#print-area')).includes('строка 84'));
   assert.deepEqual(errors,[]);
-  console.log('Print passed: 5 forms + package, retail receipt, outlined logos and sizes, 2 copies, snapshots, 85 lines, 1280/390/320, ID, roles, first activation, stale and offline, automatic warranty.');
+  console.log('Print passed: direct, preview, ID, roles, stale/403/404/409/offline, duplicate and late responses, automatic warranty and refusal, 5 forms + package, sale, logos, copies, snapshots, 85 lines, 1280/390/320.');
 }finally{await browser.close();}

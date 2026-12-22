@@ -38,7 +38,16 @@ const moneyCell=kopecks=>printAmount(kopecks/100);
 function itemsTable(o,lines){
   const tally=lines.length?lines.reduce((sum,line)=>sum+line.quantity*line.price,0):total(o);
   const difference=tally-total(o);
-  return `<table class="receipt-table${lines.some(line=>line.code)?' receipt-with-codes':''}"><thead><tr><th scope="col">№</th><th scope="col">Код</th><th scope="col">Наименование товаров и услуг</th><th scope="col">Гарантия</th><th scope="col">Кол-во</th><th scope="col">Цена, ₽</th><th scope="col">Сумма, ₽</th></tr></thead>
+  // The workshop form is optimised for short codes and four-digit prices.
+  // Allocate extra space only when long values would split a numeric cell.
+  const classes=['receipt-table'];
+  if(lines.some(l=>String(l.code||'').length>4))classes.push('receipt-with-codes');
+  if(lines.length>9)classes.push('receipt-many-lines');
+  if(lines.some(l=>l.quantity>9))classes.push('receipt-many-units');
+  if(lines.some(l=>String(l.warranty||'').length>7))classes.push('receipt-long-term');
+  if([tally,total(o),difference,...lines.flatMap(l=>[l.price,l.quantity*l.price])].some(n=>Math.abs(n)>=1000000))
+    classes.push('receipt-large-amount');
+  return `<table class="${classes.join(' ')}"><thead><tr><th scope="col">№</th><th scope="col">Код</th><th scope="col">Наименование товаров и услуг</th><th scope="col" aria-label="Гарантия">Гар-тия</th><th scope="col">Кол-во</th><th scope="col">Цена</th><th scope="col">Сумма</th></tr></thead>
     <tbody>${lines.map((l,i)=>`<tr><td>${i+1}</td><td>${e(l.code||'—')}</td><td>${e(l.name)}</td><td>${e(l.warranty||'—')}</td><td>${e(l.quantity)} шт.</td><td>${moneyCell(l.price)}</td><td>${moneyCell(l.price*l.quantity)}</td></tr>`).join('')||'<tr><td colspan="7">Позиции отсутствуют</td></tr>'}</tbody>
     <tbody class="receipt-totals"><tr><td colspan="4"></td><th colspan="2">Сумма чека</th><td>${moneyCell(tally)}</td></tr>
     <tr><td colspan="4"></td><th colspan="2">${difference<0?'Корректировка':'Скидка'}</th><td>${moneyCell(Math.abs(difference))}</td></tr>
@@ -64,12 +73,14 @@ function settlement(s,o){
 function intakeAmounts(s,o){
   if(o.legacy||o.importSource){
     const estimate=o.intakeEstimate;
-    const value=estimate?e(estimate)+(/(?:₽|руб\.?)$/iu.test(estimate)?'':' ₽'):'Нет данных в выгрузке';
-    return '<p><b>Предоплата:</b> Нет данных в выгрузке</p><p><b>Ориентировочная стоимость ремонта:</b> '+value+'</p>';
+    // Unknown advance and an actual zero are different. The final payment in
+    // a historic cash register does not establish the advance at reception.
+    const value=e(estimate??'');
+    return '<p><b>Предоплата:</b> </p><p><b>Ориентировочная стоимость ремонта:</b> '+value+'</p>';
   }
   const advance=s.transactions.filter(t=>t.kind==='payment'&&t.orderId===o.id&&t.at===o.createdAt).reduce((n,t)=>n+t.amount,0);
-  return amountRow('Предоплата',advance)+'<p><b>Ориентировочная стоимость ремонта:</b> '+
-    (o.priceConfirmed===false?'Согласуем после диагностики':rub(total(o)))+'</p>';
+  const estimate=o.priceConfirmed===false?'<span class="receipt-screen-hint">Согласуем после диагностики</span>':moneyCell(total(o));
+  return '<p><b>Предоплата:</b> '+moneyCell(advance)+'</p><p><b>Ориентировочная стоимость ремонта:</b> '+estimate+'</p>';
 }
 
 function orderBarcode(number){
@@ -78,9 +89,28 @@ function orderBarcode(number){
   const bars=barcode.bars.map(({x,width})=>`<rect x="${x}" width="${width}" height="38" fill="#000"/>`).join('');
   return `<svg class="receipt-barcode" role="img" aria-label="Штрихкод заказа ${e(number)}" viewBox="0 0 ${barcode.width} 38" preserveAspectRatio="none" shape-rendering="crispEdges">${bars}</svg>`;
 }
-const defaultIntakeTerms=['Технический центр не несёт ответственности за возможную потерю данных в памяти устройства, связанную с заменой плат, установкой программного обеспечения или заменой носителя информации.','Заказчик принимает на себя риск возможной утраты работоспособности устройства после механических повреждений, попадания жидкости и нарушения условий эксплуатации.','Условия диагностики и хранения уточняются при приёме устройства.','При выдаче предъявите квитанцию. При её утере уточните порядок выдачи у исполнителя.'];
-const defaultWarrantyTerms=complete=>['Гарантийный ремонт распространяется на неисправности, возникшие в результате произведённого ремонта.','Гарантия устанавливается на каждый товар или услугу отдельно.',...(complete?['Гарантия на установленные товары и услуги указана в таблице.']:[]),'Устройство проверено в пределах выполненных работ.'];
-const printTerms=(configured,fallback)=>configured?`<div class="receipt-terms">${e(configured)}</div>`:`<ol class="receipt-terms">${fallback.map(term=>`<li>${term}</li>`).join('')}</ol>`;
+// The owner requested verbatim copies, including the original word
+// «наличий» and the blank fee. Never infer a fee or change a saved text.
+export const paperTerms={
+  warranty:`1. Гарантийный ремонт распространяется только на неисправности, возникшие в результате произведённого ремонта.
+2. Гарантия устанавливается на каждый товар или услугу отдельно.
+3. Гарантийный ремонт не распространяется на аксессуары поставляемые с оборудованием.
+4. Сервисный центр может отказать в гарантийном ремонте в следующих случаях:
+    • использования оборудования вместе с аксессуарами, не одобренных предприятием изготовителя;
+    • повреждений вызванных нарушением условий эксплуатации и хранения;
+    • несанкционированного вмешательства;
+    • наличия механических, химических или тепловых воздействий;
+    • стихийными бедствиями, водой;
+5. Данные услуги по желанию клиента могут быть выполнены за отдельную плату
+6. Устройство (изделия) проверено во всех режимах.`,
+  intake:`1. Технический центр не несёт ответственности за возможную потерю данных в памяти устройства, связанную с заменой плат, установкой программного обеспечения, заменой носителя информации.
+2. Заказчик принимает на себя риск возможной полной или частичной утраты работоспособности устройства в процессе ремонта (тепловой обработки), в случае грубых нарушений пользователем условий эксплуатации, наличий следов попадания токопроводящей жидкости (коррозии), либо механических повреждений.
+3. На восстановленные после попадания жидкости на устройство гарантия не распространяется и не продлевается.
+4. Срок бесплатного хранения устройства составляет 30 дней с момента приёма его в ремонт. В случае, если по истечении указанного срока клиентом не заявлено требование о выдаче устройства, оно принимается на ответственное хранение. Стоимость услуг по ответственному хранению составляет ___ руб в сутки. Максимальный срок ответственного хранения составляет 30 дней. В случае, если в течение указанного срока Клиент не требует возврата устройства (либо с Клиентом не представляется возможным связаться по указанному в квитанции телефону), устройство утилизируется без компенсации его стоимости клиенту.
+5. В случае отказа заказчика от ремонта устройства стоимость диагностики неисправности платная.
+6. В случае утери квитанции, устройство выдаётся по предъявлению паспорта на имя заказчика.`
+};
+const printTerms=(configured,kind)=>`<div class="receipt-terms">${e(configured?.trim()?configured:paperTerms[kind])}</div>`;
 
 function cabinetDetails(mode,options){
   if(mode!=='real'||!validCustomerId(options?.customerId))return '';
@@ -95,7 +125,7 @@ export function printSettings(settings,mode){
   // Only the stock Lipetsk profile lacks both contacts. Custom branches and
   // complete document snapshots must keep their own identity as a unit.
   if(mode!=='real'||settings.name!=='Remobile'||settings.city!=='Липецк'||settings.address||settings.phone)return settings;
-  return {...settings,name:'Remobile — проспект Победы',city:'г. Липецк',address:'проспект Победы, 106А',phone:'+7 (909) 224-40-40'};
+  return {...settings,name:'Remobile - Проспект победы',city:'г. Липецк',address:'проспект Победы, 106А',phone:'+7 (909) 224-40-40'};
 }
 
 function documentHtml(s,o,kind,mode,options){
@@ -103,32 +133,33 @@ function documentHtml(s,o,kind,mode,options){
   const intake=kind==='intake',act=kind==='act',warranty=kind==='warranty';
   const day=intake?o.createdAt:kind==='refusal'?o.returnedAt:o.issuedAt;
   const draft=!intake&&!day&&!o.legacy;
-  const title=act?'Акт выполненных работ (оказанных услуг)':printTitles[kind];
+  const title=intake?'Квитанция':act?'Акт выполненных работ (оказанных услуг)':printTitles[kind];
   const heading=`<h2>${title}${act?'<br>':' '}№ ${e(o.number)}${day?' от '+russianDate(day):''}</h2>`;
-  const address=[st.city,st.address].filter(Boolean).join(', ');
+  const address=[st.city,st.address].filter(Boolean).join(st===s.settings?', ':' ');
   const company=act?`<div><b>${e(st.name)}</b><br>${e(address)}<br>Тел. ${e(st.phone)}</div>`:
     `<div class="receipt-contacts"><p><b>Исполнитель:</b> <span>${e(st.name)}</span></p><p><b>Адрес:</b> <span>${e(address)}</span></p><p><b>Телефон:</b> <span>${e(st.phone)}</span></p></div>`;
-  const row=(label,value)=>`<p><b>${label}:</b> <span>${e(value||'—')}</span></p>`;
+  const row=(label,value)=>`<p><b>${label}:</b> <span>${e(value||(intake||warranty?'':'—'))}</span></p>`;
+  const device=[o.device,o.color].filter(Boolean).join(', ')+(o.serial||intake||warranty?' ('+(o.serial||'')+')':'');
   const client=`<div class="receipt-client">${intake?orderBarcode(o.number):''}
     ${warranty||intake?'':row('Заказ','№ '+o.number+(o.createdAt?' от '+russianDate(o.createdAt):''))}
     ${row('Заказчик',o.customer)}${warranty?'':row('Телефон',o.phone)}
-    ${row(warranty?'Марка/модель':'Марка и модель',[o.device,o.color].filter(Boolean).join(', '))}
-    ${o.serial||intake?row('Серийный № / IMEI',o.serial):''}
-    ${o.kit||intake?row('Комплектация',o.kit):''}</div>`;
+    ${intake?'':row('Марка/модель',device)}
+    ${!intake&&o.kit?row('Комплектация',o.kit):''}</div>`;
   const head=`${warranty?heading:''}<header class="receipt-head">${act?receiptLogo+company:company+receiptLogo}</header>${warranty?'':heading}${client}`;
-  const intakeDetails=`<div class="receipt-intake-details"><p><b>Внешний вид:</b> ${e(o.appearance||o.condition||'—')}</p><p><b>Причина ремонта со слов заказчика:</b> ${e(o.fault||'—')}</p>
+  const intakeDetails=`<div class="receipt-intake-details">${row('Марка/модель',device)}${row('Комплектация',o.kit)}
+    <p><b>Внешний вид:</b> ${e(o.appearance||o.condition||'')}</p><p><b>Причина ремонта со слов заказчика:</b> ${e(o.fault||'')}</p>
     ${intakeAmounts(s,o)}
-    <p><b>Ориентировочная дата готовности:</b> ${o.dueAt?russianDate(o.dueAt):'—'}</p><p><b>Примечание:</b> ${e(o.comment||'—')}</p></div>${printTerms(st.intakeTerms,defaultIntakeTerms)}`;
+    <p><b>Ориентировочная дата готовности:</b> ${o.dueAt?russianDate(o.dueAt):''}</p><p><b>Примечание:</b> ${e(o.comment||'')}</p></div>${printTerms(st.intakeTerms,'intake')}`;
   const lines=orderLines(o);
   const table=intake?'':'<div class="receipt-lines" tabindex="0" role="region" aria-label="Товары и услуги">'+itemsTable(o,lines)+'</div>';
   const acts=`${table}<div class="receipt-statement"><p>Всего наименований ${lines.length}, на сумму ${moneyCell(total(o))} руб.</p><p><b>${amountInWords(total(o)/100)}</b></p><p>Вышеперечисленные услуги выполнены полностью и в срок. Заказчик претензий по объёму, качеству и срокам оказания услуг не имеет.</p></div>`;
-  const warrantyTerms=defaultWarrantyTerms(lines.length&&lines.every(line=>line.warranty));
-  const warranties=`${table}${st.warrantyText?`<p><b>Срок гарантии:</b> ${e(st.warrantyText)}</p>`:''}${printTerms(st.warrantyTerms,warrantyTerms)}`;
+  const warranties=`${table}${st.warrantyText?`<p><b>Срок гарантии:</b> ${e(st.warrantyText)}</p>`:''}${printTerms(st.warrantyTerms,'warranty')}`;
   const refusal=kind==='refusal'?`${table}${o.returnReason?`<p class="receipt-statement"><b>Причина возврата:</b> ${e(o.returnReason)}</p>`:''}${settlement(s,o)}`:'';
   const body=kind==='settlement'?table+settlement(s,o):({intake:intakeDetails,act:acts,warranty:warranties,refusal})[kind];
   return `<article class="receipt order-print order-print-${kind}">${head}${options?.note?`<p class="receipt-version">${e(options.note)}</p>`:''}${body}${draft?'<p class="receipt-date">Предварительный экземпляр. Дата не заполнена.</p>':''}
+    <div class="signatures"><span>Исполнитель: <i></i>${!intake&&o.master?' / '+e(o.master)+' /':''}</span>
+      <span><i></i> / ${e(o.customer)} /${intake||warranty?'<small>с условием гарантии ознакомлен и согласен</small>':''}</span></div>
     ${cabinetDetails(mode,options)}
-    <div class="signatures"><span>Исполнитель: __________________${intake?'':' / '+e(o.master||'________')+' /'}</span><span>Заказчик: __________________ / ${e(o.customer)} /${intake?'<small>С условиями приёма ознакомлен и согласен</small>':warranty?'<small>С условиями гарантии ознакомлен и согласен</small>':''}</span></div>
     ${mode==='demo'?'<p class="print-muted">'+sampleText(mode)+'</p>':''}</article>`;
 }
 

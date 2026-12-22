@@ -71,9 +71,28 @@ export function summarizePeriods(state,legacyTransactions,period,{daily=false}={
   if(daily&&validDay(period.from)&&validDay(period.to)&&period.from.slice(0,7)===period.to.slice(0,7)){
     for(let d=period.from;d<=period.to&&days.size<31;d=shift(d,1))days.set(d,{day:d,received:0,issued:0});
   }
-  visitReportEntries(state,legacyTransactions,(value,field,amount)=>{
+  // This week can begin in a different month. Use only actual movements
+  // in Remobile. Openings, transfers and the imported archive stay separate.
+  const week=new Map(),sources=new Map();
+  if(days.size){
+    const monday=shift(period.to,-((new Date(period.to+'T00:00:00Z').getUTCDay()+6)%7));
+    for(let d=monday;d<=period.to;d=shift(d,1))week.set(d,{day:d,cashIn:0,cashOut:0});
+  }
+  visitReportEntries(state,legacyTransactions,(value,field,amount,order)=>{
     const day=reportDay(value);
+    if(week.has(day)&&(field==='cashIn'||field==='cashOut'))week.get(day)[field]+=amount;
     if(!includesDay(period,day))return;
+    if(days.size&&field==='received'){
+      const label=String(order.advertisingSource||'').trim().replace(/\s+/gu,' ')||'Не указан';
+      const key=label.toLocaleLowerCase('ru-RU');
+      if(!sources.has(key))sources.set(key,{label,count:0,priced:0,value:0});
+      const item=sources.get(key),price=total(order);
+      item.count++;
+      if(order.priceConfirmed!==false&&Number.isSafeInteger(price)){
+        item.priced++;
+        item.value+=price;
+      }
+    }
     const month=day.slice(0,7);
     if(!months.has(month))months.set(month,row(month));
     months.get(month)[field]+=amount;
@@ -91,5 +110,6 @@ export function summarizePeriods(state,legacyTransactions,period,{daily=false}={
     }
   }
   return {totals,months:[...months.values()].sort((a,b)=>b.month.localeCompare(a.month)),
-    ...(days.size?{days:[...days.values()]}:{})};
+    ...(days.size?{days:[...days.values()],week:[...week.values()],
+      sources:[...sources.values()].sort((a,b)=>b.count-a.count||b.value-a.value||a.label.localeCompare(b.label,'ru'))}:{})};
 }

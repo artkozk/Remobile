@@ -5,7 +5,7 @@
   --font:"PT Root UI","Segoe UI",Arial,sans-serif;
   --table-head:#f2f3f5;
   --rule:#e6e6e6;
-  --hover:#f5f8ff;
+  --hover:#e6f1ff;
   --stock-frame:#c6d1e4;
   font:400 13px/18px var(--font);
   font-variant-numeric:tabular-nums;
@@ -70,6 +70,45 @@
 }
 .quote-workspace .model-detected { color:var(--text-secondary); font-size:13px; overflow-wrap:anywhere; }
 .quote-workspace .model-detected b { font-weight:500; color:var(--text); }
+/* Keep the selected group independent of search and low-stock filtering.
+   At desktop width the two panes share an outside edge and a scroll budget. */
+.inventory-page .stock-browser { grid-column:1/-1;min-inline-size:0; }
+.stock-group-list {display:none}
+.stock-type-field {flex:0 1 152px;min-inline-size:124px}
+.stock-type-field .choice-trigger {inline-size:100%; min-height:30px;font:400 13px/18px var(--font);padding-block:4px}
+@media(1101px <= width < 1200px){
+  #workspace-view .inventory-page > .table-toolbar:has(.stock-type-field) .search-field {flex-basis:256px}
+}
+@media(min-width:1440px){
+  .inventory-page .stock-type-field {display:none}
+  .stock-browser:has(.stock-group-list) {display:grid;grid-template-columns:196px minmax(0,1fr)}
+  .stock-group-list {
+    display:block; min-inline-size:0; background:var(--table-head);
+    border:1px solid var(--rule); border-inline-end:0; border-radius:4px 0 0 4px;
+    max-block-size:max(260px,calc(100dvh - 192px));overflow:auto;
+  }
+  .stock-group-list h2 {margin:0;padding:0 12px;border-bottom:1px solid var(--rule);font:500 13px/39px var(--font)}
+  .stock-group-list button {
+    display:flex;align-items:center;justify-content:space-between;gap:4px;inline-size:100%;
+    min-block-size:32px;padding:4px 12px;text-align:start;font:400 13px/18px var(--font);
+    color:var(--text);background:transparent;border:none;border-radius:0;
+  }
+  .stock-group-list button span:last-child {font-variant-numeric:tabular-nums}
+  .stock-group-list button:hover {background:var(--hover)}
+  .stock-group-list button[aria-pressed=true] {color:var(--link);background:#e5efff;font-weight:500;box-shadow:inset 3px 0 var(--reference-blue)}
+  #workspace-view .inventory-page .stock-group-list + .stock-scroll {border-radius:0 4px 4px 0}
+}
+@media(min-width:760px) and (max-width:1199px){
+  #workspace-view .inventory-page > .table-toolbar:has(.stock-type-field) {column-gap:8px}
+  .stock-type-field {flex-basis:132px}
+  .stock-type-field .choice-trigger {padding-inline:6px 20px}
+}
+@media(max-width:759px){
+  .stock-type-field {flex:1 1 130px}
+  #workspace-view .inventory-page > .table-toolbar :is(.search-field,.tabs,.check-line) {order:1}
+  .stock-type-field .choice-trigger {min-block-size:44px;font-size:14px}
+}
+
 .inventory-page .stock-summary-title { margin:12px 0 6px; font:500 14px/20px var(--font); }
 .inventory-page .stock-summary { margin:0; background:var(--table-head); }
 .inventory-page .stock-summary .stat-card { gap:2px; }
@@ -134,7 +173,7 @@
     font-size:13px;
   }
   #workspace-view .inventory-page > .table-toolbar .tab { gap:5px; }
-  .inventory-page { display:grid; grid-template-columns:auto minmax(0,1fr); }
+  .inventory-page { display:grid; grid-template-columns:104px minmax(0,1fr); }
   .inventory-page > :is(.table-toolbar,.table-scroll,.empty) { grid-column:1/-1; }
   #workspace-view .inventory-page .stock-scroll {
     --table-reserve:192px;
@@ -149,7 +188,7 @@
     display:flex;
     align-items:center;
     padding:0 15px;
-    border-radius:8px 0 0 8px;
+    border-radius:4px 0 0 4px;
     border-inline-end:1px solid var(--rule);
     white-space:nowrap;
     font-size:13px;
@@ -157,7 +196,7 @@
   .inventory-page .stock-summary {
     grid-template-columns:1.5fr 1fr 1fr 1.3fr;
     border-inline-start:0;
-    border-radius:0 8px 8px 0;
+    border-radius:0 4px 4px 0;
   }
   .inventory-page .stock-summary .stat-card {
     display:grid;
@@ -190,6 +229,7 @@
 }
 @media (min-width: 760px) and (max-width: 1040px) {
   #workspace-view .inventory-page > .table-toolbar .search-field { flex-basis:236px; }
+  .inventory-page { grid-template-columns:90px minmax(0,1fr); }
   .inventory-page .stock-summary-title,
   .inventory-page .stock-summary .stat-card { padding-inline:8px; }
   .inventory-page .stock-summary .stat-card { grid-template-columns:1fr; }

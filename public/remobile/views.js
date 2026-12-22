@@ -8,12 +8,12 @@ import {modelCatalog} from './repair-flow.js';
 import {payrollView} from './payroll.js';
 import {purchasesView} from './purchases-ui.js';
 import {launchSection} from './launch.js';
-import {printHtml,printMarkup,printSettings} from './print.js';
+import {paperTerms,printHtml,printMarkup,printSettings} from './print.js';
 import {adaptiveMatch,searchText} from './adaptive-search.js';
 import {archiveView} from './legacy-ui.js';
 import {ordersView,filteredOrders} from './orders-list.js';
-import {paid,available,reserved,norm,rub} from './shared.js';
-import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input,today} from './ui-utils.js';
+import {paid,available,reserved,norm,rub,partService} from './shared.js';
+import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input,today,options} from './ui-utils.js';
 
 export {ordersView,filteredOrders};
 export const orderAttrs=id=>`data-id="${e(id)}"`;
@@ -34,7 +34,7 @@ function stockTable(s,rows){
         <td>${e(p.location)}</td><td class="numeric">${p.quantity}</td><td class="numeric">${reserved(s,p.id)||'—'}</td>
         <td class="numeric">${free<=p.minStock?badge(free,'orange'):free}</td><td class="money">${rub(p.unitCost)}</td>
         <td class="money">${rub(p.saleKopeks)}</td><td>${btn('stock-detail','Открыть',orderAttrs(p.id),'sm action-link')}</td></tr>`;
-    }).join('')}</tbody></table>${rows.length?'':empty('Запчасти не найдены','Проверьте поиск и фильтр остатка.')}</div>`;
+    }).join('')}</tbody></table>${rows.length?'':empty('Запчасти не найдены','Проверьте группу, поиск и фильтр остатка.')}</div>`;
 }
 
 function movementTable(rows){
@@ -46,9 +46,38 @@ function movementTable(rows){
     </tr>`).join('')}</tbody></table></div>`;
 }
 
+// Classify for display with the same service mapping used by repair quotes.
+// Counts describe stock records. Never post movements or save inferred categories.
+const stockFamilies=[
+  ['battery','Аккумуляторы'],['display','Дисплеи'],['speaker','Динамики'],
+  ['glass','Защитные стёкла'],['camera','Камеры'],['housing','Корпуса и крышки'],
+  ['charging','Разъёмы и платы'],['joystick','Стики'],['other','Прочее'],
+];
+function stockGrouping(items,requested){
+  const families=new Map(),totals=new Map();
+  for(const item of items){
+    const type=partService(item);
+    families.set(item,type);
+    totals.set(type,(totals.get(type)||0)+1);
+  }
+  const groups=stockFamilies.filter(([key])=>totals.has(key));
+  const active=groups.length>1&&groups.some(([key])=>key===requested)?requested:'';
+  const include=item=>!active||families.get(item)===active;
+  if(groups.length<2)return {include,select:'',list:''};
+  groups.unshift(['','Все товары']);
+  totals.set('',items.length);
+  const select=`<label class="stock-type-field"><span class="sr-only">Группа деталей</span>
+      <select id="stock-family" aria-label="Группа деталей">${options(groups,active)}</select></label>`;
+  const list=`<aside class="stock-group-list" aria-label="Группы деталей">
+      <h2>Группы</h2>${groups.map(([key,label])=>`<button type="button" data-action="stock-family" data-family="${key}"
+      aria-pressed="${key===active}"><span>${label}</span><span>${totals.get(key)}</span></button>`).join('')}</aside>`;
+  return {include,select,list};
+}
+
 export function stockView(s,u){
   const withParts={orders:s.orders.filter(o=>o.parts?.length)};
-  const rows=s.stock.filter(p=>adaptiveMatch(u.q,[p.name,p.model,p.sku].join(' '),{protectModel:true})&&(!u.low||available(withParts,p)<=p.minStock));
+  const groups=stockGrouping(s.stock,u.stockFamily);
+  const rows=s.stock.filter(p=>groups.include(p)&&adaptiveMatch(u.q,[p.name,p.model,p.sku].join(' '),{protectModel:true})&&(!u.low||available(withParts,p)<=p.minStock));
   const matches=searchText(u.q,{devices:true});
   const movements=s.movements.filter(m=>matches([m.name,m.sku,m.reason].join(' ')));
   const totals=s.stock.reduce((result,p)=>{
@@ -63,8 +92,8 @@ export function stockView(s,u){
   return pageHeading('Склад','',btn('export-stock',icon('export')+'Экспорт','','ghost'))+`<section class="inventory-page">
     <div class="table-toolbar">${receive}${search(u.q,'Деталь, модель, артикул')}<div class="tabs" aria-label="Разделы склада">
     ${stockTabs.map(([key,label])=>`<button class="tab ${u.stockTab===key?'active':''}" data-action="stock-tab" data-tab="${key}" aria-pressed="${u.stockTab===key}">${label}<span>${key==='stock'?s.stock.length:s.movements.length}</span></button>`).join('')}</div>
-    ${u.stockTab==='stock'?`<label class="check-line"><input id="low-filter" type="checkbox" ${u.low?'checked':''}>Низкий остаток</label>`:''}</div>
-    ${u.stockTab==='movements'?movementTable(movements):s.stock.length?stockTable(withParts,rows):empty('Склад пока пуст','Добавьте поступление или примите поставку.')}
+    ${u.stockTab==='stock'?`${groups.select}<label class="check-line"><input id="low-filter" type="checkbox" ${u.low?'checked':''}>Низкий остаток</label>`:''}</div>
+    ${u.stockTab==='movements'?movementTable(movements):s.stock.length?`<div class="stock-browser">${groups.list}${stockTable(withParts,rows)}</div>`:empty('Склад пока пуст','Добавьте поступление или примите поставку.')}
     <h2 class="stock-summary-title" id="stock-summary-title">Весь склад</h2>
     <dl class="stats-grid stock-summary" aria-labelledby="stock-summary-title">${stat('Стоимость по закупке',rub(totals.value))}${stat('Свободно',totals.free+' шт.')}
     ${stat('В резерве',totals.held+' шт.')}${stat('К пополнению, позиций',totals.low)}</dl></section>`;
@@ -189,19 +218,6 @@ function integrations(session,mode){
     </div></aside>`:''}`;
 }
 
-// Verbatim text from the workshop's paper form. It can be inspected on a
-// fictional repair. Never set terms or certify a device on behalf of staff.
-const workshopTerms=`1. Гарантийный ремонт распространяется только на неисправности, возникшие в результате произведённого ремонта.
-2. Гарантия устанавливается на каждый товар или услугу отдельно.
-3. Гарантийный ремонт не распространяется на аксессуары поставляемые с оборудованием.
-4. Сервисный центр может отказать в гарантийном ремонте в следующих случаях:
-    • использования оборудования вместе с аксессуарами, не одобренных предприятием изготовителя;
-    • повреждений вызванных нарушением условий эксплуатации и хранения;
-    • несанкционированного вмешательства;
-    • наличия механических, химических или тепловых воздействий;
-    • стихийными бедствиями, водой;
-5. Данные услуги по желанию клиента могут быть выполнены за отдельную плату
-6. Устройство (изделия) проверено во всех режимах.`;
 const sampleTitles={intake:'Квитанция',warranty:'Гарантия',act:'Акт',settlement:'Расчёт',refusal:'Отказ'};
 function samplePicker(){
   return `<div class="sample-picker" role="group" aria-label="Вид образца">
@@ -238,13 +254,13 @@ function serviceSettings(cfg,showStaff){
       <div class="settings-footer">
         <div class="form-error" role="alert"></div>
         <button class="btn primary" type="submit">${icon('check','sm')}Сохранить настройки</button>
-        <button class="btn sample-mobile" data-open-sample type="button" aria-haspopup="dialog">Образцы</button>
+        <button class="btn sample-mobile" data-open-sample type="button" aria-haspopup="dialog">Образцы и условия</button>
         <span class="settings-dirty" role="status"></span>
       </div>
     </form>
     <aside class="sample-aside" aria-label="Образцы документов">
       <div class="sample-controls">${samplePicker()}
-        <button type="button" class="btn sample-expand" data-open-sample aria-haspopup="dialog">Развернуть</button>
+        <button type="button" class="btn sample-expand" data-open-sample aria-haspopup="dialog">Образцы и условия</button>
       </div>
       <div class="sample-paper" tabindex="0" role="region" aria-label="Образец документа"></div>
       <p class="settings-note" data-sample-note>Заказ и клиент вымышлены.</p>
@@ -273,7 +289,7 @@ function renderSample(form,kind,mode,paper=false){
   const price=Math.round(Number(values.defaultLabor)*100);
   const laborKopeks=Number.isSafeInteger(price+170000)&&price>=0?price:0;
   const settings={...values,defaultLabor:laborKopeks};
-  if(kind==='warranty'&&paper)settings.warrantyTerms=workshopTerms;
+  if(paper&&Object.hasOwn(paperTerms,kind))settings[kind+'Terms']=paperTerms[kind];
   const printed=printSettings(settings,mode);
   const defaults=printed!==settings;
   for(const name of ['address','phone'])form.elements.namedItem(name).placeholder=defaults?printed[name]:'';
@@ -317,35 +333,39 @@ function bindSamples(settings,mode){
     inline.innerHTML=renderSample(form,kind,mode,paper);
     const table=inline.querySelector('.receipt-table');
     if(table?.tHead&&table.tBodies[0]){
-      const labels=Array.from(table.tHead.rows[0].cells,cell=>cell.textContent.replace(', ₽',''));
+      const labels=Array.from(table.tHead.rows[0].cells,cell=>cell.getAttribute('aria-label')||cell.textContent.replace(', ₽',''));
       for(const row of table.tBodies[0].rows)for(const index of [1,3,4,5,6]){
         if(row.cells[index])row.cells[index].dataset.caption=labels[index];
       }
     }
-    toggle.hidden=kind!=='warranty';
+    toggle.hidden=!Object.hasOwn(paperTerms,kind);
     apply.hidden=!paper;
-    toggle.textContent=paper?'Вернуться к моему тексту':'Условия с бумажного талона';
-    note.textContent=paper?'На образце шесть пунктов, включая проверку во всех режимах. Перед сохранением сверьте их с практикой сервиса.'
-      :'Пробная печать вымышленного заказа. Настройки не изменятся.';
+    toggle.textContent=paper?'Вернуться к моему тексту':kind==='intake'?'Условия с бумажной квитанции':'Условия с бумажного талона';
+    const fromPaper=paper||!form.elements.namedItem(kind+'Terms')?.value.trim();
+    note.textContent=!fromPaper||toggle.hidden?'Пробная печать вымышленного заказа. Настройки не изменятся.':
+      kind==='intake'?'В пункте 4 оставлено место для тарифа, как на бумажной квитанции. Проверьте условия хранения и диагностики.':
+      'На образце шесть пунктов, включая проверку во всех режимах. Перед сохранением сверьте их с практикой сервиса.';
     if(dialog.open)full.innerHTML=inline.innerHTML;
     if(changed)inline.scrollTop=full.scrollTop=0;
   }
   toggle.onclick=()=>{
     paper=!paper;
     paint();
-    full.querySelector('.receipt-terms')?.scrollIntoView({block:'nearest'});
+    full.querySelector('.receipt-terms')?.scrollIntoView({block:'start'});
   };
   apply.onclick=()=>{
-    if(!paper||kind!=='warranty')return;
-    const field=form.elements.namedItem('warrantyTerms');
-    if(field.value.trim()&&field.value!==workshopTerms&&!window.confirm('Заменить введённый текст гарантии? Изменения попадут в документы только после сохранения настроек.'))return;
+    if(!paper||!Object.hasOwn(paperTerms,kind))return;
+    const field=form.elements.namedItem(kind+'Terms'),source=paperTerms[kind];
+    const label=kind==='intake'?'приёма':'гарантии';
+    if(field.value.trim()&&field.value!==source&&!window.confirm('Заменить введённый текст '+label+'? Изменения попадут в документы только после сохранения настроек.'))return;
     dialog.close();
     paper=false;
-    field.value=workshopTerms;
+    field.value=source;
     field.dispatchEvent(new Event('input',{bubbles:true}));
     field.focus();
-    field.setSelectionRange(0,0);
-    field.scrollTop=0;
+    const fee=source.indexOf('___');
+    if(fee>=0)field.setSelectionRange(fee,fee+3);
+    else {field.setSelectionRange(0,0);field.scrollTop=0;}
   };
   dialog.querySelector('[data-print-sample]').onclick=()=>{
     if(!dialog.open)return;

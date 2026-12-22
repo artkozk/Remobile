@@ -1,0 +1,155 @@
+/* Keep the final decision on the left and the printer on the right, even
+   after issue. The footer belongs to the order, never to the history pane. */
+#drawer .order-card-footer .order-footer-actions {
+  position: relative;
+  inline-size: 100%;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+#drawer .order-card-footer .order-footer-actions > .btn,
+#drawer .order-card-footer .order-footer-actions > details > summary {
+  min-block-size: 36px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+#drawer .order-card-footer .order-footer-actions > [data-action=issue],
+#drawer .order-card-footer .order-footer-actions > [data-action=close] {
+  margin-inline-start: 0;
+  min-inline-size: 88px;
+  flex: none;
+}
+#drawer .order-footer-actions > [data-action=issue].primary {
+  color: white;
+  background: #118041;
+  border-color: #118041;
+}
+#drawer .order-footer-actions > [data-action=issue].primary:is(:hover,:active) {
+  background: var(--positive);
+  border-color: var(--positive);
+}
+#drawer .order-footer-actions > [data-action=issue].ghost {
+  color: var(--positive);
+  border-color: currentColor;
+}
+#drawer .order-footer-actions > [data-action=issue].ghost:hover { background: var(--positive-bg); }
+#drawer .order-footer-actions .order-doc-menu { margin-inline-start: auto; }
+#drawer .order-footer-actions details { position: static; }
+#drawer .order-footer-actions details[open] > summary { background: var(--hover); }
+#drawer .order-card-footer .order-footer-actions .order-more-menu > summary {
+  list-style: none;
+  inline-size: 36px;
+  padding: 0;
+}
+#drawer .order-more-menu > summary::-webkit-details-marker { display: none; }
+#drawer .order-more-menu > summary .icon { transform: rotate(90deg); stroke-width: 3; }
+#drawer .order-more-menu:not(:has(button)) { display: none; }
+#drawer .order-footer-actions .order-doc-items {
+  inset: auto 0 calc(100% + 4px) auto;
+  max-inline-size: 100%;
+  max-block-size: calc(100dvh - 88px - env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 4px;
+}
+#drawer .order-footer-actions .order-doc-menu .order-doc-items {
+  inline-size: 304px;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 0 4px;
+}
+#drawer .order-footer-actions .order-doc-items .btn {
+  min-inline-size: 0;
+  padding-inline: 8px;
+  text-align: start;
+  white-space: normal;
+}
+#drawer .order-footer-actions [data-action=print-preview] {
+  color: var(--link);
+  font-size: var(--type-small);
+}
+#drawer .order-footer-actions [data-action=order-delete]:hover { background: var(--danger-bg); }
+
+/* The mobile card and its history scroll together. Keep the footer in that
+   scroll container so it stays reachable at the last entry in the history. */
+@media (width <= 800px) {
+  #drawer .order-card:has(.order-card-footer) {
+    display: flex;
+    flex-direction: column;
+    scroll-padding-block-end: calc(80px + env(safe-area-inset-bottom));
+  }
+  #drawer .order-card .order-card-main:has(.order-card-footer) { display: contents; }
+  #drawer .order-card .order-card-main .drawer-content { flex: 1 0 auto; }
+  #drawer .order-card .order-history { flex: none; }
+  #drawer .order-card-footer {
+    position: sticky;
+    inset-block-end: 0;
+    order: 1;
+    z-index: calc(var(--z-sticky) + 2);
+  }
+}
+@media (width <= 680px), (pointer: coarse) {
+  #drawer .order-card-footer .order-footer-actions .btn { min-block-size: 44px; }
+  #drawer .order-card-footer .order-footer-actions .order-more-menu > summary { inline-size: 44px; }
+  #drawer .order-card-footer .order-footer-actions > .btn:is([data-action=issue],[data-action=close]) {
+    flex: none;
+    min-inline-size: 76px;
+    padding-inline: 8px;
+  }
+}
+@media (width <= 370px) {
+  #drawer .order-card-footer .order-footer-actions > details.order-doc-menu > summary,
+  #drawer .order-card-footer .order-footer-actions > .btn:is([data-action=issue],[data-action=close]) {
+    min-inline-size: 64px;
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+}
+
+/* Let the commands wrap as a group when the note panel takes up space.
+   The issue, close and print targets keep the same baseline on both tabs. */
+#drawer .order-card-footer { container-type:inline-size; flex-shrink:0; }
+#drawer .order-card-footer .order-footer-actions { flex-wrap:wrap; gap:6px; }
+#drawer .order-card-footer .order-card-actions:not(:empty) {
+  display:flex;
+  align-items:center;
+  inline-size:auto;
+  flex:0 1 auto;
+  gap:6px;
+}
+#drawer .order-card-footer .order-card-actions > .btn {
+  min-block-size:36px;
+  padding-inline:10px;
+}
+#drawer .order-card-footer .order-card-actions > .btn.ghost { border-color:#a2bfea; color:var(--link); }
+#drawer .order-card-footer .order-card-actions > .btn.ghost:hover { background:#e2eeff; border-color:currentColor; }
+@container (width < 790px) {
+  #drawer .order-card-footer .order-card-actions:not(:empty) {
+    order:-1;
+    flex:1 0 100%;
+    flex-wrap:nowrap;
+  }
+  #drawer .order-card-footer .order-footer-actions .order-card-actions > .btn {
+    min-inline-size:0;
+    flex:1 1 auto;
+    line-height:1.15;
+    padding-inline:5px;
+  }
+  #drawer .order-footer-actions:has(.order-card-actions:not(:empty)) .order-doc-items {
+    max-block-size:calc(100dvh - 144px - env(safe-area-inset-bottom));
+  }
+}
+@container (width < 400px) {
+  #drawer .order-card-footer .order-footer-actions .order-card-actions:not(:empty) {gap:3px}
+  #drawer .order-card-footer .order-footer-actions .order-card-actions > .btn {
+    font-size:12px;
+    padding-inline:2px;
+    min-height:44px;
+  }
+}
+@media (width <= 800px) {
+  #drawer .order-card:has(.order-card-footer .order-card-actions:not(:empty)) {scroll-padding-block-end:calc(136px + env(safe-area-inset-bottom));}
+}
+
+
+/* Closed details can retain a layout box in Chromium's content-visibility
+   tree. Don't leave phantom hit rectangles over the neighbouring buttons. */
+#drawer .order-footer-actions details:not([open]) > .order-doc-items {display:none}

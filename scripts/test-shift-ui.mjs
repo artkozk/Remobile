@@ -238,7 +238,7 @@ try{
   await nav(owner,'finance');
   const balances=await owner.locator('.cash-balances > div').evaluateAll(nodes=>Object.fromEntries(
     nodes.map(row=>[row.querySelector('dt').textContent.trim(),row.querySelector('dd').textContent])));
-  assert.deepEqual(balances,{'Наличные':rub(150000),'Счёт и карта':rub(200000),'Итого до сверки':rub(350000)});
+  assert.deepEqual(balances,{'Денег наличными в кассе':rub(150000),'Денег на счёте':rub(200000),'Всего денег до сверки':rub(350000)});
   assert.equal(await owner.locator('.cash-workspace table').count(),0);
   await snap(owner,'07-finance');
   await owner.click('.cash-workspace [data-action=ledger-all]');

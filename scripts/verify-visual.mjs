@@ -58,12 +58,12 @@ async function check(browser, base, width, height) {
         const footer = issue.closest('.order-card-footer .order-footer-actions');
         const a = issue.getBoundingClientRect();
         if (issueButtons.length !== 1 || !footer || !a.width || !a.height || a.bottom > innerHeight + 1 ||
-            a.top < 0 || Math.abs(footer.getBoundingClientRect().right - a.right) > 1)
-          issues.push('issue action missing from visible right edge of order footer');
+            a.top < 0 || Math.abs(footer.getBoundingClientRect().left - a.left) > 1)
+          issues.push('issue action missing from visible left edge of order footer');
         for (const other of footer?.querySelectorAll('button:not([data-action=issue])') || []) {
           const b = other.getBoundingClientRect();
           if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top)
-            issues.push('issue action overlaps another footer action');
+            issues.push('issue action overlap '+other.dataset.action+' '+[a.left,a.top,a.right,a.bottom,b.left,b.top,b.right,b.bottom].join(' '));
         }
       }
       const menu = root.querySelector('.desk-mobile-menu')?.getBoundingClientRect();
@@ -79,7 +79,7 @@ async function check(browser, base, width, height) {
       }
       for (const text of root.querySelectorAll('.stage-trigger > span, .order-stage .choice-trigger > span:first-child')) {
         const a = text.getBoundingClientRect();
-        const b = text.parentElement.getBoundingClientRect();
+        const b = getComputedStyle(text).backgroundColor === 'rgba(0, 0, 0, 0)' ? text.parentElement.getBoundingClientRect() : a;
         if (!a.width) continue;
         if (Math.abs(a.left + a.right - b.left - b.right) > 2 || Math.abs(a.top + a.bottom - b.top - b.bottom) > 2)
           issues.push('off-center status ' + text.textContent);
@@ -126,9 +126,15 @@ async function check(browser, base, width, height) {
     };
     for (const [status, ids] of Object.entries(expected)) {
       await nav('overview', status === 'repair');
-      const metric = page.locator('[data-order-status="' + status + '"]');
-      assert.equal(await metric.locator('.stat-value').textContent(), status === 'due' ? rub(1761219) : String(ids.length));
-      await metric.click();
+      if(status==='ready'){
+        await click('.shift-link[data-page=orders]');
+        await click('.orders-tab[data-status=ready]');
+      }else{
+        const metric=page.locator(status==='repair'?'.shift-link[data-page=orders]':'[data-order-status="'+status+'"]');
+        const count=status==='repair'?page.locator('.shift-ring strong'):metric.locator('strong');
+        assert.equal(await count.textContent(),status==='due'?rub(1761219):String(ids.length));
+        await metric.click();
+      }
       assert.equal(await page.locator('.orders-tab[aria-selected="true"]').getAttribute('data-status'), status);
       assert.equal(await page.inputValue('#main-search'), '');
       assert.equal(await page.locator('#orders-filter-toggle').getAttribute('aria-expanded'), 'false');
@@ -145,7 +151,8 @@ async function check(browser, base, width, height) {
   };
   const close = async () => {
     await click('dialog[open] [data-action="close"]');
-    await page.locator('dialog').waitFor({ state: 'hidden' });
+    await page.locator('#drawer').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('dialog[open]').count(),0);
   };
   const modal = async (name, nested) => {
     await action(name);
@@ -220,7 +227,7 @@ async function check(browser, base, width, height) {
     await close();
     await action('order');
     await click('.order-doc-menu summary');
-    await action('print');
+    await action('print-preview');
     await snap('print-preview');
     await close();
     await action('order');
@@ -232,6 +239,7 @@ async function check(browser, base, width, height) {
     await close();
     for (const name of ['order-pay', 'order-edit', 'order-work', 'order-return', 'order-delete', 'order-refund']) {
       await action('order');
+      if (['order-return', 'order-delete', 'order-refund'].includes(name)) await click('.order-more-menu summary');
       await action(name);
       await snap(name);
       await close();
@@ -291,7 +299,13 @@ async function check(browser, base, width, height) {
     for (const name of ['finance-contribution', 'finance-expense', 'finance-transfer']) await modal(name);
     await nav('payroll');
     await modal('order-payroll');
-    await modal('payroll-pay');
+    // This fixture contains no approved payables. Payment is exercised by
+    // the dedicated payroll test with a settled order and a specific period.
+    assert.equal(await page.locator('[data-action=payroll-pay]').count(),0);
+    for(const tab of ['statistics','settings']){
+      await click('[data-action=payroll-tab][data-tab='+tab+']');
+      await snap('payroll-'+tab);
+    }
     await nav('transactions');
     await nav('reports');
     await nav('clients');

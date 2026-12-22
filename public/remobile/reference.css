@@ -7,16 +7,19 @@
 :root {
   --font:"PT Root UI","Segoe UI",Arial,sans-serif;
   --canvas:#f7f8fa; --sidebar:#f4f5f6; --table-head:#f2f3f5;
-  --rule:#e6e6e6; --hover:#f5f8ff; --text:#0f172a; --heading:#0f172a;
+  --rule:#e6e6e6; --hover:#e6f1ff; --text:#0f172a; --heading:#0f172a;
   --text-secondary:#424f63; --text-muted:#586579;
   --reference-blue:#317bff; --reference-ink:#303848;
   --radius:4px; --radius-card:4px;
 }
 .app-shell { font-variant-numeric:tabular-nums; }
-:root,.order-desk,.desk-stage-popover,#drawer:has([data-view]) {
-  --status-new:#236bd2; --status-repair:#455fcd; --status-ready:#187c40; --status-closed:#686666;
+:root {
+  --status-new:#236bd2; --status-repair:#6941bf; --status-ready:#24774e;
+  --status-closed:#58636c;
 }
 :is(.stage-amber,.badge.order-status.amber) { --tone-bg:#ffcb86; }
+:is(.stage-gray,.badge.order-status.gray) { --tone-bg:var(--status-closed); }
+.desk-stage-popover .stage-menu-item:disabled:has(.desk-icon) {opacity:1}
 .order-desk .orders-tab-name { font:inherit; color:inherit; }
 .orders-controls { display:contents; }
 /* The mobile summary has its own date. Keep the 44 px status target free. */
@@ -97,7 +100,7 @@
   }
   .order-desk .orders-tab.selected .orders-tab-name { font-weight:700; }
   .order-desk .desk-tab-indicator { block-size:3px; inset-block-end:1px; border-radius:3px; background:var(--reference-blue); }
-  .order-desk .orders-tabs .desk-tab-count { padding:2px 6px; min-block-size:22px; background:#edeef0; color:var(--text); border-radius:10px; font:400 14px/18px var(--font); font-variant-numeric:tabular-nums; }
+  .order-desk .orders-tabs .desk-tab-count { padding:2px 6px; min-block-size:22px; background:transparent; color:var(--text-secondary); font:400 13px/18px var(--font); font-variant-numeric:tabular-nums; }
   .order-desk .orders-tools .desk-filter { font:400 14px/18px var(--font); padding-inline:3px 6px; color:var(--text-muted); }
   .order-desk .orders-tools .desk-filter .icon { inline-size:18px; block-size:18px; }
   .order-desk .orders-tools .desk-filter:hover { color:var(--link); }
@@ -151,7 +154,7 @@
   /* The contact action belongs on the first line even if a custom ID wraps. */
   .order-desk .orders-table .desk-order-number { flex-wrap:nowrap; align-items:flex-start; }
   .order-desk .orders-table .order-link { min-inline-size:0; }
-  .order-desk .orders-table .desk-order-number .urgent { flex:none; margin:0; }
+  .order-desk .orders-table .desk-order-number .urgent { flex:none; margin-inline-start:4px; }
 }
 @container order-queue (width >= 1020px) {
   .order-desk .orders-table th { color:var(--reference-ink); border-block-start:1px solid var(--rule); padding-block:2px; }
@@ -162,7 +165,7 @@
   .order-desk .orders-table .order-link:hover { color:var(--link); }
   .order-desk .orders-table .desk-contact-icon { margin-inline-start:auto; color:var(--reference-blue); block-size:22px; margin-block:-2px; }
   .order-desk .orders-table .desk-contact-icon .icon { inline-size:18px; block-size:18px; stroke-width:1.7; }
-  .order-desk .orders-table .money .desk-cell-value { font-weight:700; }
+  .order-desk .orders-table .money .desk-cell-value { font-weight:500; }
   .order-desk .orders-table .money .order-cell-meta { font-weight:400; }
   .order-desk .orders-table .order-cell-meta.order-balance { font-weight:500; }
   .order-desk .orders-table .client-cell .order-cell-meta { font-size:13px; line-height:18px; margin-block-start:0; }
@@ -171,10 +174,22 @@
   .order-desk .orders-table .order-deadline:has(.overdue,.today) { display:block; width:fit-content; max-width:100%; padding:2px 4px; border-radius:3px; font-weight:500; }
   .order-desk .orders-table .order-deadline:has(.overdue) { background:#ffeef0; color:#af263a; }
   .order-desk .orders-table .order-deadline:has(.today) { background:var(--warning-bg); }
-  .order-desk .orders-table :is(.stage-label,.stage-trigger) { line-height:17px; }
-  .order-desk .orders-table .stage-trigger > span { line-height:17px; }
-  /* Match the centre of a 24px status to the first 18px line of text. */
-  .order-desk .orders-table td[data-column=status] { padding-block:4px 10px; }
+  .order-desk .orders-table td[data-column=status] { padding-block:4px 8px; }
+}
+@container order-queue (width >= 680px) {
+  .order-desk .orders-table tbody td[data-column=status] .stage-trigger {
+    inline-size:min(100%,118px); padding:0; min-block-size:24px;
+    justify-content:start; background:transparent; border-radius:var(--radius-status);
+  }
+  .order-desk .orders-table td[data-column=status] .stage-trigger > span {
+    display:inline-flex; justify-content:center; align-items:center;
+    padding:3.5px min(10px,8%); min-block-size:22px; max-inline-size:100%;
+    font:500 12px/15px var(--font); background:var(--tone-bg); border-radius:var(--radius-status);
+  }
+  .order-desk .orders-table td[data-column=status] .stage-trigger .icon { display:none; }
+  .order-desk .orders-table td[data-column=status] .stage-label {margin-block:1px}
+  .order-desk .orders-table td[data-column=status] .stage-trigger:focus-visible {outline-offset:1px}
+
 }
 /* With both type fields nested the browser redistributes their columns.
    The intake date can lend the full allowance even on smaller laptops. */

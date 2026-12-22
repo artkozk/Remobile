@@ -1,8 +1,9 @@
 import {frame} from './forms.js';
 import {searchText} from './adaptive-search.js';
-import {previousWages} from './finance-history.js';
-import {workAmount,rub,STATUS,norm,balance} from './shared.js';
-import {e,field,input,options,notice,btn,pageHeading,empty,date,accountSelect,search,countLabel} from './ui-utils.js';
+import {ledgerStatus,ledgerDate,sourceLink,accountLabel} from './finance-history.js';
+import {periodOptions,periodFor,includesDay,reportDay} from './report-data.js';
+import {workAmount,rub,STATUS,balance} from './shared.js';
+import {e,field,input,options,notice,btn,pageHeading,date,accountSelect,search,countLabel} from './ui-utils.js';
 
 export function payrollLines(order){const p=order?.payroll;if(!p)return [];if(p.version===2&&Array.isArray(p.lines))return p.lines;if(p.employee)return [{...p,id:p.id||'payline_single_'+order.id}];return [];}
 export function payrollPaid(transactions,orderId,lineId){return (transactions||[]).filter(t=>t.kind==='salary'&&t.direction==='out'&&!t.legacy).flatMap(t=>t.payrollAllocations||[]).filter(a=>a.orderId===orderId&&a.lineId===lineId).reduce((n,a)=>n+(Number.isSafeInteger(a.amount)&&a.amount>0?a.amount:0),0);}
@@ -79,11 +80,11 @@ export function refreshPayrollEditor(form){
   form.querySelector('[data-payroll-basis]').textContent=rub(basis);form.querySelector('[data-payroll-unallocated]').textContent=rub(base-basis);form.querySelector('[data-payroll-total]').textContent=rub(total);form.querySelector('.cost-box').classList.toggle('negative',basis>base);
 }
 
-export function payrollPaymentForm(s,selected=''){
-  const eligible=payrollProjection(s).rows.filter(r=>r.eligible&&r.remainingKopeks>0),employees=[...new Set(eligible.map(r=>r.employee))];
-  const employee=employees.includes(selected)?selected:employees[0]||'',allRows=eligible.filter(r=>r.employee===employee),rows=allRows.slice(0,80),total=rows.reduce((n,r)=>n+r.remainingKopeks,0);
+export function payrollPaymentForm(s,selected='',period=payPeriod('all'),query=''){
+  const eligible=payrollForPeriod(s,period,query).eligible,employees=[...new Set(eligible.map(r=>r.employee))];
+  const employee=selected||employees[0]||'',allRows=eligible.filter(r=>r.employee===employee),rows=allRows.slice(0,80),total=rows.reduce((n,r)=>n+r.remainingKopeks,0);
   if(!rows.length)return frame('Учесть выплату','',notice('Нет согласованных невыплаченных начислений по выданным заказам. Проверьте ставки и статусы устройств.'));
-  return frame('Учесть выплату зарплаты','Запись фактической передачи денег сотруднику',`
+  return frame('Учесть выплату зарплаты','За '+periodText(period),`
     ${notice('Деньги через сайт не переводятся. Сохранение уменьшит остаток выбранной кассы в учёте и привяжет выплату к конкретным работам. Укажите сумму, которую действительно передали сотруднику.')}
     <div class="form-grid">${field('Сотрудник',`<select name="employee" id="payroll-payment-employee">${options(employees,employee)}</select>`)}${field('Касса',accountSelect())}</div>
     <p class="analytics-note">В учёте: наличные ${rub(balance(s,'cash'))}, счёт ${rub(balance(s,'bank'))}.</p>
@@ -95,31 +96,229 @@ export function payrollPaymentForm(s,selected=''){
 export function payrollPaymentPayload(form){const allocations=[...form.querySelectorAll('[data-payroll-payment-line]')].map(input=>({orderId:input.dataset.order,lineId:input.dataset.line,amount:kopeks(input.value)})).filter(a=>a.amount>0);return {employee:form.elements.employee.value,account:form.elements.account.value,allocations,amount:allocations.reduce((n,a)=>n+a.amount,0)};}
 export function refreshPayrollPayment(form){if(form?.querySelector('[data-payroll-payment-total]'))form.querySelector('[data-payroll-payment-total]').textContent=rub(payrollPaymentPayload(form).amount);}
 
-export function payrollView(s,u={}){
-  const all=payrollProjection(s),query=norm(u.q||''),matches=searchText(u.q,{devices:true});
-  const rows=all.rows.filter(r=>matches([r.number,r.device,r.employee,r.workName].join(' ')));
-  const sum=(predicate,key='amountKopeks')=>rows.filter(predicate).reduce((n,r)=>n+r[key],0);
-  const pending=s.orders.filter(o=>!o.legacy&&!payrollLines(o).length&&!['cancelled','lost'].includes(o.status));
-  const unconfigured=pending.filter(o=>matches([o.number,o.device,o.master,o.workName].join(' ')));
-  const paid=(s.transactions||[]).filter(t=>t.kind==='salary'&&!t.legacy);
-  const payments=paid.filter(t=>matches([t.employee,t.description,...(t.payrollAllocations||[]).flatMap(a=>{const o=s.orders.find(o=>o.id===a.orderId);return [o?.number,o?.device,payrollLines(o).find(l=>l.id===a.lineId)?.workName];})].join(' ')));
-  const employees=[...new Set(rows.map(r=>r.employee))];
-  if(!all.rows.length&&!pending.length&&!paid.length){
-    return '<div class="payroll-layout">'+pageHeading('Зарплата','')+
-      `<div class="table-toolbar">${btn('payroll-pay','Учесть выплату')}${search(u.q||'','Сотрудник, заказ, работа')}</div>
-      <section class="salary-start"><strong>Пока нет начислений Remobile</strong>
-        <p>Откройте заказ и согласуйте работы сотрудника. После выдачи устройства здесь появится сумма к выплате.</p>
-        ${btn('nav','К заказам','data-page="orders"','primary')}
-      </section>${previousWages(u,u.q)}</div>`;
+
+const salaryTabs=[['accruals','Начисления'],['statistics','Статистика'],['settings','Настройка периодов']];
+const periodKey=u=>'remobile.payroll.period.v1.'+u.preferenceKey;
+function payPeriod(preset,from,to){
+  if(!periodOptions.some(([key])=>key===preset))return null;
+  const period=periodFor(preset,from,to);
+  return period.valid?{...period,preset}:null;
+}
+function payrollState(u){
+  const key=periodKey(u);
+  if(u.payrollUi?.key===key)return u.payrollUi;
+  let active;
+  if(u.preferenceKey&&u.session?.id){
+    try{
+      const data=JSON.parse(localStorage.getItem(key));
+      active=payPeriod(data?.preset,data?.from,data?.to);
+    }catch{}
   }
-  return `<div class="payroll-layout">`+pageHeading('Зарплата','')+`
-    <div class="table-toolbar">${btn('payroll-pay','Учесть выплату','',all.remainingKopeks>0?'primary':'')}${search(u.q||'','Сотрудник, заказ, работа')}</div>
-    <div class="finance-layout">${rows.length?`<aside class="ledger-aside"><div class="panel-body surface-card payroll-summary"><details class="payroll-totals-toggle"><summary>Расчёт зарплаты</summary></details><div class="summary-row"><span>Завершённые работы</span><strong>${rub(sum(r=>r.completed&&!r.stale))}</strong></div><div class="summary-row"><span>Ожидают выдачи</span><strong>${rub(sum(r=>r.status==='ready'&&!r.stale))}</strong></div><div class="summary-row"><span>Начисления по выданным</span><strong>${rub(sum(r=>r.eligible))}</strong></div><div class="summary-row"><span>Уже выплачено</span><strong>${rub(sum(()=>true,'paidKopeks'))}</strong></div><div class="summary-row total"><span>К выплате по выданным</span><strong>${rub(sum(r=>r.eligible,'remainingKopeks'))}</strong></div><p class="analytics-note${query||all.staleCount?' payroll-alert':''}"><span><strong>Работ в расчёте · ${rows.length}</strong> Только согласованные работы Remobile. К выплате после выдачи устройства.</span>${query?' Суммы ограничены поиском.':''}${all.staleCount?` Требуют пересогласования после изменений: ${all.staleCount}.`:''}</p></div>
-    ${employees.length?`<details class="employee-dues"><summary>По сотрудникам · ${employees.length}</summary><div class="panel-body">${employees.map(employee=>{const employeeRows=rows.filter(r=>r.employee===employee),due=employeeRows.reduce((n,r)=>n+r.payableKopeks,0);return `<div class="picker-row"><div><h4>${e(employee)}</h4><p>По выданным осталось ${rub(due)}</p></div>${due>0?btn('payroll-pay','Учесть выплату',`data-employee="${e(employee)}"`,'sm'):''}</div>`;}).join('')}</div></details>`:''}</aside>`:''}
-    <div class="payroll-main"><section class="panel payroll-lines">${rows.length?`<div class="table-scroll"><table><thead><tr><th>Заказ / устройство</th><th>Сотрудник / работа</th><th>Основание</th><th class="money">Начислено</th><th class="money">Выплачено</th><th class="money">К выплате</th><th>Статус</th><th><span class="sr-only">Действие</span></th></tr></thead><tbody>${rows.map(r=>`<tr><td><strong>#${e(r.number)}</strong><div class="cell-sub">${e(r.device)}</div></td><td>${e(r.employee)}<div class="cell-sub" title="${e(r.workName)}">${e(r.workName)}</div></td><td>${r.method==='percent'?`${rub(r.baseKopeks)} × ${e(r.rate)}%`:`Ручная сумма<div class="cell-sub">Стоимость работы ${rub(r.baseKopeks)}</div>`}</td><td class="money">${rub(r.amountKopeks)}</td><td class="money">${rub(r.paidKopeks)}</td><td class="money payable">${r.eligible?rub(r.remainingKopeks):'—'}</td><td>${r.stale?'<strong class="negative">Проверить после изменений</strong>':r.eligible?`Выдан<div class="cell-sub">${date(r.issuedAt,true)}</div>`:r.status==='ready'?'Ожидает выдачи':'Ремонт ещё не завершён'}${r.stale||!r.eligible?`<div class="cell-sub">${e(STATUS[r.status]?.label||r.status)}</div>`:''}</td><td>${btn('order-payroll','Работы',`data-id="${e(r.orderId)}" aria-label="Работы по заказу №${e(r.number)}"`,'sm action-link')}</td></tr>`).join('')}</tbody></table></div>`:(unconfigured.length?'':empty('Нет согласованных работ',query?'Уточните поиск.':'Начисления появятся после согласования работ в заказе.'))}</section>
-    ${unconfigured.length?`<section class="panel spaced payroll-pending"><div class="panel-heading"><h2>На согласовании</h2><span class="small muted">${countLabel(unconfigured.length,'заказ','заказа','заказов')}</span></div>
+  return u.payrollUi={key,tab:'accruals',preset:active?.preset||'today',from:active?.from,to:active?.to};
+}
+export function payrollRange(u){
+  const view=payrollState(u);
+  // Re-evaluate relative periods each render, including after a change of Moscow date.
+  return payPeriod(view.preset,view.from,view.to);
+}
+function saveRange(u,period){
+  const view=payrollState(u),{preset,from,to}=period;
+  Object.assign(view,{preset,from,to,draft:null,error:'',localOnly:false});
+  if(u.preferenceKey&&u.session?.id){
+    try{
+      localStorage.setItem(view.key,JSON.stringify(preset==='custom'?{preset,from,to}:{preset}));
+    }catch{view.localOnly=true;}
+  }
+}
+function selectTab(u,tab){
+  const view=payrollState(u);
+  if(tab==='settings'){
+    view.back=view.tab==='statistics'?'statistics':'accruals';
+    view.draft=payrollRange(u);
+  }
+  view.tab=tab;
+  view.error='';
+}
+export function payrollAction(el,u){
+  const action=el.dataset.action;
+  if(!['payroll-tab','payroll-all','payroll-apply'].includes(action))return false;
+  const view=payrollState(u);
+  if(action==='payroll-tab')selectTab(u,el.dataset.tab);
+  if(action==='payroll-all')saveRange(u,payPeriod('all'));
+  if(action==='payroll-apply'){
+    const box=el.closest('.payroll-period-editor');
+    const period=payPeriod(box.querySelector('#payroll-preset').value,box.querySelector('#payroll-from')?.value,box.querySelector('#payroll-to')?.value);
+    if(!period){view.error='Укажите обе даты. Дата начала должна быть не позже даты окончания.';return true;}
+    saveRange(u,period);
+    selectTab(u,view.back||'accruals');
+  }
+  return true;
+}
+export function payrollChange(target,u){
+  if(!['payroll-range','payroll-preset','payroll-from','payroll-to'].includes(target.id))return false;
+  const view=payrollState(u);
+  if(['payroll-from','payroll-to'].includes(target.id)){
+    view.draft[target.id==='payroll-from'?'from':'to']=target.value;
+    const editor=target.closest('.payroll-period-editor');
+    const custom=payPeriod('custom',view.draft.from,view.draft.to);
+    editor.querySelector('[data-range-preview]').textContent=custom?periodText(custom)+'. Обе даты включены.':'';
+    if(custom){view.error='';editor.querySelector('[role=alert]')?.remove();}
+    return false;
+  }
+  if(target.id==='payroll-range'&&target.value!=='custom'){
+    saveRange(u,payPeriod(target.value));
+  }else{
+    if(target.id==='payroll-range')selectTab(u,'settings');
+    const draft=view.draft?.from?view.draft:payPeriod('today');
+    view.draft=target.value==='custom'?{...draft,preset:'custom'}:payPeriod(target.value);
+    view.error='';
+  }
+  return true;
+}
+function periodText(period,short=false){
+  if(!period.from)return 'всё время';
+  const years=period.from.slice(0,4)!==period.to.slice(0,4)||period.from.slice(0,4)!==reportDay(new Date().toISOString()).slice(0,4);
+  const label=day=>short?date(day,false,years):day.split('-').reverse().join('.');
+  return label(period.from)+' – '+label(period.to);
+}
+
+const inPeriod=(period,day)=>period.preset==='all'||includesDay(period,day);
+const amountSum=(items,key)=>items.reduce((sum,item)=>sum+item[key],0);
+// A confirmed work item earns on completion. Its remaining balance becomes
+// payable on issue. A late agreement moves either event forward, never back.
+export function payrollForPeriod(s,period,query=''){
+  const orders=new Map(s.orders.map(order=>[order.id,order]));
+  const matches=searchText(query);
+  const employees=new Map();
+  function person(name){
+    if(!employees.has(name))employees.set(name,{name,earned:0,due:0,waiting:0,issued:0,paid:0});
+    return employees.get(name);
+  }
+  for(const name of s.settings?.employees||[])if(name&&matches(name))person(name);
+  const rows=[],eligible=[],toCheck=[];
+  let otherDue=0,undated=0;
+  for(const row of payrollProjection(s).rows){
+    if(!matches(row.employee))continue;
+    const employee=person(row.employee),order=orders.get(row.orderId);
+    if(row.stale||!row.completed){toCheck.push(row);continue;}
+    const agreed=reportDay(row.updatedAt);
+    const later=day=>day&&day<agreed?agreed:day;
+    const earnedOn=later(reportDay(order.readyAt)||reportDay(row.issuedAt));
+    const payableOn=row.eligible?later(reportDay(row.issuedAt)):'';
+    const earned=inPeriod(period,earnedOn),issued=row.eligible&&inPeriod(period,payableOn);
+    if(!earnedOn||row.eligible&&!payableOn)undated++;
+    if(earned){
+      employee.earned+=row.amountKopeks;
+      if(row.status==='ready')employee.waiting+=row.amountKopeks;
+    }
+    if(issued){
+      employee.issued+=row.amountKopeks;
+      employee.due+=row.payableKopeks;
+      if(row.payableKopeks>0)eligible.push(row);
+    }else otherDue+=row.payableKopeks;
+    if(earned||issued)rows.push({...row,earned,issued,earnedOn,payableOn});
+  }
+  const payments=(s.transactions||[]).filter(t=>t.kind==='salary'&&t.direction==='out'&&!t.legacy&&inPeriod(period,reportDay(t.at))&&matches(t.employee));
+  for(const payment of payments)person(payment.employee).paid+=payment.amount;
+  const people=[...employees.values()];
+  const totals=Object.fromEntries(['earned','due','waiting','issued','paid'].map(key=>[key,amountSum(people,key)]));
+  const pending=s.orders.filter(order=>!order.legacy&&!['cancelled','lost'].includes(order.status)&&!payrollLines(order).length&&matches(order.master));
+  return {people,totals,rows,eligible,payments,orders,pending,toCheck,otherDue,undated};
+}
+
+function periodEditor(view){
+  const draft=view.draft,custom=draft.preset==='custom';
+  return `<section class="payroll-period-editor">
+    <h2>Период начислений и выплат</h2>
+    <div class="payroll-dates">
+      ${field('Показывать',`<select id="payroll-preset" aria-label="Период">${options(periodOptions,draft.preset)}</select>`)}
+      ${custom?`<label class="field"><span>С</span><input id="payroll-from" type="date" required value="${e(draft.from)}"></label>
+         <label class="field"><span>По</span><input id="payroll-to" type="date" required value="${e(draft.to)}"></label>`:''}
+      ${btn('payroll-apply','Применить','','primary')}
+    </div>
+    ${view.error?`<p role="alert" class="negative">${view.error}</p>`:''}
+    <p class="payroll-note"><span data-range-preview>${custom?payPeriod('custom',draft.from,draft.to)?periodText(draft)+'. Обе даты включены.':'':draft.from?periodText(draft)+'.':''}</span> Даты по Москве. Выбор сохраняется для вашего профиля в этом браузере.</p>
+    <dl>
+      <dt>Начислено</dt><dd>Работа входит в расчёт, когда устройство готово и сумма согласована. Берём более позднюю дату.</dd>
+      <dt>К выплате</dt><dd>Остаток по работам после выдачи устройства и согласования суммы. Вычитаем все учтённые выплаты по этим работам, в том числе за другие дни.</dd>
+      <dt>Выплачено</dt><dd>В статистике выплаты попадают в период по дате кассовой операции.</dd>
+    </dl>
+  </section>`;
+}
+const moneyCell=amount=>`<td class="money${amount===0?' payroll-zero':''}">${rub(amount)}</td>`;
+function employeeList(data,period){
+  const {people,totals}=data;
+  return `<div class="table-scroll payroll-employees"><div><table>
+    <thead><tr><th scope="col">Сотрудник</th><th scope="col" class="money">Начислено</th><th scope="col" class="money">К выплате</th></tr></thead>
+    <tbody>${people.length?people.map(p=>`<tr><td>${e(p.name)}</td>${moneyCell(p.earned)}
+      <td class="money${p.due?'':' payroll-zero'}">${p.due?`<button type="button" class="report-link" data-action="payroll-pay" data-employee="${e(p.name)}" aria-label="Учесть выплату для ${e(p.name)}, ${rub(p.due)}">${rub(p.due)}</button>`:rub(0)}</td></tr>`).join(''):'<tr><td colspan="3">Сотрудники не найдены</td></tr>'}</tbody>
+    <tfoot><tr><td>Итого к выплате за ${periodText(period,true)}</td>${moneyCell(totals.earned)}${moneyCell(totals.due)}</tr></tfoot>
+  </table></div></div>`;
+}
+function workTable(rows){
+  return `<div class="panel payroll-lines"><div class="table-scroll"><table>
+    <thead><tr><th>Заказ / устройство</th><th>Сотрудник / работа</th><th>Основание</th><th class="money">Начислено</th><th class="money">Выплачено</th><th class="money">К выплате</th><th>Статус</th><th><span class="sr-only">Действие</span></th></tr></thead>
+    <tbody>${rows.map(r=>`<tr>
+      <td><strong>№${e(r.number)}</strong><div class="cell-sub">${e(r.device)}</div></td>
+      <td>${e(r.employee)}<div class="cell-sub" title="${e(r.workName)}">${e(r.workName)}</div></td>
+      <td>${r.method==='percent'?`${rub(r.baseKopeks)} × ${e(r.rate)}%`:`Ручная сумма<div class="cell-sub">Стоимость работы ${rub(r.baseKopeks)}</div>`}</td>
+      <td class="money">${r.earned?rub(r.amountKopeks):'—'}${r.earned?`<div class="cell-sub">${r.earnedOn?date(r.earnedOn):'Без даты'}</div>`:''}</td>
+      <td class="money">${rub(r.paidKopeks)}</td><td class="money payable">${r.issued?rub(r.payableKopeks):'—'}</td>
+      <td>${r.stale?'<strong class="negative">Проверить после изменений</strong>':r.eligible?`Выдан<div class="cell-sub">${date(r.issuedAt,true)}</div>`:r.status==='ready'?'Ожидает выдачи':e(STATUS[r.status]?.label||r.status)}</td>
+      <td>${btn('order-payroll','Работы',`data-id="${e(r.orderId)}" aria-label="Работы по заказу №${e(r.number)}"`,'sm action-link')}</td>
+    </tr>`).join('')}</tbody></table></div></div>`;
+}
+function accruals(data,period,u){
+  const {pending,rows,toCheck,otherDue,undated}=data;
+  return employeeList(data,period)+`
+    ${otherDue||undated&&period.preset!=='all'?`<div class="payroll-note">${otherDue?'За другие даты осталось выплатить '+rub(otherDue)+'. ':''}${undated?'Работы без даты видны за всё время. ':''}${btn('payroll-all','Показать за всё время','','sm action-link')}</div>`:''}
+    ${rows.length?`<details class="payroll-detail"><summary>Работы за период · ${rows.length}</summary>
+        <p class="payroll-note">Начисления по готовым работам, к выплате по выданным. В графе «Выплачено» учтены все выплаты по работе.</p>
+        ${workTable(rows)}</details>`:''}
+    ${!rows.length&&!toCheck.length&&!pending.length&&!otherDue&&!u.q?`<div class="payroll-note">За период нет начислений Remobile. Согласуйте работы в заказе. ${btn('nav','К заказам','data-page="orders"','sm action-link')}</div>`:''}
+    ${toCheck.length?`<section class="payroll-review"><h2>${toCheck.some(r=>r.stale)?'Проверить начисления':'Работы в процессе'} · ${toCheck.length}</h2>${workTable(toCheck)}</section>`:''}
+    ${pending.length?`<section class="panel spaced payroll-pending"><div class="panel-heading"><h2>На согласовании</h2><span class="small muted">${countLabel(pending.length,'заказ','заказа','заказов')} · за всё время</span></div>
       <div class="table-scroll"><table><thead><tr><th>Заказ</th><th>Устройство</th><th>Работа</th><th class="money">Стоимость работ</th><th><span class="sr-only">Действие</span></th></tr></thead>
-      <tbody>${unconfigured.slice(0,25).map(o=>`<tr><td>#${e(o.number)}</td><td>${e(o.device)}</td><td>${e(o.workName||'Работа не заполнена')}</td><td class="money">${rub(workAmount(o))}</td><td>${btn('order-payroll','Согласовать',`data-id="${e(o.id)}"`,'sm action-link')}</td></tr>`).join('')}</tbody></table></div>
-      ${unconfigured.length>25?'<p class="analytics-note">Остальные доступны из карточки заказа.</p>':''}</section>`:''}
-    ${payments.length?`<section class="panel spaced"><div class="panel-heading"><h2>Журнал выплат</h2></div><div class="table-scroll"><table><thead><tr><th>Дата</th><th>Сотрудник</th><th>Работы / заказы</th><th>Касса</th><th class="money">Выплачено</th></tr></thead><tbody>${payments.slice(0,200).map(t=>`<tr><td>${date(t.at,true)}</td><td>${e(t.employee)}</td><td>${(t.payrollAllocations||[]).map(a=>{const o=s.orders.find(o=>o.id===a.orderId),line=payrollLines(o).find(l=>l.id===a.lineId);return `#${e(o?.number||'—')} · ${e(line?.workName||'Работа')} — ${rub(a.amount)}`;}).join('<br>')}</td><td>${t.account==='cash'?'Наличные':'Счёт / карта'}</td><td class="money">${rub(t.amount)}</td></tr>`).join('')}</tbody></table></div></section>`:''}${previousWages(u,u.q)}</div></div></div>`;
+      <tbody>${pending.map(o=>`<tr><td>№${e(o.number)}</td><td>${e(o.device)}</td><td>${e(o.workName||'Работа не заполнена')}</td><td class="money">${rub(workAmount(o))}</td><td>${btn('order-payroll','Согласовать',`data-id="${e(o.id)}"`,'sm action-link')}</td></tr>`).join('')}</tbody></table></div></section>`:''}`;
+}
+
+function statistics(data,period,u){
+  const {payments,orders,people,totals}=data;
+  const statsCells=p=>moneyCell(p.earned)+moneyCell(p.waiting)+moneyCell(p.issued)+moneyCell(p.paid);
+  const matches=searchText(u.q);
+  const archive=(u.ledger||[]).filter(t=>t.wage&&t.direction==='out'&&inPeriod(period,t.day)&&matches(t.recipient));
+  return `<section class="payroll-statistics">
+    <div class="table-scroll"><table><thead><tr><th>Сотрудник</th><th class="money">Начислено</th><th class="money">Ожидает выдачи</th><th class="money">По выданным</th><th class="money">Выплачено</th></tr></thead>
+      <tbody>${[...people,{name:'Итого',...totals}].map(p=>`<tr><td>${e(p.name)}</td>${statsCells(p)}</tr>`).join('')}</tbody></table></div>
+    <p class="payroll-note">Выплаты за период показаны по дате операции, даже если работа выполнена раньше.</p>
+    <h2>Журнал выплат</h2>
+    ${payments.length?`<div class="table-scroll"><table><thead><tr><th>Дата</th><th>Сотрудник</th><th>Работы / заказы</th><th>Касса</th><th class="money">Выплачено</th></tr></thead>
+      <tbody>${payments.map(t=>`<tr><td>${date(t.at,true,true)}</td><td>${e(t.employee)}</td><td>${(t.payrollAllocations||[]).map(a=>{
+        const order=orders.get(a.orderId),line=payrollLines(order).find(l=>l.id===a.lineId);
+        return `№${e(order?.number||'—')} · ${e(line?.workName||'Работа')} — ${rub(a.amount)}`;
+      }).join('<br>')}</td><td>${t.account==='cash'?'Наличные':'Счёт / карта'}</td>${moneyCell(t.amount)}</tr>`).join('')}</tbody></table></div>`:'<p class="payroll-note">За период выплат в Remobile нет.</p>'}
+    ${archive.length?`<section class="panel spaced salary-archive"><div class="panel-heading"><h2>Выплаты из Лайвсклада · ${rub(amountSum(archive,'amount'))}</h2>
+      ${btn('ledger-wages','Все выплаты за всё время','','sm action-link')}</div>
+      <p class="ledger-note">По кассовым операциям. Эти выплаты уже проведены и не меняют начисления Remobile.</p>
+      <div class="table-scroll"><table><thead><tr><th>Дата</th><th>Получатель или документ</th><th>Касса</th><th class="money">Выплачено</th></tr></thead>
+      <tbody>${archive.map(t=>`<tr><td>${ledgerDate(t)}</td><td>${sourceLink(t,t.recipient||t.description)}</td><td>${e(accountLabel(t))}</td>${moneyCell(t.amount)}</tr>`).join('')}</tbody></table></div></section>`:ledgerStatus(u)||(u.ledger?.some(t=>t.wage&&t.direction==='out')?`<p class="payroll-note">В архиве за период нет подходящих выплат. ${btn('ledger-wages','Весь архив выплат','','sm action-link')}</p>`:'')}
+  </section>`;
+}
+export function payrollView(s,u={}){
+  const view=payrollState(u),period=payrollRange(u);
+  const header=pageHeading('Зарплата','')+`<div class="payroll-tabs" role="group" aria-label="Раздел зарплаты">
+    ${salaryTabs.map(([key,name])=>`<button type="button" id="payroll-tab-${key}" data-action="payroll-tab" data-tab="${key}" aria-pressed="${key===view.tab}">${name}</button>`).join('')}
+  </div>`;
+  if(view.tab==='settings')return `<div class="payroll-layout">${header}${periodEditor(view)}</div>`;
+  const data=payrollForPeriod(s,period,u.q);
+  const ranges=periodOptions.map(([key,label])=>[key,key===period.preset&&period.from?periodText(period):label]);
+  return `<div class="payroll-layout">${header}
+    <div class="table-toolbar payroll-filters">
+      ${search(u.q||'','Поиск сотрудника')}
+      <div class="payroll-range"><select id="payroll-range" aria-label="Период начислений и выплат">${options(ranges,period.preset)}</select></div>
+      ${view.tab==='accruals'&&data.totals.due>0?btn('payroll-pay','Учесть выплату','','primary'):''}
+    </div>
+    ${view.localOnly?'<p role="status" class="payroll-note">Браузер запретил сохранение. Период действует только в этой вкладке.</p>':''}
+    ${view.tab==='statistics'?statistics(data,period,u):accruals(data,period,u)}
+  </div>`;
 }

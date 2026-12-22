@@ -8,6 +8,7 @@ import {userSession,workspaceResponse,checkRoute,checkCommand} from '../server/s
 import {summarizePeriods,periodFor} from '../public/remobile/report-data.js';
 
 import {financeView} from '../public/remobile/reports.js';
+import {payrollForPeriod,payrollChange,payrollRange} from '../public/remobile/payroll.js';
 
 const output=process.env.FINANCE_DIR,origin='https://ledger.invalid';
 const mime={html:'text/html',css:'text/css',js:'application/javascript',json:'application/json',
@@ -26,10 +27,11 @@ const records=Array.from({length:87},(_,i)=>{
 });
 let state=emptyState(),revision=7,conflictOnce=false;
 const transfers=[];let rejectOnce=true, offlineOnce=false;
+state.settings.employees=[...names,'Анастасия Мельникова','Сергей Воронов','Мария Сидорова'];
 state.orders=Array.from({length:10},(_,i)=>({
   id:'order-'+i,number:10501+i,customer:'Учебный клиент',device:devices[i%4],workName:tasks[i%4],
   master:names[i%3],parts:[],workLines:[],notes:[],laborKopeks:200000,agreedKopeks:200000,priceConfirmed:true,
-  status:i>4?'ready':'issued',createdAt:time(i*28+1),issuedAt:i>4?undefined:time(i*28),
+  status:i>4?'ready':'issued',createdAt:time(i*28+1),readyAt:time(i*28),issuedAt:i>4?undefined:time(i*28),
   payroll:i===9?undefined:{id:'line-'+i,employee:names[i%3],workName:tasks[i%4],method:'percent',baseKopeks:200000,rate:30,amountKopeks:60000}
 }));
 state.legacyCounts={transactions:records.length};
@@ -37,6 +39,28 @@ state.transactions=[{id:'payment',at:time(0),account:'bank',direction:'in',amoun
   description:'Оплата заказа №10501',category:'Оплата ремонта'},
   {id:'salary',at:time(0),account:'bank',direction:'out',amount:30000,kind:'salary',employee:names[0],
   category:'Зарплата',description:'Выплата мастеру',payrollAllocations:[{orderId:'order-0',lineId:'line-0',amount:30000}]}];
+// Completion, issue and payout can fall on three separate Moscow days.
+{
+  const order={...state.orders[0],readyAt:'2026-12-20T20:59:59Z',issuedAt:'2026-12-20T21:00:00Z'};
+  const transaction={...state.transactions[1],at:'2026-12-21T21:00:00Z'};
+  const fixture={...state,orders:[order],transactions:[transaction]};
+  const day=d=>payrollForPeriod(fixture,periodFor('custom',d,d));
+  assert.deepEqual(day('2026-12-20').totals,{earned:60000,due:0,waiting:0,issued:0,paid:0});
+  assert.deepEqual(day('2026-12-21').totals,{earned:0,due:30000,waiting:0,issued:60000,paid:0});
+  assert.deepEqual(day('2026-12-22').totals,{earned:0,due:0,waiting:0,issued:0,paid:30000});
+  assert.equal(day('2026-12-22').eligible.length,0);
+  order.payroll={...order.payroll,updatedAt:'2026-12-21T21:00:00Z'};
+  assert.equal(day('2026-12-21').totals.due,0);
+  assert.equal(day('2026-12-22').totals.due,30000);
+  order.priceConfirmed=false;
+  assert.equal(day('2026-12-22').totals.due,0);
+  assert.equal(day('2026-12-22').toCheck.length,1);
+  const local={preferenceKey:'session-1'};
+  payrollChange({id:'payroll-range',value:'all'},local);
+  assert.equal(payrollRange(local).preset,'all');
+  local.preferenceKey='session-2';
+  assert.equal(payrollRange(local).preset,'today');
+}
 for(const role of ['manager','technician']){
   const employee=userSession({id:role,name:'Учебный сотрудник',role,scope:'all'},{masters:()=>[]});
   for(const path of ['/api/finance/history','/api/reports'])assert.throws(()=>checkRoute(employee,path));
@@ -114,11 +138,58 @@ try {
     if(output)await page.screenshot({path:join(output,name+'.png'),style:'#toasts {visibility:hidden}'});
   };
   const dimensions=[];
-  for(const [tab,selector] of [['transactions','#transaction-list [data-action=archive-record]'],['cash','.cash-workspace .cash-actions'],['payroll','.salary-archive tbody'],['reports','.report-table']]){
+  for(const [tab,selector] of [['transactions','#transaction-list [data-action=archive-record]'],['cash','.cash-workspace .cash-actions'],['payroll','.payroll-employees tbody'],['reports','.report-table']]){
     await page.setViewportSize({width:2560,height:1010});
     await click(tab==='reports'?'nav [data-page=reports]':'nav [data-action=finance-section][data-tab='+tab+']:visible');
     if(tab==='reports')await page.selectOption('#report-range','all',{force:true});
     await page.waitForSelector(selector);await page.evaluate(()=>document.fonts.ready);
+    if(tab==='payroll'){
+      const payTotals=async()=> (await page.locator('.payroll-employees tfoot .money').allTextContents()).map(s=>s.replace(/\s+/g,''));
+      const range=page.locator('#payroll-range');
+      assert.equal(await range.inputValue(),'today');
+      assert.equal(await page.locator('.payroll-employees tbody tr').count(),6);
+      assert.deepEqual(await page.locator('.payroll-employees th').allTextContents(),['Сотрудник','Начислено','К выплате']);
+      assert.deepEqual(await page.locator('.payroll-tabs button').allTextContents(),['Начисления','Статистика','Настройка периодов']);
+      assert.equal(await page.locator('.salary-archive').count(),0);
+      assert.match(await page.locator('.payroll-employees tbody tr').last().textContent(),/Мария Сидорова/);
+      await click('#payroll-tab-settings');
+      await page.selectOption('#payroll-preset','custom',{force:true});
+      await page.fill('#payroll-from','2026-12-21');
+      await page.fill('#payroll-to','2026-12-20');
+      await click('[data-action=payroll-apply]');
+      await page.waitForSelector('.payroll-period-editor [role=alert]');
+      await page.fill('#payroll-to','2026-12-21');
+      await page.locator('#payroll-to').blur();
+      assert.equal(await page.locator('.payroll-period-editor [role=alert]').count(),0);
+      assert.match(await page.locator('[data-range-preview]').textContent(),/21\.12\.2026/);
+      await capture('payroll-settings');
+      await click('[data-action=payroll-apply]');
+      assert.deepEqual(await payTotals(),['600₽','300₽']);
+      assert.equal(await page.locator('.payroll-pending tbody tr').count(),1);
+      await page.setViewportSize({width:390,height:844});
+      await capture('payroll-date-mobile');
+      await page.setViewportSize({width:1366,height:768});
+      await capture('payroll-date');
+      await click('.payroll-employees [data-action=payroll-pay]');
+      await page.waitForSelector('#payroll-payment-form');
+      assert.equal(await page.locator('#payroll-payment-form [data-payroll-payment-line]').count(),1);
+      assert.equal(await page.locator('#payroll-payment-form [data-payroll-payment-line]').inputValue(),'300');
+      await closeCard();
+      await click('#payroll-tab-statistics');
+      assert.equal(await page.locator('.salary-archive').count(),0);
+      assert.equal((await page.locator('.payroll-statistics tbody').first().locator('tr:last-child td:last-child').textContent()).replace(/\s+/g,''),'300₽');
+      await page.reload();
+      await click('nav [data-action=finance-section][data-tab=payroll]:visible');
+      assert.equal(await range.inputValue(),'custom');
+      assert.deepEqual(await payTotals(),['600₽','300₽']);
+      await range.selectOption('all',{force:true});
+      assert.deepEqual(await payTotals(),['5400₽','2700₽']);
+      await page.fill('#main-search','Марков');
+      await page.waitForSelector('.payroll-employees tbody tr:only-child');
+      assert.deepEqual(await payTotals(),['1800₽','900₽']);
+      await page.fill('#main-search','');
+      await page.waitForSelector('.payroll-employees tbody tr:nth-child(6)');
+    }
     for(const [width,height] of sizes){
       await page.setViewportSize({width,height});
       await page.evaluate(()=>{window.scrollTo(0,0); document.querySelectorAll('.table-scroll').forEach(el=>el.scrollTop=0);});
@@ -158,7 +229,7 @@ try {
       }
       if(tab==='payroll'){
         assert.equal(await page.locator('.payroll-layout .table-toolbar .muted').count(),0);
-        assert.equal(await page.locator('.payroll-summary .analytics-note strong').textContent(),'Работ в расчёте · 9');
+        assert.equal(await page.locator('.payroll-lines tbody tr').count(),9);
         assert.equal(await page.locator('.payroll-layout .table-scroll').evaluateAll(nodes=>nodes.some(n=>n.scrollHeight>n.clientHeight+1)),false);
       }
       if(tab==='cash'){
@@ -243,17 +314,18 @@ try {
       await click('#transaction-list [data-action=ledger-all]');
     }
     if(tab==='payroll'){
-      await click('.payroll-totals-toggle summary');
-      assert.equal(await page.locator('.payroll-summary .summary-row:visible').count(),5);
-      await click('.payroll-totals-toggle summary');
+      await click('#payroll-tab-statistics');
+      await page.waitForSelector('.salary-archive tbody');
+      assert.equal(await page.locator('.salary-archive tbody tr').count(),15);
+      await capture('payroll-statistics-mobile');
+      await click('#payroll-tab-accruals');
+      await click('.payroll-detail summary');
       await click('.payroll-lines [data-action=order-payroll]');
       await page.waitForSelector('#payroll-form');
-      await page.keyboard.press('Escape');
-      await click('.employee-dues summary');
-      await click('.employee-dues [data-action=payroll-pay]');
+      await closeCard();
+      await click('.payroll-employees [data-action=payroll-pay]');
       await page.waitForSelector('#payroll-payment-form');
-      await page.keyboard.press('Escape');
-      await click('.employee-dues summary');
+      await closeCard();
     }
     if(tab==='reports'){
       assert.deepEqual(await page.locator('.report-table th:nth-last-child(-n+2)').allTextContents(),['Архив приход','Архив расход']);
@@ -275,10 +347,14 @@ try {
       if(tab==='reports')assert.equal(await page.locator('#report-range').inputValue(),'all');
     }
     if(tab==='payroll'){
+      await click('#payroll-tab-statistics');
+      await capture('payroll-statistics');
+      await click('#payroll-tab-accruals');
       await click('.payroll-layout [data-action=payroll-pay]');
       await page.waitForSelector('#payroll-payment-form');
       await page.keyboard.press('Escape');
-      await click('[data-action=order-payroll]');
+      await click('.payroll-detail summary');
+      await click('.payroll-lines [data-action=order-payroll]');
       await page.waitForSelector('#payroll-form');
       await page.keyboard.press('Escape');
     }
@@ -288,9 +364,11 @@ try {
   const resetWidth=()=>page.setViewportSize({width:1280,height:720});
   await resetWidth();
   await click(cashPage);
-  const balances=async()=> (await page.locator('.cash-balances dd').allTextContents()).map(s=>s.replace(/\s+/g,''));
+  const balances=()=>Promise.all(['.cash-total dd','#balance-cash','#balance-bank'].map(async selector=>
+    (await page.locator(selector).textContent()).replace(/\s+/g,'')));
   assert.deepEqual(await balances(),['1700₽','0₽','1700₽']);
-  assert.equal((await page.locator('#cash-heading').innerText()).replace(/\s+/g,''),'Наличные·0₽');
+  assert.match(await page.locator('#cash-heading').innerText(),/^Касса/);
+  assert.equal(await page.locator('.cash-select[aria-pressed=true]').getAttribute('data-account'),'cash');
   const form=page.locator('#finance-transfer-form'),send=page.locator('[form=finance-transfer-form][type=submit]');
   const fields=async()=>form.evaluate(el=>[el.elements.from.value,el.elements.to.value]);
   const choose=async(index,text)=>{
@@ -337,7 +415,9 @@ try {
   assert.deepEqual(transfers[1].command.payload,{from:'bank',to:'cash',amount:73525});
   assert.equal(await page.locator('.cash-workspace table').count(),0);
   assert.deepEqual((await page.locator('.cash-check dd').allTextContents()).slice(1).map(s=>s.replace(/\s+/g,'')),['2000₽','1035,25₽']);
-  assert.equal((await page.locator('#cash-heading').innerText()).replace(/\s+/g,''),'Счётикарта·964,75₽');
+  await click('.cash-reconcile summary');
+  assert.ok(await page.locator('.cash-turnover').isVisible());
+  assert.equal(await page.locator('.cash-select[aria-pressed=true]').getAttribute('data-account'),'bank');
   await click('.cash-workspace [data-action=ledger-all]');
   assert.equal(await page.locator('#transaction-list .move-doc').filter({hasText:'Счёт / карта → Наличные'}).count(),2);
   await click(cashPage);
@@ -428,17 +508,17 @@ try {
   await post('payroll-payment-form');
   assert.equal(state.transactions[0].kind,'salary');
   assert.equal(state.transactions[0].amount,10000);
-  assert.equal((await page.locator('.payroll-summary .total strong').innerText()).replace(/\s+/g,''),'2600₽');
+  assert.equal((await page.locator('.payroll-employees tfoot td:last-child').innerText()).replace(/\s+/g,''),'2600₽');
   await click('.payroll-pending [data-action=order-payroll]');
   await page.fill('[data-payroll-field=rate]','35');
   assert.equal((await page.locator('[data-payroll-preview]').innerText()).replace(/\s+/g,''),'700₽');
   await post('payroll-form');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.payroll-pending').count(),0);
-  assert.equal((await page.locator('.payroll-summary .total strong').innerText()).replace(/\s+/g,''),'2600₽');
+  assert.equal((await page.locator('.payroll-employees tfoot td:last-child').innerText()).replace(/\s+/g,''),'2600₽');
   await click(cashPage);
   assert.deepEqual(await balances(),['1700₽','0₽','1700₽']);
-  assert.equal(await page.locator('.cash-total dt').innerText(),'Итого до сверки');
+  assert.equal(await page.locator('.cash-total dt').innerText(),'Всего денег до сверки');
   // Setting an opening once, including zero, does not alter historical movements.
   for(const [key,value] of [['cash','0'],['bank','1236267.89']]){
     await click('.cash-select[data-account='+key+']');
@@ -473,11 +553,11 @@ try {
     assert.equal(await page.locator('.cash-opening small').count(),1);
     assert.throws(()=>executeCommand(state,{type:'finance.opening',payload:{account:key,amount:0}}),/уже сохранён/);
   }
-  assert.equal(await page.locator('.cash-total dt').innerText(),'Всего в кассах');
+  assert.equal(await page.locator('.cash-total dt').innerText(),'Всего денег');
   assert.deepEqual(await balances(),['1236267,89₽','0₽','1236267,89₽']);
   assert.deepEqual((await page.locator('.cash-check dd').allTextContents()).map(s=>s.replace(/\s+/g,'')),
     ['1234567,89₽','2835,25₽','1135,25₽']);
-  assert.equal((await page.locator('#cash-heading strong').innerText()).replace(/\s+/g,''),'1236267,89₽');
+  assert.equal((await page.locator('.cash-account:has([aria-pressed=true]) dd').innerText()).replace(/\s+/g,''),'1236267,89₽');
   for(const [width,height] of [[1280,720],[390,844],[320,640]]){
     await page.setViewportSize({width,height});
     assert.equal(await page.locator('.cash-desk, .cash-check, .cash-account').evaluateAll(nodes=>nodes.some(n=>n.scrollWidth>n.clientWidth+1)),false);
@@ -521,7 +601,7 @@ try {
   await resetWidth();
   await click(cashPage);
   assert.deepEqual(await balances(),['1236267,89₽','735,25₽','1235532,64₽']);
-  // A new workshop with pending repairs must show the queue, not a row of zeros.
+  // Pending repairs stay visible when there are no confirmed wages.
   const sourceOrders=state.orders;
   state=emptyState();
   state.orders=Array.from({length:13},(_,i)=>({...sourceOrders[i%10],number:11001+i,id:'pending-'+i,

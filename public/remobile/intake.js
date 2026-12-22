@@ -88,27 +88,30 @@ export function intakeFields(s,o){
   const customerRequired=!o||Boolean(o.customer)||!(o.legacy||o.importSource==='LiveSklad');
   const orderTypes=[...new Set(['Платный','Гарантийный',o?.orderType].filter(Boolean))];
   const selectablePrice=!o||canEditOrderPrice(o);
+  const master=field('Мастер',`<select name="master">${options([...new Set(['Не назначен',o?.master,...s.settings.employees].filter(Boolean))],o?.master||'Не назначен')}</select>`);
+  const due=field('Срок готовности','<span class="date-entry">'+input('dueAt',o?.dueAt?.slice(0,10)||'','date','lang="ru"')+'<span aria-hidden="true">Выбрать дату</span></span><small class="intake-date-hint" aria-live="polite"></small>');
+  const price=field('Стоимость ремонта, ₽',input('repairTotalKopeks',o&&o.priceConfirmed!==false?total(o)/100:'','number',`min="0" step="0.01" placeholder="Согласуем позже"${selectablePrice?'':' disabled'}`));
   return `<div class="intake-compact">
-    <div class="intake-order-type">${field('Тип заказа',`<select name="orderType">${options(orderTypes,o?.orderType||'Платный')}</select>`)}</div>
+    <div class="intake-order-type">${field('Тип заказа',`<select name="orderType">${options(orderTypes,o?.orderType||'Платный')}</select>`)}
+      <label class="check-line"><input name="urgent" type="checkbox" ${o?.urgent?'checked':''}>Срочно</label>
+    </div>
     ${section('person','Клиент',field(customerRequired?'Имя клиента *':'Имя клиента',intakeLookup('customer',o?.customer,`${customerRequired?'required':''} maxlength="120"`))
       +field('Телефон',input('phone',o?.phone,'tel','maxlength="80" placeholder="+7…"'))
       )}
     ${section('phone','Устройство и неисправность',orderDeviceFields(o,idPrefix,{type}))}
     ${section('wrench','Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`))}
     ${!o||!isClosed(o)?intakeStockSection():''}
-    ${section('wallet','Оплата и мастер',
-      field('Стоимость ремонта, ₽',input('repairTotalKopeks',o&&o.priceConfirmed!==false?total(o)/100:'','number',`min="0" step="0.01" placeholder="Согласуем позже"${selectablePrice?'':' disabled'}`))
-      +(o?'':field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"'))+
-        `<div data-deposit-account hidden>${field('Касса предоплаты',accountSelect())}</div>`)
-      +field('Мастер',`<select name="master">${options([...new Set(['Не назначен',o?.master,...s.settings.employees].filter(Boolean))],o?.master||'Не назначен')}</select>`)
-      +field('Срок готовности','<span class="date-entry">'+input('dueAt',o?.dueAt?.slice(0,10)||'','date','lang="ru"')+'<span aria-hidden="true">Выбрать дату</span></span><small class="intake-date-hint" aria-live="polite"></small>'))}
+    ${section('wallet','Оплата и мастер',o?price+master+due:
+      master+due+price+field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"')))}
+    <div class="intake-tail form-grid">
+    ${o?'':`<div data-deposit-account hidden>${field('Касса предоплаты',accountSelect())}</div>`}
     <details class="intake-more"><summary>Дополнительно</summary><div class="form-grid">
       ${o?.kit?field('Комплектация',input('kit',o.kit,'text','maxlength="300"'),true):''}
       ${field('ИНН',input('inn',o?.inn,'text','inputmode="numeric" maxlength="20"'))}
       ${field('Пароль устройства',input('unlockCode',o?.unlockCode,'text','maxlength="80" autocomplete="off"'))}
       ${field('Примечание для клиента в квитанции',`<textarea name="comment" maxlength="1000" rows="2">${e(o?.comment)}</textarea>`,true)}
-      <label class="check-line"><input name="urgent" type="checkbox" ${o?.urgent?'checked':''}>Срочно</label>
     </div></details>
+    </div>
   </div>`;
 }
 
@@ -202,6 +205,12 @@ export function installIntakeLists(drawer,getState,getSession){
     input.dispatchEvent(new Event('input',{bubbles:true}));
     accepting=false;
   }
+  // Opening the last row can otherwise leave every revealed field below
+  // the fold. Keep the summary in reach without taking the keyboard focus.
+  drawer.addEventListener('toggle',event=>{
+    const section=event.target;
+    if(section.matches('.intake-tail > details[open]'))section.scrollIntoView({block:'nearest'});
+  },true);
   drawer.addEventListener('input',event=>{
     const input=event.target;
     if(input.name==='phone'){
