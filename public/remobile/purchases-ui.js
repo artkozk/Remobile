@@ -27,10 +27,10 @@ export function purchasesView(s,u){
     return contains([b.supplier,b.reference,b.number,...b.lines.map(line=>line.name)].join(' '))
       ||b.lines.some(line=>contains(line.sku));
   });
-  const tabs=[['active','Активные'],['draft','Черновики'],...(u.purchaseStatus==='due'?[['due','К оплате']]:[]),['received','Полученные'],['all','Все закупки']];
+  const tabs=[['active','Открытые'],['draft','Черновики'],...(u.purchaseStatus==='due'?[['due','К оплате']]:[]),['received','Полученные'],['all','Все']];
   return pageHeading('Закупки','')+`
     <div class="table-toolbar">${btn('nav',icon('search')+'Найти запчасть','data-page="parts"','primary')}${search(u.q,'Поставщик, номер, деталь')}
-      <div class="tabs" aria-label="Закупки по статусу">${tabs.map(([key,label])=>`<button class="tab ${u.purchaseStatus===key?'active':''}" data-action="purchase-filter" data-status="${key}" aria-pressed="${u.purchaseStatus===key}">${label}</button>`).join('')}</div></div>
+      <div class="tabs" aria-label="Закупки по статусу">${tabs.map(([key,label])=>`<button class="tab ${u.purchaseStatus===key?'active':''}" data-action="purchase-filter" ${key==='active'?'title="Черновики и поставки до полной приёмки"':''} data-status="${key}" aria-pressed="${u.purchaseStatus===key}">${label}</button>`).join('')}</div></div>
     ${rows.length?`<div class="table-scroll trade-table purchase-list"><table><thead><tr><th>Закупка</th><th>Поставщик</th><th>Запчасти</th><th>Статус</th><th class="money">Сумма</th><th class="money">Оплачено</th><th><span class="sr-only">Действия</span></th></tr></thead>
       <tbody>${rows.map(b=>{
         const next=receiveAction(b,'sm action-link');

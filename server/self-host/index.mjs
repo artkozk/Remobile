@@ -162,7 +162,8 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
         if(!period.valid)throw new DomainError('Укажите корректные границы периода.');
         const {state}=await loadWorkspace(db,mode);
         const legacy=mode==='real'?await readLegacyTransactions(db,period):[];
-        return json({period,...summarizePeriods(state,legacy,period)});
+        const daily=preset==='month'&&url.searchParams.get('daily')==='1';
+        return json({period,...summarizePeriods(state,legacy,period,{daily})});
       }
       if(path==='/api/suppliers'&&request.method==='GET')return json(supplierSearchView(await searchRememberedSuppliers(db,{query:url.searchParams.get('q')||'',supplier:url.searchParams.get('supplier')||'all',component:url.searchParams.get('component')||'',detail:url.searchParams.get('detail')||'',fresh:url.searchParams.get('fresh')==='1',preview:url.searchParams.get('preview')==='1'}),user));
       if(path==='/api/pricing'&&request.method==='GET'){const model=canonicalDevice(url.searchParams.get('model')||''),{state}=await loadWorkspace(db,mode,false);return json({model,samples:mode==='real'&&user.scope==='all'?await loadPricingHistory(db,state,model):[]});}

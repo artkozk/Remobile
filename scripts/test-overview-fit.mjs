@@ -5,10 +5,13 @@ import {readFile} from 'node:fs/promises';
 import {emptyState} from '../server/domain.mjs';
 import {userSession,workspaceResponse} from '../server/self-host/access.mjs';
 
+import {join} from 'node:path';
+import {summarizePeriods,periodFor} from '../public/remobile/report-data.js';
 const origin='https://overview.invalid';
 const state=emptyState();
 const session=userSession({id:'owner',name:'Проверка',role:'owner',scope:'all'},{masters:()=>[]});
-const totals={received:130,issued:100,sales:80,repairValue:25000000,saleValue:20000000,cashIn:42000000,cashOut:9000000};
+const sampleDays=Array.from({length:22},(_,i)=>({day:'2026-12-'+String(i+1).padStart(2,'0'),received:[2,3,1,0,4,6,1,2,3,2,1,4,4,1,2,3,5,4,2,2,1,1][i],issued:[1,2,1,0,5,4,3,1,3,2,0,4,2,5,3,1,3,5,3,2,2,1][i]}));
+const totals={received:sampleDays.reduce((n,d)=>n+d.received,0),issued:sampleDays.reduce((n,d)=>n+d.issued,0),sales:0,repairValue:17970000,saleValue:0,cashIn:200000,cashOut:0};
 state.settings.employees=['Мастер с длинным именем и фамилией'];
 state.orders=['waiting','approval','ready'].map((status,i)=>({
   status,id:'test-'+status,number:'A'+(400100+i),createdAt:'2026-01-15T10:00:00Z',dueAt:'2026-01-19',urgent:true,
@@ -31,7 +34,10 @@ try{
       assert.equal(request.method(),'GET');
       if(url.pathname==='/api/workspace')return route.fulfill({json:workspaceResponse(
         {state:structuredClone(state),revision:1},session,url.searchParams.get('view')==='history')});
-      if(url.pathname==='/api/reports')return route.fulfill({json:{totals}});
+      if(url.pathname==='/api/reports'){
+        assert.equal(url.searchParams.get('daily'),'1');
+        return route.fulfill({json:{totals,days:sampleDays}});
+      }
       const path=url.pathname==='/'?'/remobile/index.html':url.pathname;
       assert.match(path,/^\/(remobile|fonts)\/[\w.-]+\.(js|css|html|json|woff2?|svg)$/u);
       return route.fulfill({body:await readFile(new URL('../public'+path,import.meta.url)),contentType:mime[path.split('.').at(-1)]});
@@ -52,60 +58,76 @@ try{
         if(node.scrollWidth>node.clientWidth+1||node.scrollHeight>node.clientHeight+1||b.left<box.left-1||b.right>box.right+1)clipped.push([node.className||node.tagName,node.scrollWidth-node.clientWidth,node.scrollHeight-node.clientHeight]);
       }
       const bounds=selector=>view.querySelector(selector).getBoundingClientRect();
-      const rightGaps=[box.right-bounds('.current-orders').right,box.right-bounds('.overview-work').right,
-        bounds('.overview-side').right-bounds('#month-overview dl').right,
-        bounds('.overview-activity').right-bounds('.overview-log').right,
-        box.right-Math.max(bounds('.overview-side').right,bounds('.overview-log').right)];
+      const rightGaps=[box.right-bounds('.shift-board').right,box.right-Math.max(bounds('.shift-load').right,bounds('.shift-balances').right)];
+
       return {clipped,width:box.width,available:view.parentElement.clientWidth,rightGaps,
         scrollWidth:document.documentElement.scrollWidth,
         deadlines:view.querySelectorAll('.queue-detail.is-late time[datetime="2026-01-19"]').length,
         rows:view.querySelectorAll('.queue-order').length};
     });
-    assert.equal(result.rows,3);
+    assert.equal(result.rows,2);
     assert.equal(result.deadlines,2);
     assert.ok(result.scrollWidth<=width);
     assert.deepEqual(result.clipped,[],width+'px has clipped content');
     assert.ok(Math.abs(result.available-result.width)<=1,width+'px overview width: '+result.width);
     assert.ok(result.rightGaps.every(gap=>Math.abs(gap)<=1),width+'px has uneven right edges: '+result.rightGaps);
-    const accessible=await page.locator('.overview-activity [data-action=activity]').evaluate(button=>{
-      button.scrollIntoView({block:'center',behavior:'instant'});
-      const b=button.getBoundingClientRect();
-      const last=document.querySelector('.overview-log li:last-child').getBoundingClientRect();
-      const hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);
-      return b.top>=0&&b.bottom<=innerHeight&&last.bottom<=innerHeight&&button.contains(hit);
-    });
-    assert.ok(accessible,width+'px cannot reach history');
-    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
-    console.log(width+'px: '+result.width+'px used, no clipping, history reachable');
+    assert.equal(await page.locator('.overview-log,.overview-activity,.queue-empty').count(),0);
+    assert.equal(await page.locator('.shift-day').count(),22);
+    await page.locator('.shift-day').first().focus();
+    await page.locator('.shift-point:visible').first().waitFor();
+    for(const [key,index] of [['ArrowRight',1],['End',21],['ArrowLeft',20],['Home',0]]){
+      await page.keyboard.press(key);
+      assert.equal(await page.locator('.shift-day').nth(index).evaluate(x=>x===document.activeElement),true,key);
+    }
+    await page.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0)});
+    console.log(width+'px: '+result.width+'px used, no clipping, daily detail reachable');
   }
+  // Aggregate in Moscow time before the client sees the data.
+  const source={orders:[{createdAt:'2026-11-30T21:00:00Z',status:'new'}],transactions:[]};
+  const period=periodFor('month','','','2026-12-03T08:03:00Z');
+  const stats=summarizePeriods(source,[],period,{daily:true});
+  assert.deepEqual(stats.days.map(r=>r.received),[1,0,0]);
+  assert.equal(summarizePeriods(source,[],period).days,undefined);
   // A quiet shift similar to the customer's screenshot. 2 waiting are
   // included in the 6 working. Only 8 of 9 active orders have a balance.
   await page.setViewportSize({width:1366,height:768});
   const stages=['waiting','waiting','repair','approval','new','repair','ready','ready','ready',...Array(15).fill('issued')];
+  state.settings.employees=['Илья Миронов','Анна Орлова','Влад Серов','Павел Юдин'];
   state.orders=stages.map((status,i)=>({...state.orders[0],status,urgent:false,dueAt:'',
     id:'desk-'+i,number:'T'+(7000+i),customer:'Учебный клиент',device:'Samsung A52',fault:'Нет звука',
-    master:'Иван',agreedKopeks:100000,importedPaidKopeks:i===8?100000:0}));
+    master:state.settings.employees[i===3?1:0],agreedKopeks:100000,importedPaidKopeks:i===8?100000:0}));
   await page.reload();
   const nav=async()=>page.locator('nav [data-page=overview]').click();
   await nav();
-  assert.equal(await page.locator('.queue-order').count(),3);
-  assert.equal(await page.locator('.queue-empty').count(),1);
-  assert.deepEqual((await page.locator('.order-metric .stat-value').allTextContents()).map(s=>s.replace(/\s/g,'')),['6','2','3','8000₽']);
+  assert.equal(await page.locator('.queue-order,.queue-empty,.overview-log').count(),0);
+  assert.deepEqual(await page.locator('.shift-stage strong').allTextContents(),['1','1','2','2']);
+  assert.equal(await page.locator('.shift-ring strong').innerText(),'6');
+  assert.match((await page.locator('[data-order-status=due] strong').innerText()).replace(/\s/g,''),/8000₽/);
+  assert.deepEqual(await page.locator('button.shift-member .shift-count').allTextContents(),['5 заказов','1 заказ']);
+  if(process.env.DESK_REVIEW_DIR){
+    await page.waitForSelector('#month-overview dl');
+    for(const [width,height] of [[1280,720],[1440,900],[1920,1080],[2560,1010],[3440,1440],[390,844],[320,640]]){
+      await page.setViewportSize({width,height});
+      await page.screenshot({path:join(process.env.DESK_REVIEW_DIR,'shift-'+width+'.png'),fullPage:true});
+    }
+    await page.setViewportSize({width:1366,height:768});
+  }
   const rows=page.locator('.orders-table tbody tr[data-id]');
-  for(const [status,count] of Object.entries({repair:6,waiting:2,ready:3,due:8})){
-    await page.locator('.order-metric[data-order-status='+status+']').click();
-    assert.equal(await rows.count(),count);
+  for(const [selector,count] of [['.shift-link[data-page=orders]',6],['.sector-waiting',2],['.sector-new',1],['.sector-approval',1],['.sector-repair',2],['button.shift-member',5],['[data-order-status=due]',8]]){
+    await page.locator(selector.startsWith('.sector')?'button'+selector:selector).first().click();
+    assert.equal(await rows.count(),count,selector);
     await page.fill('#main-search','несуществующий запрос');
     await page.locator('.empty').waitFor();
     await nav();
   }
-  await page.locator('.order-metric[data-order-status=repair]').click();
+  await page.locator('.shift-link[data-page=orders]').click();
   await page.locator('[data-action=status-filter][data-status=all]').click();
+  if(process.env.DESK_REVIEW_DIR)await page.screenshot({path:join(process.env.DESK_REVIEW_DIR,'queue-1366.png')});
   const shown=await rows.evaluateAll(items=>items.filter(row=>{
     const b=row.getBoundingClientRect();
     return b.top>=0&&b.bottom<=document.querySelector('.orders-scroll').getBoundingClientRect().bottom;
   }).length);
   assert.ok(shown>=10,shown+' ordinary orders');
-  console.log('Counts 6 / 2 / 3, 8 open balances, 4 filters, fully visible orders at 1366x768:',shown);
+  console.log('Counts 6 / 2 / 3, 8 open balances, 7 filters, fully visible orders at 1366x768:',shown);
   assert.deepEqual(errors,[]);
 }finally{await browser.close();}

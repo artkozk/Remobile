@@ -50,6 +50,7 @@ try{
   await click('#login-form button');
   await page.waitForSelector('.desk-main');
   await nav('settings');
+  await click('[data-settings-tab=transfer]');
   await action('import');
   const template=await download('template');
   assert.match(template.toString(),/Имя.*Телефон/);

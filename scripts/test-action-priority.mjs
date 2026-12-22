@@ -117,7 +117,8 @@ async function check(browser,origin,width,height){
     await doAction('stock-detail');await priority('[data-action=part-select]');
     await doAction('stock-writeoff');await priority(null);
     assert.equal((await paint(first('[form=writeoff-form]'))).bg,danger);await close();
-    await nav('parts');await priority('[data-action=catalog-import]');
+    await nav('parts');await priority(null);
+    assert.equal(await first('[data-action=catalog-import]').evaluate(el=>el.classList.contains('ghost')),true);
     await doAction('catalog-import');await priority('label[for=catalog-file]');
     const file=page.locator('#catalog-file');
     await file.focus();assert.equal((await paint(first('label[for=catalog-file]'))).outline,'solid');
@@ -132,7 +133,8 @@ async function check(browser,origin,width,height){
     await nav('reports');await page.waitForSelector('.report-table');await priority('[data-action=export-report]');
     await nav('clients');await priority(null);
     await nav('archive');await first('.archive-load summary').click();await priority('label[for=migration-bundle]');
-    await nav('settings');await priority('[data-transfer=import]');
+    await nav('settings');await priority('#settings-form [type=submit]');
+    await first('[data-settings-tab=transfer]').click();await priority('[data-transfer=import]');
     await first('[data-transfer=import]').click();await priority('label[for=transfer-file]');
     await page.setInputFiles('#transfer-file',{name:'clients.csv',mimeType:'text/csv',buffer:Buffer.from('name;phone\nТест;0000001')});
     await priority('[data-transfer=preview]');

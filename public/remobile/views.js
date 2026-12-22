@@ -8,11 +8,12 @@ import {modelCatalog} from './repair-flow.js';
 import {payrollView} from './payroll.js';
 import {purchasesView} from './purchases-ui.js';
 import {launchSection} from './launch.js';
+import {printMarkup,printSettings} from './print.js';
 import {adaptiveMatch,searchText} from './adaptive-search.js';
 import {archiveView} from './legacy-ui.js';
 import {ordersView,filteredOrders} from './orders-list.js';
 import {paid,available,reserved,norm,rub} from './shared.js';
-import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input} from './ui-utils.js';
+import {e,icon,btn,badge,date,search,empty,pageHeading,stat,field,input,today} from './ui-utils.js';
 
 export {ordersView,filteredOrders};
 export const orderAttrs=id=>`data-id="${e(id)}"`;
@@ -65,12 +66,11 @@ export function stockView(s,u){
     ${u.stockTab==='stock'?`<label class="check-line"><input id="low-filter" type="checkbox" ${u.low?'checked':''}>Низкий остаток</label>`:''}</div>
     ${u.stockTab==='movements'?movementTable(movements):s.stock.length?stockTable(withParts,rows):empty('Склад пока пуст','Добавьте поступление или примите поставку.')}
     <h2 class="stock-summary-title" id="stock-summary-title">Весь склад</h2>
-    <dl class="stats-grid stock-summary" aria-labelledby="stock-summary-title">${stat('Стоимость остатков',rub(totals.value),'По закупочной цене')}${stat('Свободно',totals.free+' шт.')}
-    ${stat('В резерве',totals.held+' шт.')}${stat('Требуют пополнения',totals.low)}</dl></section>`;
+    <dl class="stats-grid stock-summary" aria-labelledby="stock-summary-title">${stat('Стоимость по закупке',rub(totals.value))}${stat('Свободно',totals.free+' шт.')}
+    ${stat('В резерве',totals.held+' шт.')}${stat('К пополнению, позиций',totals.low)}</dl></section>`;
 }
 
-function filePrices(catalog,u){
-  const imported=catalog.filter(p=>p.source!=='public-live');
+function filePrices(imported,u){
   if(!imported.length)return '';
   const query=norm(u.fileQuery);
   const matches=searchText(u.fileQuery,{devices:true});
@@ -99,8 +99,12 @@ function filePrices(catalog,u){
     </div></details>`;
 }
 
-function priceStart(s,u){
-  const models=[...new Set(s.stock.flatMap(p=>String(p.model||'').split('|').map(m=>m.trim())).filter(Boolean))].slice(0,6);
+function priceStart(s,u,imported){
+  const modelNames=items=>[...new Set(items.flatMap(p=>String(p.model||'').split('|').map(m=>m.trim())).filter(Boolean))].slice(0,6);
+  const stockModels=modelNames(s.stock);
+  const models=stockModels.length?stockModels:modelNames(imported);
+  const label=stockModels.length?'Модели на складе':models.length?'Модели из прайса':'Примеры поиска';
+  const options=models.length?models:['iPhone 13 Pro Max','Samsung Galaxy A52'];
   const held={orders:s.orders.filter(o=>o.parts?.length)};
   const sample=[];
   for(const p of s.stock){
@@ -111,23 +115,28 @@ function priceStart(s,u){
       <strong>${Number.isSafeInteger(p.saleKopeks)&&p.saleKopeks>0?rub(p.saleKopeks):'Нет цены'}</strong></button>`);
     if(sample.length===6)break;
   }
-  const files=filePrices(s.catalog,u);
-  return `<div class="quote-start"><h2>Расчёт стоимости ремонта</h2>
-    <p>Введите модель, чтобы сравнить свой склад, Smart48 и «Либерти» с учётом работы.</p>
-    ${models.length?`<div class="row-actions"><h3>Модели на складе</h3>${models.map(model=>
-      btn('quote-model',e(model),`data-model="${e(model)}"`,'sm ghost')).join('')}</div>`:''}
-    </div>${files||'<p class="no-file-prices">Прайсы из файлов пока не загружены. Для поиска у поставщиков файл не нужен.</p>'}
+  return `<div class="quote-start">
+    <div class="row-actions"><h3 title="${label}">${stockModels.length?'Выберите модель':label}</h3>${options.map(model=>
+      btn('quote-model',e(model),`data-model="${e(model)}"`,'sm ghost')).join('')}</div>
+    <p><span>Источники поиска</span><span>Свой склад${imported.length?' · Прайс из файла':''} · Smart48 · Либерти</span></p>
+    </div>${filePrices(imported,u)}
     ${sample.length?`<section class="price-stock"><div class="detail-section-head"><h2>В наличии на складе</h2>
       ${btn('nav','Весь склад · '+s.stock.length,'data-page="stock" data-stock-all','sm action-link')}</div>
       <div class="price-samples"><div class="price-example price-head"><span>Запчасть</span><span class="price-code">Артикул</span>
-      <span class="price-location">Расположение</span><span>Свободно</span><span>Без работы</span></div>
+      <span class="price-location">Расположение</span><span>Свободно</span><span>Цена детали</span></div>
       ${sample.join('')}</div></section>`:''}`;
 }
 
 export function partsView(s,u){
-  return pageHeading('Прайсы','',btn('catalog-import',icon('upload')+'Загрузить прайс','','primary'))+
-    `<section class="quote-workspace"><div class="table-toolbar">${search(u.q,'Модель устройства',true)}</div>
-      <div id="parts-model">${u.q.trim()?modelCatalog(s,u.q,u.detailSearch||'',u):priceStart(s,u)}</div></section>`;
+  const imported=s.catalog.filter(p=>p.source!=='public-live');
+  const hint=imported.length?'':'<small class="no-file-prices" id="price-file-state">Файлов пока нет</small>';
+  const upload=btn('catalog-import',icon('upload')+'<span>Загрузить прайс'+hint+'</span>',
+    hint?'aria-label="Загрузить прайс" aria-describedby="price-file-state"':'','ghost');
+  return pageHeading('Прайсы','',upload)+
+    `<section class="quote-workspace"><div class="table-toolbar">
+      <h2><label for="main-search">Расчёт стоимости ремонта</label></h2>
+      ${search(u.q,'Введите модель устройства',true)}</div>
+      <div id="parts-model">${u.q.trim()?modelCatalog(s,u.q,u.detailSearch||'',u):priceStart(s,u,imported)}</div></section>`;
 }
 
 const visitDay=new Intl.DateTimeFormat('ru-RU',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Europe/Moscow'});
@@ -180,23 +189,135 @@ function integrations(session,mode){
     </div></aside>`:''}`;
 }
 
-function serviceSettings(cfg){
-  return `<form id="settings-form" class="settings-layout">
-    <section class="settings-section"><h2>Сервисный центр</h2><div class="form-grid">
-      ${field('Название',input('name',cfg.name,'text','required maxlength="100"'))}
-      ${field('Город',input('city',cfg.city,'text','required maxlength="100"'))}
-      ${field('Адрес для печатной квитанции',input('address',cfg.address))}
-      ${field('Телефон сервиса',input('phone',cfg.phone,'tel'))}</div></section>
-    <section class="settings-section"><h2>Рабочий процесс</h2><div class="form-grid">
-      ${field('Мастера через запятую',input('employees',(cfg.manualEmployees||cfg.employees).join(', '),'text','required'))}
-      ${field('Работы по умолчанию, ₽',input('defaultLabor',cfg.defaultLabor/100,'number','required min="0" step="0.01"'))}</div>
-      <p class="settings-note">Эти имена появятся в заказах. Доступ в систему выдаётся в разделе «Сотрудники».</p></section>
-    <section class="settings-section"><h2>Документы</h2><div class="form-grid">
-      ${field('Срок гарантии',input('warrantyText',cfg.warrantyText||'','text','maxlength="200"'),true)}
-      ${field('Условия гарантии',`<textarea name="warrantyTerms" maxlength="4000">${e(cfg.warrantyTerms||'')}</textarea>`)}
-      ${field('Условия приёма',`<textarea name="intakeTerms" maxlength="4000">${e(cfg.intakeTerms||'')}</textarea>`)}</div></section>
-    <div class="settings-footer"><div class="form-error" role="alert"></div><button class="btn primary" type="submit">Сохранить настройки</button></div>
-  </form>`;
+const sampleTitles={intake:'Квитанция',warranty:'Гарантия',act:'Акт'};
+function samplePicker(){
+  return `<div class="sample-picker" role="group" aria-label="Вид образца">
+    ${Object.entries(sampleTitles).map(([kind,label])=>`<button type="button" class="btn" data-sample="${kind}" aria-pressed="${kind==='intake'}">${label}</button>`).join('')}
+  </div>`;
+}
+
+function serviceSettings(cfg,showStaff){
+  return `<div class="service-workspace">
+    <form id="settings-form" class="settings-layout">
+      <section class="settings-section"><h2>Сервисный центр</h2>
+        <div class="form-grid">
+          ${field('Название',input('name',cfg.name,'text','required maxlength="100"'))}
+          ${field('Город',input('city',cfg.city,'text','required maxlength="100"'))}
+          ${field('Адрес в документах',input('address',cfg.address))}
+          ${field('Телефон сервиса',input('phone',cfg.phone,'tel'))}
+        </div>
+      </section>
+      <section class="settings-section"><h2>Новые заказы</h2>
+        <div class="form-grid">
+          ${field('Имена для назначения заказов',input('employees',(cfg.manualEmployees||cfg.employees).join(', '),'text','required aria-describedby="assignment-note"'))}
+          ${field('Работа по умолчанию, ₽',input('defaultLabor',cfg.defaultLabor/100,'number','required min="0" step="0.01"'))}
+        </div>
+        <p class="settings-note" id="assignment-note">Укажите имена через запятую. ${showStaff?'<button type="button" data-settings-jump="staff">Настроить вход в «Сотрудниках»</button>':''}</p>
+      </section>
+      <section class="settings-section settings-document-fields">
+        <h2>Печатные документы</h2>
+        <div class="form-grid">
+          ${field('Срок гарантии',input('warrantyText',cfg.warrantyText||'','text','maxlength="200" placeholder="Если есть общий срок"'),true)}
+          ${field('Условия приёма',`<textarea name="intakeTerms" rows="3" maxlength="4000" placeholder="Стандартный текст квитанции">${e(cfg.intakeTerms||'')}</textarea>`)}
+          ${field('Условия гарантии',`<textarea name="warrantyTerms" rows="3" maxlength="4000" placeholder="Стандартный текст талона">${e(cfg.warrantyTerms||'')}</textarea>`)}
+        </div>
+      </section>
+      <div class="settings-footer">
+        <div class="form-error" role="alert"></div>
+        <button class="btn primary" type="submit">${icon('check','sm')}Сохранить настройки</button>
+        <button class="btn sample-mobile" data-open-sample type="button" aria-haspopup="dialog">Образцы</button>
+        <span class="settings-dirty" role="status"></span>
+      </div>
+    </form>
+    <aside class="sample-aside" aria-label="Образцы документов">
+      <div class="sample-controls">${samplePicker()}
+        <button type="button" class="btn sample-expand" data-open-sample aria-haspopup="dialog">Развернуть</button>
+      </div>
+      <div class="sample-paper" tabindex="0" role="region" aria-label="Образец документа"></div>
+      <p class="settings-note" data-sample-note>Заказ и клиент вымышлены.</p>
+    </aside>
+    <dialog id="settings-sample" aria-label="Предпросмотр документа">
+      <div class="sample-controls">${samplePicker()}
+        <button type="button" class="btn" data-close-sample autofocus aria-label="Закрыть образец">${icon('close')}</button>
+      </div>
+      <div class="sample-paper" tabindex="0" role="region" aria-label="Образец документа"></div>
+      <p class="settings-note">Образец для проверки. Изменения сохраняются только кнопкой «Сохранить настройки».</p>
+    </dialog>
+  </div>`;
+}
+
+// Preview a new order only. Reading a live order would expose customer details
+// and could show its historical document snapshot instead of the form's draft.
+function renderSample(form,kind,mode){
+  const values=Object.fromEntries(new FormData(form));
+  const price=Math.round(Number(values.defaultLabor)*100);
+  const laborKopeks=Number.isSafeInteger(price+170000)&&price>=0?price:0;
+  const settings={...values,defaultLabor:laborKopeks};
+  const printed=printSettings(settings,mode);
+  const defaults=printed!==settings;
+  for(const name of ['address','phone'])form.elements.namedItem(name).placeholder=defaults?printed[name]:'';
+  form.closest('.service-workspace').querySelector('[data-sample-note]').textContent=defaults
+    ?'Адрес и телефон взяты из стандартного бланка. Заказ и клиент вымышлены.'
+    :'Пример с вашими реквизитами. Заказ и клиент вымышлены.';
+  const day=today();
+  const order={id:'preview',number:'ОБРАЗЕЦ',customer:'Учебный клиент',device:'Samsung Galaxy A54',
+    master:'Мастер',kit:'Телефон без чехла',appearance:'Потёртости на корпусе',fault:'Быстро разряжается',
+    createdAt:day,issuedAt:day,status:kind==='intake'?'new':'issued',workName:'Замена аккумулятора',
+    laborKopeks,agreedKopeks:laborKopeks+170000,workLines:[],
+    parts:[{name:'Аккумулятор',quantity:1,saleKopeks:170000,status:'consumed'}]};
+  return printMarkup({settings,orders:[order],transactions:[]},order,kind,mode);
+}
+
+function bindSamples(settings,mode){
+  const form=settings.querySelector('#settings-form'),dialog=settings.querySelector('#settings-sample');
+  if(!form||!dialog)return;
+  const inline=settings.querySelector('.sample-aside .sample-paper'),full=dialog.querySelector('.sample-paper');
+  const pristine=new URLSearchParams(new FormData(form)).toString();
+  const dirty=form.querySelector('.settings-dirty');
+  let kind='intake';
+  function paint(next=kind){
+    const changed=kind!==next;
+    kind=next;
+    for(const button of settings.querySelectorAll('[data-sample]')){
+      button.setAttribute('aria-pressed',String(button.dataset.sample===kind));
+    }
+    inline.innerHTML=renderSample(form,kind,mode);
+    const table=inline.querySelector('.receipt-table');
+    if(table?.tHead&&table.tBodies[0]){
+      const labels=Array.from(table.tHead.rows[0].cells,cell=>cell.textContent.replace(', ₽',''));
+      for(const row of table.tBodies[0].rows)for(const index of [1,3,4,5,6]){
+        if(row.cells[index])row.cells[index].dataset.caption=labels[index];
+      }
+    }
+    if(dialog.open)full.innerHTML=inline.innerHTML;
+    if(changed)inline.scrollTop=full.scrollTop=0;
+  }
+  for(const button of settings.querySelectorAll('[data-sample]'))button.onclick=()=>paint(button.dataset.sample);
+  for(const button of settings.querySelectorAll('[data-open-sample]'))button.onclick=()=>{
+    full.innerHTML=inline.innerHTML;
+    dialog.showModal();
+    full.scrollTop=0;
+  };
+  dialog.querySelector('[data-close-sample]').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>full.replaceChildren());
+  dialog.addEventListener('keydown',event=>event.stopPropagation());
+  form.addEventListener('input',event=>{
+    const changed=new URLSearchParams(new FormData(form)).toString()!==pristine;
+    if(changed!==Boolean(dirty.textContent))dirty.textContent=changed?'Есть несохранённые изменения':'';
+    const target={warrantyTerms:'warranty',warrantyText:'warranty',intakeTerms:'intake'}[event.target.name];
+    paint(target||kind);
+    if(!inline.clientHeight)return;
+    if(['name','city','address','phone'].includes(event.target.name))inline.scrollTop=0;
+    if(target){
+      const line=inline.querySelector(event.target.name==='warrantyText'?'.receipt-lines + p':'.receipt-terms');
+      if(line){
+        // Keep the text being edited in view without scrolling the outer form.
+        const area=inline.getBoundingClientRect(),box=line.getBoundingClientRect();
+        if(box.top<area.top||box.bottom>area.bottom)inline.scrollTop+=box.top-area.top-28;
+      }
+    }
+  });
+  paint();
 }
 
 function exchangeSettings(){
@@ -205,7 +326,7 @@ function exchangeSettings(){
       <div><h3>Как загрузить данные</h3>
       <p>Нажмите «Импорт», скачайте шаблон и заполните его. Проверьте новые строки и дубли до подтверждения.</p></div>
       <div><h3>Что попадёт в выгрузку</h3>
-      <p>«Экспорт» скачает CSV выбранного раздела. Копию данных в JSON можно получить в разделе «Кассы и копия».</p></div>
+      <p>«Экспорт» скачает CSV выбранного раздела. <button type="button" data-settings-jump="launch">Резервная копия в JSON</button></p></div>
     </aside></div>`;
 }
 
@@ -213,18 +334,18 @@ export function settingsView(s,u={}){
   if(u.session&&!['owner','admin'].includes(u.session.role))return '';
   const mode=u.mode||'real';
   const sections=[
-    ['transfer','Импорт и экспорт',exchangeSettings()],
-    ...(u.session?[['staff','Сотрудники','<div id="staff-panel"></div>']]:[]),
-    ['service','Сервис и документы',serviceSettings(s.settings)],
-    ['integrations','Подключения',integrations(u.session,mode)],
-    ['launch','Кассы и копия',launchSection(s,mode)],
+    ['service','Сервис и документы',serviceSettings(s.settings,Boolean(u.session)),'table'],
+    ...(u.session?[['staff','Сотрудники','<div id="staff-panel"></div>','users']]:[]),
+    ['transfer','Импорт и экспорт',exchangeSettings(),'transfer'],
+    ['integrations','Подключения',integrations(u.session,mode),'link'],
+    ['launch','Кассы и резервная копия',launchSection(s,mode),'wallet'],
   ];
-  const selected=sections.some(([key])=>key===u.settingsTab)?u.settingsTab:'transfer';
+  const selected=sections.some(([key])=>key===u.settingsTab)?u.settingsTab:'service';
   return `<div class="management-settings">
     ${pageHeading('Настройки','',btn('help',icon('help','sm')+'Как провести смену','data-shift-help'))}
     <div class="settings-tabs" role="tablist" aria-label="Разделы настроек">
-      ${sections.map(([key,label])=>`<button type="button" role="tab" id="settings-tab-${key}" data-settings-tab="${key}"
-        aria-controls="settings-panel-${key}" aria-selected="${key===selected}" tabindex="${key===selected?'0':'-1'}">${label}</button>`).join('')}
+      ${sections.map(([key,label,,glyph])=>`<button type="button" role="tab" id="settings-tab-${key}" data-settings-tab="${key}"
+        aria-controls="settings-panel-${key}" aria-selected="${key===selected}" tabindex="${key===selected?'0':'-1'}">${icon(glyph,'sm')}${label}</button>`).join('')}
     </div>
     ${sections.map(([key,,body])=>`<div id="settings-panel-${key}" role="tabpanel" aria-labelledby="settings-tab-${key}"
       tabindex="0" ${key===selected?'':'hidden'}>${body}</div>`).join('')}
@@ -237,6 +358,11 @@ export function syncSettings(root,u){
   const settings=root.querySelector('.management-settings');
   if(!settings)return;
   const tabs=[...settings.querySelectorAll('[data-settings-tab]')];
+  bindSamples(settings,u.mode||'real');
+  for(const jump of settings.querySelectorAll('[data-settings-jump]'))jump.onclick=()=>{
+    const tab=tabs.find(item=>item.dataset.settingsTab===jump.dataset.settingsJump);
+    if(tab){tab.click();tab.focus();}
+  };
   const visible=tab=>!tab.disabled&&!tab.hidden&&tab.getClientRects().length;
   function show(selected){
     if(!visible(selected))return;

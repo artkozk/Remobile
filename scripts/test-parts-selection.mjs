@@ -132,6 +132,8 @@ await testPreview(async origin=>{
           assert.equal(await byId('transit').locator('button').isDisabled(),true);
           assert.match(await byId('transit').innerText(),/В пути/);
           assert.match(await byId('liberti').innerText(),/количество неизвестно/);
+          assert.match(await byId('smart48').locator('.quote-source').innerText(),/Цена кабинета Smart48/);
+          assert.match(await byId('liberti').locator('.quote-source').innerText(),/Публичная розничная цена/);
           await click('.quote-coverage summary');
           assert.match(await page.locator('.quote-coverage').innerText(),/Страницы 1 из 2/);
           await shoot('coverage');
@@ -211,6 +213,7 @@ await testPreview(async origin=>{
         await click('[data-action=supplier-search]');await response;await wait('liberti');
         assert.equal(await byId('smart48').count(),0);
         assert.match(await page.locator('#repair-results').innerText(),/Smart48 не подтвердил вход/);
+        assert.doesNotMatch(await page.locator('#repair-results').innerText(),/Цена кабинета Smart48/);
         await shoot('error');
         fail=false;
       }

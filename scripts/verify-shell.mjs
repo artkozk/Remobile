@@ -67,7 +67,7 @@ try {
         const nav=document.querySelector('.desk-sidebar');
         const rect=el=>{const r=el.getBoundingClientRect();return [r.left,r.top,r.width,r.height].map(Math.round);};
         const items=Array.from(nav.querySelectorAll('button,a,summary')).filter(el=>el.offsetWidth>0);
-        return {logo:rect(nav.querySelector('.desk-brand img')),foot:rect(nav.querySelector('.desk-side-foot')),
+        return {logo:rect(nav.querySelector('.desk-brand')),foot:rect(nav.querySelector('.desk-side-foot')),
           nav:rect(nav),offset:nav.scrollTop,internal:nav.querySelector('nav').scrollTop,
           items:items.map(el=>[el.title||el.textContent,...rect(el),getComputedStyle(el).fontSize])};
       });

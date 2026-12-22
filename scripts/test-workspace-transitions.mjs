@@ -19,7 +19,7 @@ try {
   const nav=async key=>page.locator('nav [data-page="'+key+'"]').click();
   const anchors=()=>page.evaluate(()=>{
     const top=selector=>document.querySelector(selector).getBoundingClientRect().top;
-    return {logo:top('.desk-brand img'),end:top('.staff-logout'),body:top('#workspace-view'),scroll:document.querySelector('.desk-sidebar').scrollTop};
+    return {logo:top('.desk-brand'),end:top('.staff-logout'),body:top('#workspace-view'),scroll:document.querySelector('.desk-sidebar').scrollTop};
   });
   const at=new Date(Date.now()+2000).toISOString();
   for(const [account,direction] of [['cash','out'],['bank','in']])state.transactions.unshift({
@@ -48,11 +48,12 @@ try {
     await page.waitForSelector('#parts-model .quote-row');
     assert.notEqual(await page.locator('#main-search').getAttribute('aria-expanded'),'true');
     await nav('finance');
-    const amounts=await page.locator('.cash-workspace tbody tr td.money').allTextContents();
-    assert.deepEqual(amounts.slice(0,2).sort(),['+'+rub(70000),'−'+rub(70000)]);
+    assert.equal(await page.locator('.cash-workspace table').count(),0);
     assert.equal(await page.locator('.cash-total dd').textContent(),rub(590000));
     await page.click('.cash-workspace [data-action=ledger-all]');
-    await page.waitForSelector('#transaction-list');
+    await page.waitForSelector('#transaction-list tbody tr');
+    const amounts=await page.locator('#transaction-list tbody tr td.money').allTextContents();
+    assert.deepEqual(amounts.slice(0,2).sort(),['+'+rub(70000),'−'+rub(70000)]);
     assert.equal(await page.locator('nav [data-tab=transactions][aria-current=page]:visible').count(),1);
     await nav('orders');
     await page.setViewportSize({width:390,height:700});

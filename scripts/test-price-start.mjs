@@ -51,20 +51,38 @@ try{
     assert.match(await page.innerText('.price-example[data-id=s2]'),/Нет цены/);
     assert.match(await page.innerText('.price-example[data-id=s1]'),/895/);
     assert.equal(await page.locator('[data-action=catalog-import]').count(),role==='owner'?1:0);
+    assert.equal(await page.locator('[data-action=catalog-import] .no-file-prices').count(),role==='owner'?1:0);
+    assert.equal(await page.locator('[data-action=catalog-import].primary').count(),0);
+    assert.equal(await page.innerText('.price-head span:last-child'),'Цена детали');
+    assert.match(await page.innerText('.quote-start'),/Примеры поиска/);
+    assert.doesNotMatch(await page.innerText('.quote-start'),/публичн|кабинет|загруж|файл/i);
+    assert.deepEqual(suppliers,[],'no supplier request before model selection');
     await page.evaluate(()=>document.fonts.ready);
     for(const width of [1366,390,320]){
       await page.setViewportSize({width,height:720});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth||
         [...document.querySelectorAll('.price-example,.price-example > *')].some(el=>el.scrollWidth>el.clientWidth+1)),false);
+      if(width<=390)assert.ok(await page.locator('.quote-start .btn').evaluateAll(nodes=>nodes.length>0&&nodes.every(n=>n.offsetHeight>=44)));
     }
     await page.setViewportSize({width:1366,height:720});
     await click('.price-example[data-id=s1]');
     await page.locator('#drawer [data-view=stock]').waitFor();
     assert.equal(await page.locator('[data-action=stock-writeoff]').count(),role==='technician'?0:1);
     await page.keyboard.press('Escape');
-    await page.fill('#main-search','Samsung Galaxy A52');
+    await page.keyboard.press('/');
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'main-search');
+    const field=await page.locator('#main-search').boundingBox();
+    if(role==='owner'){
+      const option=page.getByRole('button',{name:'Samsung Galaxy A52',exact:true});
+      await page.keyboard.press('Tab');await page.keyboard.press('Tab');
+      assert.ok(await option.evaluate(n=>n.matches(':focus-visible')&&getComputedStyle(n).outlineStyle==='solid'));
+      await page.keyboard.press('Enter');
+      assert.equal(await page.inputValue('#main-search'),'Samsung Galaxy A52');
+      assert.equal(await page.evaluate(()=>document.activeElement?.id),'main-search');
+    }else await page.fill('#main-search','Samsung Galaxy A52');
     await page.waitForSelector('#repair-results');
     await page.waitForFunction(()=>!!document.querySelector('[data-action=supplier-search]'));
+    assert.deepEqual(await page.locator('#main-search').boundingBox(),field);
     assert.deepEqual(suppliers.splice(0).sort(),['liberti','smart48']);
     if(role==='technician')continue;
     await click('.sidebar [data-page=purchases]');
@@ -76,7 +94,31 @@ try{
     await page.waitForSelector('.price-stock');
     await click('.price-stock [data-page=stock]');
     await page.waitForSelector('.inventory-page');
+    const totals=page.locator('.stock-summary');
+    const summary=await totals.innerText();
+    assert.match(summary,/Стоимость по закупке/);
+    assert.match(summary,/К пополнению, позиций/);
+    assert.ok(await totals.evaluate(el=>!['rgb(255, 255, 255)','rgba(0, 0, 0, 0)'].includes(getComputedStyle(el).backgroundColor)));
+    await page.fill('#main-search','SAMPLE-3');
+    await page.waitForFunction(()=>document.querySelectorAll('.stock-balance tbody tr').length===1);
+    assert.equal(await totals.innerText(),summary);
+    const row=page.locator('.stock-balance tbody tr');
+    const position=await row.boundingBox();
+    await row.hover();
+    assert.deepEqual(await row.boundingBox(),position);
+    assert.ok((await totals.boundingBox()).y>=position.y+position.height+8);
   }
+  state.catalog=[{id:'cached',source:'public-live',model:'Cached model',priceScope:'Цена кабинета Smart48'},
+    {id:'manual',source:'manual',model:'iPhone 14|iPhone 14|iPhone 15',price:95000,stock:1,supplier:'Учебный',sku:'CSV-1',name:'Дисплей'}];
+  session=userSession({id:'owner',name:'Тест',role:'owner',scope:'all'},{masters:()=>[]});
+  await page.goto(origin);
+  await click('.sidebar [data-page=parts]');
+  await page.waitForSelector('.file-prices');
+  assert.equal(await page.locator('.no-file-prices').count(),0);
+  assert.match(await page.innerText('.quote-start'),/Модели из прайса/);
+  assert.deepEqual(await page.locator('.quote-start .btn').allTextContents(),['iPhone 14','iPhone 15']);
+  assert.doesNotMatch(await page.innerText('.quote-start'),/публичн|кабинет|Cached model/i);
+  assert.deepEqual(suppliers,[]);
   assert.deepEqual(errors,[]);
   console.log('Prices, search, stock detail, receipt, permissions and reservations passed.');
 }finally{await browser.close();}

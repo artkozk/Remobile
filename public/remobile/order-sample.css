@@ -11,11 +11,8 @@
 .desk-sidebar, .order-desk, .desk-stage-popover,
 #drawer:has([data-view]:is([data-view="order"],[data-view="intake"],[data-view="edit"],[data-view="picker"],[data-view="attach"],[data-view="issue"])){
   --font: "PT Root UI", "Segoe UI", Arial, sans-serif;
-  --canvas:#f7f8fa; --sidebar:#f4f5f6; --table-head:#f2f3f5;
-  --rule:#e6e6e6; --hover:#f5f8ff; --text:#0f172a; --heading:#0f172a;
-  --text-secondary:#424f63; --text-muted:#586579;
-  --accent:#2166df; --link:#165cc7; --focus:#175bc3;
-  --status-ready:#24774e; --status-closed:#606d7a; --status-repair:#6941bf;
+  /* Shared workspace surfaces and status colours are defined in desk.css. */
+  --focus:#175bc3;
   --stage-waiting-text:#493407;
   font:400 13px/18px var(--font); font-variant-numeric:tabular-nums;
 }
@@ -28,7 +25,14 @@
 .order-desk .desk-search { flex-basis:200px; }
 .order-desk .desk-search input { padding-inline:30px; }
 .order-desk .orders-tools { margin-block-end:20px; }
-.order-desk .orders-tabs .desk-tab-count { color:var(--text-muted); background:none; padding:0; min-inline-size:0; font-size:12px; }
+.order-desk .orders-tabs .desk-tab-count { color:var(--text-muted); background:none; padding:0; font-size:12px; }
+/* A change from 10 to 9 orders must not slide the following filter underneath the pointer. */
+.order-desk .orders-tabs .orders-tab .desk-tab-count {
+  min-inline-size:calc(3ch + 8px); padding-inline:4px; font-variant-numeric:tabular-nums;
+}
+@media (width < 704px) {
+  .order-desk .orders-tabs .orders-tab .desk-tab-count { min-inline-size:2ch; padding-inline:0; }
+}
 .order-desk .orders-tab { font-size:14px; }
 .order-desk .orders-tools .desk-filter { color:var(--link); }
 .order-desk .orders-tools .desk-filter[aria-expanded=true] { background:#e4edff; }
@@ -50,6 +54,21 @@
   .order-desk .orders-table .order-cell-meta.order-nested { display:block; }
 }
 .order-desk .orders-table .order-balance { color:var(--text); font-weight:500; }
+/* The next stage replaces the current one in place. Keep a single anchor for
+   the pointer, text centre and menu, including read-only orders. */
+.order-desk .orders-table td[data-column=status] :is(.stage-label,.stage-trigger),
+.desk-stage-popover .stage-menu-item .stage-label {
+  inline-size:min(100%,110px); padding-inline:4px; font:500 12px/17px var(--font);
+}
+.order-desk .orders-table td[data-column=status] .stage-label.stage-gray {
+  --tone-bg:#edf1f6; --tone-text:#455671;
+}
+.order-desk .orders-table td[data-column=status] .order-deadline:has(.today,.overdue) {
+  background:none; padding:0; font-weight:400;
+}
+.order-desk .orders-table td[data-column=status] .order-deadline {
+  margin-block-start:2px; line-height:15px;
+}
 .order-desk .orders-table .order-deadline .due { display:inline; }
 .order-desk .orders-table .order-deadline { margin-block-start:1px; }
 .order-desk .orders-table .order-deadline:has(.overdue) { color:var(--danger); }

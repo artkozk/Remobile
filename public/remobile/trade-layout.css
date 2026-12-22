@@ -21,7 +21,7 @@
   justify-content:flex-start;
   font-weight:500;
 }
-.client-progress,.visit-device,.sale-quantity,.no-file-prices { color:var(--text-secondary); font-size:13px; }
+.client-progress,.visit-device,.sale-quantity { color:var(--text-secondary); font-size:13px; }
 .visit-device { margin-inline-start:8px; }
 .sale-quantity { white-space:nowrap; }
 .sale-list .cell-title { color:var(--link); }
@@ -30,12 +30,15 @@
 .customer-visits .picker-row { align-items:flex-start; }
 .customer-visits .picker-row h4 { font-size:15px; font-weight:500; }
 .customer-visits .picker-row .btn { flex-shrink:0; }
-#workspace-view .quote-start { padding:0; border:0; background:none; }
-#workspace-view .quote-start h3 { margin:0; color:var(--text-secondary); }
-#workspace-view .quote-start p,.no-file-prices { margin-block:4px; }
-#workspace-view .quote-start .row-actions { align-items:center; gap:4px 10px; }
-#workspace-view .quote-start .btn { background:none; padding-inline:3px; border:0; }
-#workspace-view .quote-start .btn:hover { background:#e9f1ff; }
+#workspace-view [data-action=catalog-import] { text-align:start; line-height:16px; padding-block:0; }
+#workspace-view .no-file-prices { display:block; font:400 12px/14px var(--font); color:var(--text-muted); }
+#workspace-view .quote-start { display:grid; gap:8px; }
+#workspace-view .quote-start h3 { margin:0; color:var(--text-secondary); font-weight:400; }
+#workspace-view .quote-start p { display:flex; flex-wrap:wrap; gap:4px 8px; margin:0; }
+#workspace-view .quote-start p span:last-child { color:var(--text); }
+#workspace-view .quote-start .row-actions { align-items:center; gap:8px; }
+#workspace-view .quote-start .btn { background:var(--surface); padding-inline:8px; border-color:var(--border); }
+#workspace-view .quote-start .btn:hover { background:var(--active-bg); border-color:var(--active-border); }
 .price-samples { overflow:clip; }
 .price-samples .price-example:last-child { border-bottom:0; }
 .price-samples .price-example > span { min-inline-size:0; overflow-wrap:anywhere; }
@@ -53,9 +56,7 @@
 }
 #workspace-view .inventory-page .stock-scroll .empty { padding-inline:15px; }
 @media (min-width:760px) {
-  #workspace-view .inventory-page .stock-scroll { border-radius:8px 8px 0 0; }
-  .inventory-page .stock-summary-title { border-end-start-radius:8px; }
-  .inventory-page .stock-summary { border-end-end-radius:8px; }
+  #workspace-view .quote-start :is(h3,p span:first-child) { flex:0 0 124px; }
   .price-samples .price-example { grid-template-columns:minmax(0,1fr) 16% 18% 12% 14%; padding-inline:15px 20px; }
   .price-samples :is(.price-code,.price-location) { display:block; }
   .price-samples .price-example small { display:none; }
@@ -110,8 +111,9 @@
   .app-shell:is([data-section=sales],[data-section=purchases],[data-section=clients]) #workspace-view .table-toolbar input { font-size:16px; }
   .visit-payments summary { padding-block:12px; }
   #workspace-view .trade-table td .btn,.customer-visits .btn,#workspace-view .price-stock .btn { min-block-size:44px; }
-  #workspace-view .quote-start .row-actions { gap:0 10px; }
   #workspace-view .quote-start h3 { flex-basis:100%; }
+  #workspace-view .quote-start .btn { flex:1 1 124px; }
+  #workspace-view [data-action=catalog-import] { padding-inline:4px; }
   #workspace-view .trade-table .cell-sub { margin:0; }
 }
 @container workspace-table (width < 600px) {

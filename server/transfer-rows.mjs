@@ -122,7 +122,12 @@ function date(value,label,dayOnly=false){
   if(!Number.isFinite(time))bad();
   return new Date(time).toISOString();
 }
-const statusKey=value=>Object.keys(STATUS).find(key=>[key,fold(STATUS[key].label)].includes(fold(value||'new')));
+function statusKey(value){
+  const label=fold(value||'new');
+  // Previously exported Russian rows used the same wording as the aggregate filter.
+  if(label==='в работе')return 'repair';
+  return Object.keys(STATUS).find(key=>key===label||fold(STATUS[key].label)===label);
+}
 function parseOrder(r,now){
   const status=statusKey(r.status);
   if(!status)fail('Проверьте статус заказа.');

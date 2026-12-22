@@ -1,7 +1,7 @@
 /* Order intake and order details only. */
 #drawer:has(.intake-compact, .order-card) {
   --panel-edge: 16px;
-  border-radius: 0;
+  border-start-start-radius: var(--radius-card);
 }
 #drawer:has(.intake-compact, .order-card) .drawer-header {
   padding-block: 8px;
@@ -9,7 +9,7 @@
   border-block-end: 0;
 }
 #drawer:has(.intake-compact, .order-card) .drawer-header h2 {
-  font: 700 20px/30px var(--font);
+  font: 500 19px/30px var(--font);
   font-variant-numeric: tabular-nums;
 }
 #drawer:has(.intake-compact, .order-card) .drawer-footer {
@@ -22,10 +22,9 @@
 #drawer .intake-compact > :is(.intake-section,.intake-more) { margin-block-start: 12px; }
 #drawer .intake-compact .intake-section h3,
 #drawer .order-info-panel .detail-section-head h3 {
-  margin: 0 0 5px 11px;
-  color: var(--link);
-  font: 700 13px/18px var(--font);
-  text-transform: uppercase;
+  margin: 0 0 6px;
+  color: var(--heading);
+  font: 500 15px/19px var(--font);
 }
 #drawer :is(.intake-compact,.order-info-panel) .form-grid { gap: 6px 30px; }
 #drawer :is(.intake-compact,.order-info-panel) .field { gap: 0; }
@@ -38,8 +37,8 @@
 #drawer :is(.intake-compact,.order-info-panel) .field :is(input:not([type=hidden],[type=checkbox],[type=radio]),textarea,.choice-trigger) {
   min-block-size: 33px;
   padding: 5px 10px;
-  border-radius: 4px;
-  font: 600 14px/21px var(--font);
+  border-radius: var(--radius);
+  font: 400 14px/21px var(--font);
 }
 #drawer .order-info-panel .field :is(input,textarea)::placeholder { font-weight: 400; }
 
@@ -50,9 +49,10 @@
   justify-content: center;
   min-block-size: 50px;
   padding-block: 8px;
-  font: 700 20px/30px var(--font);
+  font: 500 19px/30px var(--font);
 }
 #drawer .order-history h3 .icon { display: none; }
+#drawer .order-history { background:var(--sidebar); }
 #drawer .order-card-head { background: var(--canvas); }
 #drawer .order-card-head .icon-button:not(:hover,:focus-visible) { background: transparent; }
 #drawer .order-card-main .drawer-content { padding-block: 0 12px; }
@@ -70,21 +70,20 @@
   min-block-size: 35px;
   margin-block-end: -1px;
   padding: 4px 8px;
-  border: 1px solid transparent;
-  border-block-end: 0;
-  border-radius: 11px 11px 0 0;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
   color: var(--text-muted);
   font: 400 14px/18px var(--font);
   white-space: normal;
   text-wrap: balance;
 }
-#drawer .order-card-tabs button:hover { background: var(--rule); color: var(--text); }
+#drawer .order-card-tabs button:hover { background: var(--hover); color: var(--text); }
 #drawer .order-card-tabs button[aria-selected=true] {
-  border-color: var(--rule);
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 600;
+  border-color: var(--accent);
+  color: var(--link);
+  font-weight: 500;
 }
 #drawer .order-card-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
 

@@ -63,8 +63,14 @@ export function visitReportEntries(state,legacyTransactions,apply){
     apply(tx.at,tx.signedKopeks>=0?'legacyIn':'legacyOut',Math.abs(tx.signedKopeks),tx);
   }
 }
-export function summarizePeriods(state,legacyTransactions,period){
+export function summarizePeriods(state,legacyTransactions,period,{daily=false}={}){
   const months=new Map(),totals=row('');
+  // Only the current-month overview asks for the two operational series.
+  // Fill missing days explicitly. Never send order details to draw a chart.
+  const days=new Map();
+  if(daily&&validDay(period.from)&&validDay(period.to)&&period.from.slice(0,7)===period.to.slice(0,7)){
+    for(let d=period.from;d<=period.to&&days.size<31;d=shift(d,1))days.set(d,{day:d,received:0,issued:0});
+  }
   visitReportEntries(state,legacyTransactions,(value,field,amount)=>{
     const day=reportDay(value);
     if(!includesDay(period,day))return;
@@ -72,6 +78,7 @@ export function summarizePeriods(state,legacyTransactions,period){
     if(!months.has(month))months.set(month,row(month));
     months.get(month)[field]+=amount;
     totals[field]+=amount;
+    if((field==='received'||field==='issued')&&days.has(day))days.get(day)[field]+=amount;
   });
   if(period.from&&period.to){
     let month=period.from.slice(0,7)+'-01';
@@ -83,5 +90,6 @@ export function summarizePeriods(state,legacyTransactions,period){
       month=next.toISOString().slice(0,10);
     }
   }
-  return {totals,months:[...months.values()].sort((a,b)=>b.month.localeCompare(a.month))};
+  return {totals,months:[...months.values()].sort((a,b)=>b.month.localeCompare(a.month)),
+    ...(days.size?{days:[...days.values()]}:{})};
 }

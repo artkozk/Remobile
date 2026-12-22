@@ -60,14 +60,21 @@
   .mobile-order-client span,.mobile-order-due time { white-space: nowrap; }
   .order-desk .orders-table tbody td[data-column="status"],
   .order-desk .mobile-order-stage { grid-area: 2 / 3; }
-  .order-desk .orders-table tbody td[data-column="status"] { display: block; padding: 8px 0 0; }
+  .order-desk .orders-table tbody td[data-column="status"] { display: block; padding: 0; }
   .order-desk .mobile-order-stage { justify-self: end; }
+  .order-desk .orders-table tbody td[data-column="status"] .desk-cell-value {
+    display:flex; justify-content:flex-end; align-items:center; min-block-size:44px;
+  }
+  .order-desk .orders-table tbody :is(td[data-column="status"] .stage-label,.mobile-order-stage) {
+    inline-size:100%; min-block-size:28px; padding-inline:4px;
+  }
 
   /* Keep the colored label compact while giving its button the entire touch area. */
-  .order-desk .orders-table td[data-column="status"] .stage-trigger {
+  .order-desk .orders-table tbody td[data-column="status"] .stage-trigger {
     min-block-size: 44px;
+    inline-size: 100%;
     min-inline-size: 44px;
-    padding-block: 12px;
+    padding: 12px;
     isolation: isolate;
     background: transparent;
   }

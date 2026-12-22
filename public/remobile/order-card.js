@@ -78,12 +78,11 @@ function orderInformation(o){
   const phone=o.phone?`<a href="tel:${e(o.phone.replace(/[^+\d]/g,''))}">${e(o.phone)}</a>`:'';
   const fields=[
     ['Клиент',e(o.customer)],['Телефон',phone],['Дата приёма',e(orderDate(o.createdAt))],['Тип заказа',e(o.orderType)],
-    ['Рекламный источник',e(o.advertisingSource||'Не указан')],
   ];
   const device=[
     ['Марка и модель',o.device||'—'],['Тип устройства',o.deviceType],['Серийный номер / IMEI',o.serial],
-    ['Неисправность',o.fault],['Внешний вид',o.appearance||o.condition],['Комплектация',o.kit],
-    ['Цвет',o.color],
+    ['Неисправность',o.fault],['Внешний вид',o.appearance||o.condition],['Цвет',o.color],
+    ['Рекламный источник',o.advertisingSource||'Не указан'],['Комплектация',o.kit],
   ].map(([label,value])=>[label,e(value)]);
   return `<section class="order-info-panel" id="order-info" role="tabpanel" aria-labelledby="order-tab-info">
     ${infoRows(fields)}

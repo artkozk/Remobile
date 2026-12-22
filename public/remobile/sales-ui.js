@@ -2,6 +2,7 @@ import {refundQuote,remainingUnits} from './sale-refund.js';
 import {searchText} from './adaptive-search.js';
 import {rub,balance,norm} from './shared.js';
 import {frame} from './forms.js';
+import {receiptLogo} from './print.js';
 import {e,btn,icon,pageHeading,field,input,options,date,notice,empty,search} from './ui-utils.js';
 export function salesView(s,u){
   const query=String(u.q??'').trim().toLowerCase();
@@ -149,4 +150,4 @@ export function refreshSaleRefund(form,state,saleId,checkBalance=false){
   submit.setAttribute('aria-describedby','sale-refund-hint sale-refund-amount');
   return submit.disabled?null:{...payload,expectedAmountKopeks:quote.amountKopeks};
 }
-export function saleReceipt(s,sale,mode){return `<article class="receipt"><header class="receipt-head"><div>${e(s.settings.name)}<br>${e(s.settings.address||'')}<br>${e(s.settings.phone||'')}</div><div class="receipt-logo"><b>RE</b>MOBILE</div></header><h2>Товарный документ П-${sale.number} от ${date(sale.at)}</h2><p>${e(sale.customer||'Розничный покупатель')}</p><table class="receipt-table"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Сумма</th></tr></thead><tbody>${sale.lines.map(l=>`<tr><td>${e(l.name)}</td><td>${l.quantity}</td><td>${rub(l.netKopeks)}</td></tr>`).join('')}</tbody></table><p>Скидка ${rub(sale.discountKopeks)}. Итого ${rub(sale.totalKopeks)}.</p><p class="print-muted">${mode==='demo'?'УЧЕБНЫЙ ДОКУМЕНТ. ':''}Не является фискальным чеком.</p></article>`;}
+export function saleReceipt(s,sale,mode){return `<article class="receipt"><header class="receipt-head"><div>${e(s.settings.name)}<br>${e(s.settings.address||'')}<br>${e(s.settings.phone||'')}</div>${receiptLogo}</header><h2>Товарный документ П-${sale.number} от ${date(sale.at)}</h2><p>${e(sale.customer||'Розничный покупатель')}</p><table class="receipt-table"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Сумма</th></tr></thead><tbody>${sale.lines.map(l=>`<tr><td>${e(l.name)}</td><td>${l.quantity}</td><td>${rub(l.netKopeks)}</td></tr>`).join('')}</tbody></table><p>Скидка ${rub(sale.discountKopeks)}. Итого ${rub(sale.totalKopeks)}.</p><p class="print-muted">${mode==='demo'?'УЧЕБНЫЙ ДОКУМЕНТ. ':''}Не является фискальным чеком.</p></article>`;}

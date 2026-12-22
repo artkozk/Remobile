@@ -237,10 +237,13 @@ try{
   await reload(owner);
   await nav(owner,'finance');
   const balances=await owner.locator('.cash-balances > div').evaluateAll(nodes=>Object.fromEntries(
-    nodes.map(row=>[row.querySelector('dt').textContent,row.querySelector('dd').textContent])));
+    nodes.map(row=>[row.querySelector('dt').textContent.trim(),row.querySelector('dd').textContent])));
   assert.deepEqual(balances,{'Наличные':rub(150000),'Счёт и карта':rub(200000),'Всего в кассах':rub(350000)});
-  assert.equal(await owner.locator('.cash-workspace tbody tr').count(),3);
+  assert.equal(await owner.locator('.cash-workspace table').count(),0);
   await snap(owner,'07-finance');
+  await owner.click('.cash-workspace [data-action=ledger-all]');
+  await owner.waitForSelector('#transaction-list tbody');
+  assert.equal(await owner.locator('#transaction-list tbody tr').count(),3);
   await nav(owner,'stock');
   const stock=owner.locator('tr[data-action=stock-detail]').filter({hasText:battery});
   await stock.waitFor();

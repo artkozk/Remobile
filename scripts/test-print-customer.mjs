@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 import {chromium} from 'playwright-core';
 import {emptyState} from '../server/domain.mjs';
 import {printMarkup,issuePrintKinds} from '../public/remobile/print.js';
+import {saleReceipt} from '../public/remobile/sales-ui.js';
 import {cabinetAddress} from '../public/remobile/print-values.js';
 
 const origin='https://office.example.test',portalOrigin='https://service.example.test',customerId='32107654';
@@ -17,7 +18,7 @@ Object.assign(state.settings,{name:'Сервис на Примерной',addres
   intakeTerms:'Проверить комплект при получении.\nОбразец условий.',warrantyTerms:'Оригинальная гарантия.',warrantyText:'По каждой позиции'});
 const order={id:'mock',number:12560,createdAt:'2026-03-10T09:00:00Z',issuedAt:'2026-03-12T10:00:00Z',
   customer:'Тестовый клиент',phone:'+7 000 000-00-01',device:'iPhone 13 Pro Max',serial:'DEMO-120',color:'Графит',
-  kit:'Чехол',appearance:'Следы использования',fault:'Разбит экран',comment:'Позвонить перед заменой.',
+  kit:'Чехол',appearance:'Следы использования',fault:'Разбит экран',comment:'Позвонить перед заменой.',advertisingSource:'AD_SOURCE_INTERNAL',
   dueAt:'2026-03-12',status:'issued',master:'Мастер 1',workName:'Замена дисплея',workCode:'WORK-01',
   warranty:'30 дней',laborKopeks:200000,agreedKopeks:620016,priceConfirmed:true,
   parts:[{status:'consumed',name:'Дисплей для iPhone 13 Pro Max',sku:'TEST-101',quantity:1,warranty:'60 дней',
@@ -29,7 +30,7 @@ state.transactions=[{orderId:order.id,kind:'payment',amount:80000,account:'cash'
 const digest=createHash('sha256').update(JSON.stringify([order.id,order.number,order.createdAt,order.customer,order.phone])).digest('hex');
 const returned={...order,issuedAt:null,returnedAt:'2026-03-13T10:00:00Z',status:'cancelled',returnReason:'Проверка возврата',parts:[]};
 const markup=(kind,options=account)=>printMarkup(state,kind==='refusal'?returned:order,kind,'real',undefined,options);
-const noSecrets=text=>assert.doesNotMatch(text,/DEVICE_SECRET|STAFF_ONLY|RAW_ARCHIVE|97654321|Только закупка|TEST_ACTIVATION|NOT_PRINTED/);
+const noSecrets=text=>assert.doesNotMatch(text,/AD_SOURCE_INTERNAL|DEVICE_SECRET|STAFF_ONLY|RAW_ARCHIVE|97654321|Только закупка|TEST_ACTIVATION|NOT_PRINTED/);
 const kinds=['intake',...issuePrintKinds,'refusal'];
 for(const kind of kinds){
   const html=markup(kind);
@@ -174,6 +175,7 @@ try{
   await page.check('[name=twoCopies]');
   await page.click(execute);
   assert.equal(await page.locator('#print-area article').count(),2);
+  assert.equal(await page.locator('#print-area article svg.receipt-logo').count(),2);
   assert.equal(await pages(),2);
   assert.equal(idCalls,5);
   await page.setViewportSize({width:1280,height:800});
@@ -191,14 +193,32 @@ try{
   await page.emulateMedia({media:'print'});
   await page.setViewportSize({width:703,height:1031});
   const put=html=>page.evaluate(html=>{document.querySelector('#print-area').innerHTML=html;},html);
+  const checkMarks=async widths=>{
+    const marks=await page.locator('#print-area .receipt-head > svg.receipt-logo[role=img][aria-label=Remobile]').evaluateAll(logos=>logos.map(logo=>{
+      const {x,y,right,bottom,width,height}=logo.getBoundingClientRect();
+      const head=logo.parentElement.getBoundingClientRect();
+      return {mm:width*25.4/96,ratio:width/height,outlined:!!logo.querySelector('path')&&!logo.querySelector('text,image,use'),
+        inside:x>=head.left-1&&right<=head.right+1&&y>=head.top-1&&bottom<=head.bottom+1};
+    }));
+    assert.equal(marks.length,widths.length);
+    marks.forEach(({mm,ratio,outlined,inside},i)=>{
+      assert.ok(outlined&&inside&&Math.abs(mm-widths[i])<.2&&Math.abs(ratio-492/74)<.05,JSON.stringify(marks));
+    });
+  };
+  const markWidths={intake:46,act:34,warranty:55,settlement:46,refusal:46};
   for(const kind of [...kinds,'package']){
     await put(markup(kind));
+    await checkMarks((kind==='package'?issuePrintKinds:[kind]).map(key=>markWidths[key]));
     assert.equal(await pages(),kind==='package'?3:1,kind);
     if(kind==='warranty'&&process.env.REMOBILE_NAMED_SAMPLE_PDF){
       await page.pdf({path:process.env.REMOBILE_NAMED_SAMPLE_PDF,format:'A4',preferCSSPageSize:true,printBackground:true});
     }
     assert.equal(await page.evaluate(()=>document.querySelector('#print-area').scrollWidth>innerWidth+1),false);
   }
+  await put(saleReceipt(state,{number:1,at:order.issuedAt,lines:[{name:'Пример',quantity:1,netKopeks:20000}],discountKopeks:0,totalKopeks:20000},'demo'));
+  await checkMarks([46]);
+  assert.equal(await pages(),1);
+  assert.ok(!(await page.textContent('#print-area')).includes(customerId));
   await put(warranty);
   assert.equal(await pages(),1);
   const widths=await page.locator('#print-area thead th').evaluateAll(cols=>cols.map(c=>c.clientWidth));
@@ -210,5 +230,5 @@ try{
   assert.ok((await pages())>=2);
   assert.ok((await page.textContent('#print-area')).includes('строка 84'));
   assert.deepEqual(errors,[]);
-  console.log('Print passed: 5 forms + package, 2 copies, snapshots, 85 lines, 1280/390/320, ID, roles, first activation, stale and offline, automatic warranty.');
+  console.log('Print passed: 5 forms + package, retail receipt, outlined logos and sizes, 2 copies, snapshots, 85 lines, 1280/390/320, ID, roles, first activation, stale and offline, automatic warranty.');
 }finally{await browser.close();}

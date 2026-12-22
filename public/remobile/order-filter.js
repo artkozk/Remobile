@@ -5,7 +5,7 @@ import {adaptiveMatch} from './adaptive-search.js';
 import {presetsView,quickPresets} from './order-presets.js';
 
 const stages=[...STAGE_OPTIONS,'issued'];
-const groupName='Новые, на согласовании, в работе и ожидающие запчасть';
+const groupName='Новые, на согласовании, в ремонте и ожидающие запчасть';
 export function matchOrder(o,u){
   if(u.stage&&(o.status==='diagnostics'?'new':o.status)!==u.stage)return false;
   if(u.overdue&&repairDeadline(o)?.tone!=='overdue')return false;
@@ -28,7 +28,7 @@ export function emphasize(value,q){
 export function orderFilters(s,u){
   if(!u.showFilters)return quickPresets(u);
   const pick=(label,id,items,current)=>`<label><span>${label}</span><select id="${id}-filter" aria-label="${label}">${options(current&&!items.some(x=>(Array.isArray(x)?x[0]:x)===current)?[...items,[current,'Нет в списке']]:items,current)}</select></label>`;
-  const staff=[...new Set(['Не назначен',...s.settings.employees])];
+  const staff=[...new Set(['Не назначен',...s.settings.employees,...s.orders.map(o=>o.master).filter(Boolean)])];
   const places=[...new Set(s.orders.map(o=>o.location).filter(Boolean))];
   return `<div class="orders-extra-filters">
     ${pick('Точный статус','order-stage',[['','Любой'],...stages.map(key=>[key,STATUS[key].label])],u.stage)}

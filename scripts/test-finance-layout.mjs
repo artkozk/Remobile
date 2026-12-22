@@ -7,6 +7,8 @@ import {emptyState,executeCommand} from '../server/domain.mjs';
 import {userSession,workspaceResponse,checkRoute,checkCommand} from '../server/self-host/access.mjs';
 import {summarizePeriods,periodFor} from '../public/remobile/report-data.js';
 
+import {financeView} from '../public/remobile/reports.js';
+
 const output=process.env.FINANCE_DIR,origin='https://ledger.invalid';
 const mime={html:'text/html',css:'text/css',js:'application/javascript',json:'application/json',
   svg:'image/svg+xml',woff:'font/woff',woff2:'font/woff2'};
@@ -38,10 +40,15 @@ state.transactions=[{id:'payment',at:time(0),account:'bank',direction:'in',amoun
 for(const role of ['manager','technician']){
   const employee=userSession({id:role,name:'Учебный сотрудник',role,scope:'all'},{masters:()=>[]});
   for(const path of ['/api/finance/history','/api/reports'])assert.throws(()=>checkRoute(employee,path));
-  for(const type of ['finance.transfer','finance.reverse','finance.expense','finance.contribution','order.payroll','payroll.pay']){
+  for(const type of ['finance.transfer','finance.reverse','finance.expense','finance.contribution','finance.opening','order.payroll','payroll.pay']){
     assert.throws(()=>checkCommand(employee,{type,payload:{orderId:'order-0'}}));
   }
   assert(!employee.permissions.some(name=>['finance','payroll','reports'].includes(name)));
+}
+// The setup shortcut must not grant administrative access. Preserve the existing
+// settings permissions outside the shortcut, including those of administrators.
+for(const restricted of [{...session,role:'admin'},{...session,permissions:['finance']},undefined]){
+  assert.doesNotMatch(financeView(state,{session:restricted}),/data-action="cash-opening"/);
 }
 const errors=[];
 if(output)await mkdir(output,{recursive:true});
@@ -49,7 +56,7 @@ const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,hea
 try {
   const page=await browser.newPage({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width:2560,height:1010},serviceWorkers:'block',reducedMotion:'reduce'});
   page.setDefaultTimeout(4500);
-  page.on('pageerror',err=>errors.push(err.message));
+  page.on('pageerror',err=>errors.push(err.stack||err.message));
   await page.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url()),q=url.searchParams;
     try{
@@ -57,7 +64,7 @@ try {
       if(req.method()==='POST'){
         assert.equal(url.pathname,'/api/workspace');
         const body=req.postDataJSON();
-        assert(['finance.transfer','finance.reverse','finance.expense','finance.contribution','order.payroll','payroll.pay'].includes(body.command.type));
+        assert(['finance.transfer','finance.reverse','finance.expense','finance.contribution','finance.opening','order.payroll','payroll.pay'].includes(body.command.type));
         checkCommand(session,body.command);
         assert.equal(body.revision,revision);
         if(body.command.type==='finance.transfer')transfers.push(body);
@@ -74,6 +81,9 @@ try {
       }
       assert.equal(req.method(),'GET');
       if(url.pathname==='/api/workspace')return route.fulfill({json:workspaceResponse({state,revision},session,q.get('view')==='history')});
+      if(url.pathname==='/api/staff')return route.fulfill({json:{users:[],employees:[],masters:[],history:[]}});
+      if(url.pathname==='/api/staff/invitations')return route.fulfill({json:{invitations:[]}});
+      if(url.pathname==='/api/suppliers/smart48/status')return route.fulfill({json:{connected:false}});
       if(url.pathname==='/api/finance/history')return route.fulfill({json:{records}});
       if(url.pathname==='/api/migration'){
         const entry=records.find(item=>item.id===q.get('id'));
@@ -93,7 +103,7 @@ try {
   const sizes=[[2560,1010],[3440,1440],[2048,808],[1366,768],[1920,1080],[1580,720],[1366,720],[1280,720],[1024,680],[768,960],[680,900],[640,900],[390,844],[320,640]];
   const click=selector=>page.locator(selector).first().click();
   const dimensions=[];
-  for(const [tab,selector] of [['transactions','#transaction-list [data-action=archive-record]'],['cash','.ledger-recent tbody'],['payroll','.salary-archive tbody'],['reports','.report-table']]){
+  for(const [tab,selector] of [['transactions','#transaction-list [data-action=archive-record]'],['cash','.cash-workspace .cash-actions'],['payroll','.salary-archive tbody'],['reports','.report-table']]){
     await page.setViewportSize({width:2560,height:1010});
     await click(tab==='reports'?'nav [data-page=reports]':'nav [data-action=finance-section][data-tab='+tab+']:visible');
     if(tab==='reports')await page.selectOption('#report-range','all',{force:true});
@@ -104,18 +114,58 @@ try {
       const result=await page.evaluate(()=>{
         const view=document.querySelector('#workspace-view');
         const rect=el=>el.getBoundingClientRect();
-        const over=[...view.querySelectorAll('.table-scroll,.stats-grid,.summary-row,.period-controls,.table-toolbar,.report-value,.adaptive-table td,.report-table td,.cash-balances,.journal-filters,.payroll-summary,.salary-archive')].filter(el=>el.offsetWidth&&el.scrollWidth>el.clientWidth+1);
+        const over=[...view.querySelectorAll('.table-scroll,.stats-grid,.summary-row,.period-controls,.table-toolbar,.report-value,.adaptive-table td,.report-table td,.cash-balances,.cash-actions,.cash-account,#cash-panel,.cash-check,.cash-desk,.journal-period,.journal-filters,.payroll-summary,.salary-archive')].filter(el=>el.offsetWidth&&el.scrollWidth>el.clientWidth+1);
+        if(view.querySelector('.cash-workspace')){
+          const actions=[...view.querySelectorAll('.cash-actions .btn')].map(rect);
+          const accounts=[...view.querySelectorAll('.cash-account')].map(rect);
+          const desk=rect(view.querySelector('.cash-desk'));
+          const controlGap=rect(view.querySelector('.cash-opening dt')).top-rect(view.querySelector('.cash-actions')).bottom;
+          const aligned=[...view.querySelectorAll('.cash-account')].every(account=>{
+            const name=rect(account.querySelector('dt')),sum=rect(account.querySelector('dd'));
+            return Math.abs(name.top+name.height/2-sum.top-sum.height/2)<1;
+          });
+          return {shown:accounts.filter(r=>r.bottom<=innerHeight).length,firstY:Math.round(accounts[0].y),
+            viewWidth:Math.round(rect(view).width),gap:Math.round(innerWidth-rect(view).right),
+            page:document.documentElement.scrollWidth>innerWidth+1,clipped:over.map(el=>el.className),
+            controls:actions.length===3&&actions.every(r=>r.top>=0&&r.bottom<=innerHeight&&r.height>=(innerWidth<=760?44:36)),
+            desk:Math.round(desk.width),start:Math.round(rect(view.querySelector('h1')).left),aligned,controlGap:Math.round(controlGap),journal:!!view.querySelector('table,.ledger-recent,#transaction-list')};
+        }
         const table=view.querySelector('.table-scroll'),rows=[...table.querySelectorAll('tbody tr')];
         const shown=rows.filter(el=>rect(el).top>=0&&rect(el).bottom<=Math.min(innerHeight,rect(table).bottom)+0.01);
         return {shown:shown.length,firstY:Math.round(rect(rows[0]).y),viewWidth:Math.round(rect(view).width),gap:Math.round(innerWidth-rect(view).right),
           page:document.documentElement.scrollWidth>innerWidth+1,clipped:[...new Set(over.map(el=>el.className+'+'+(el.scrollWidth-el.clientWidth)))].slice(0,5)};
       });
-      if(output&&[2560,1280,1024,768,390,320].includes(width))await page.screenshot({path:join(output,tab+'-'+width+'.png')});
+      if(tab==='transactions'){
+        const order=await page.evaluate(()=>{
+          const rect=q=>document.querySelector(q).getBoundingClientRect();
+          return rect('.journal-period').bottom<=rect('.journal-filters').top
+            &&rect('.journal-filters').bottom<=rect('#transaction-list').top
+            &&document.querySelector('.journal-period').contains(document.querySelector('#finance-range'))
+            &&document.querySelector('.journal-period').contains(document.querySelector('[data-metric=flow]'));
+        });
+        assert(order,'Journal sections at '+width);
+      }
+      if(tab==='payroll'){
+        assert.equal(await page.locator('.payroll-layout .table-toolbar .muted').count(),0);
+        assert.equal(await page.locator('.payroll-summary .analytics-note strong').textContent(),'Работ в расчёте · 9');
+        assert.equal(await page.locator('.payroll-layout .table-scroll').evaluateAll(nodes=>nodes.some(n=>n.scrollHeight>n.clientHeight+1)),false);
+      }
+      if(tab==='cash'){
+        assert.equal(result.journal,false);
+        if(width>=1280)assert.equal(result.start,215);
+        assert(result.desk<=1240);
+        assert(result.aligned,'Account rows '+JSON.stringify({width,result}));
+        assert(result.controlGap>0&&result.controlGap<=26,'Account reconciliation gap '+JSON.stringify({width,result}));
+        assert.equal(result.shown,2);
+        assert(result.controls,'Cash actions '+JSON.stringify({width,result}));
+      }
+      if(output&&[3440,2560,1280,1024,768,390,320].includes(width))await page.screenshot({path:join(output,tab+'-'+width+'.png')});
       dimensions.push({tab,width,...result});
       if(result.page||result.clipped.length||result.gap>40||[1280,2560,390].includes(width))console.log(tab,width,result);
     }
     await page.setViewportSize({width:390,height:844});
     if(tab==='transactions'){
+      const totals=await page.locator('.journal-period .stat-value').allTextContents();
       const filters=page.locator('#journal-more'),button='label[for=toggle-journal]';
       assert.equal(await filters.isVisible(),false);
       await click(button);
@@ -124,6 +174,7 @@ try {
       await page.selectOption('#finance-direction','out',{force:true});
       assert.match(await page.locator('.transaction-count').innerText(),/Лайвсклад · Выбытия/);
       assert.equal(await page.locator('.selection-sums strong').count(),1);
+      assert.deepEqual(await page.locator('.journal-period .stat-value').allTextContents(),totals);
       await click(button);
       const csv=page.waitForEvent('download');
       await click('[data-action=export-finance]');
@@ -148,6 +199,24 @@ try {
       await click('#transaction-list [data-action=ledger-all]');
       assert.equal(await page.locator('#finance-source').inputValue(),'');
       assert.equal(await page.locator('#finance-direction').inputValue(),'');
+      await page.selectOption('#finance-range','custom',{force:true});
+      await page.fill('#finance-from','2026-12-01');await page.locator('#finance-from').blur();
+      assert.equal(await page.locator('[data-action=export-finance]').isDisabled(),true);
+      await page.fill('#finance-to','2026-12-21');await page.locator('#finance-to').blur();
+      assert.equal(await page.locator('[data-action=export-finance]').isEnabled(),true);
+      assert.match(await page.locator('#journal-period-label').textContent(),/декабря/);
+      assert.equal(await page.locator('#transaction-list tbody tr').count(),22);
+      for(const [width,height] of [[1280,720],[390,844],[320,640]]){
+        await page.setViewportSize({width,height});
+        await page.mouse.move(0,0);
+        await page.evaluate(()=>window.scrollTo(0,0));
+        assert.equal(await page.locator('.journal-period,.period-controls,.table-toolbar,.selection-sums,.journal-scroll').evaluateAll(nodes=>nodes.some(n=>n.scrollWidth>n.clientWidth+1)),false);
+        assert(await page.locator('#transaction-list tbody tr').first().evaluate(n=>n.getBoundingClientRect().bottom<=innerHeight+1));
+        if(output)await page.screenshot({path:join(output,'journal-custom-'+width+'.png')});
+      }
+      await click('label[for=toggle-journal]');
+      assert.equal(await page.locator('.selection-sums').isVisible(),true);
+      await click('#transaction-list [data-action=ledger-all]');
     }
     if(tab==='payroll'){
       await click('.payroll-totals-toggle summary');
@@ -163,6 +232,7 @@ try {
       await click('.employee-dues summary');
     }
     if(tab==='reports'){
+      assert.deepEqual(await page.locator('.report-table th:nth-last-child(-n+2)').allTextContents(),['Архив приход','Архив расход']);
       const row=page.locator('.report-table tbody tr').first();
       assert.equal(await row.locator('td:visible').count(),5);
       await row.locator('summary').click();
@@ -196,6 +266,7 @@ try {
   await click(cashPage);
   const balances=async()=> (await page.locator('.cash-balances dd').allTextContents()).map(s=>s.replace(/\s+/g,''));
   assert.deepEqual(await balances(),['1700₽','0₽','1700₽']);
+  assert.equal((await page.locator('#cash-heading').innerText()).replace(/\s+/g,''),'Наличные·0₽');
   const form=page.locator('#finance-transfer-form'),send=page.locator('[form=finance-transfer-form][type=submit]');
   const fields=async()=>form.evaluate(el=>[el.elements.from.value,el.elements.to.value]);
   const choose=async(index,text)=>{
@@ -204,7 +275,25 @@ try {
   };
   const submitTwice=()=>send.evaluate(button=>{button.click();button.click();});
   const amount=form.locator('input[name=amount]');
+  await page.locator('.cash-select[data-account=bank]').press('Enter');
+  assert.equal(await page.locator('.cash-select[aria-pressed=true]').getAttribute('data-account'),'bank');
+  assert.equal(await page.locator('.cash-select:focus').getAttribute('data-account'),'bank');
+  if(output)await page.screenshot({path:join(output,'cash-bank-1280.png')});
+  for(const kind of ['expense','contribution']){
+    await click('.cash-actions [data-action=finance-'+kind+']');
+    assert.equal(await page.inputValue('#finance-'+kind+'-form [name=account]'),'bank');
+    await page.keyboard.press('Escape');
+  }
+  await click('[data-action=cash-opening]');
+  await page.waitForSelector('#settings-panel-launch:visible #opening-balance-form');
+  assert.equal(await page.inputValue('#opening-balance-form [name=account]'),'bank');
+  assert.equal(await page.inputValue('#opening-balance-form [name=amount]'),'');
+  await click(cashPage);
+  await click('.cash-select[data-account=bank]');
   await click('.cash-actions [data-action=finance-transfer]');
+  assert.deepEqual(await fields(),['bank','cash']);
+  await choose(0,'Наличные');
+  assert.deepEqual(await fields(),['cash','bank']);
   await choose(0,'Счёт / карта');
   assert.deepEqual(await fields(),['bank','cash']);
   await amount.fill('0');
@@ -222,9 +311,16 @@ try {
   assert.equal(transfers.length,2);
   assert.deepEqual(await balances(),['1700₽','735,25₽','964,75₽']);
   assert.deepEqual(transfers[1].command.payload,{from:'bank',to:'cash',amount:73525});
-  assert.equal(await page.locator('.ledger-recent .move-doc').filter({hasText:'Счёт / карта → Наличные'}).count(),2);
+  assert.equal(await page.locator('.cash-workspace table').count(),0);
+  assert.deepEqual((await page.locator('.cash-check dd').allTextContents()).slice(1).map(s=>s.replace(/\s+/g,'')),['2000₽','1035,25₽']);
+  assert.equal((await page.locator('#cash-heading').innerText()).replace(/\s+/g,''),'Счётикарта·964,75₽');
+  await click('.cash-workspace [data-action=ledger-all]');
+  assert.equal(await page.locator('#transaction-list .move-doc').filter({hasText:'Счёт / карта → Наличные'}).count(),2);
+  await click(cashPage);
   await page.setViewportSize({width:390,height:844});
+  await click('.cash-select[data-account=cash]');
   await click('.cash-actions [data-action=finance-transfer]');
+  assert.deepEqual(await fields(),['cash','bank']);
   await choose(1,'Наличные');
   assert.deepEqual(await fields(),['bank','cash']);
   await choose(1,'Счёт / карта');
@@ -294,10 +390,61 @@ try {
   assert.equal((await page.locator('.payroll-summary .total strong').innerText()).replace(/\s+/g,''),'2600₽');
   await click(cashPage);
   assert.deepEqual(await balances(),['1700₽','0₽','1700₽']);
+  // Setting an opening once, including zero, does not alter historical movements.
+  for(const [key,value] of [['cash','0'],['bank','1234567.89']]){
+    await click('.cash-select[data-account='+key+']');
+    await click('[data-action=cash-opening]');
+    const setup=page.locator('#settings-panel-launch #opening-balance-form');
+    assert.equal(await setup.locator('[name=account]').inputValue(),key);
+    assert.equal(await setup.locator('[name=amount]').inputValue(),'');
+    await setup.locator('[name=amount]').fill(value);
+    const saved=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/api/workspace');
+    await setup.locator('[type=submit]').click();
+    assert.equal((await saved).status(),200);
+    await click(cashPage);
+    await click('.cash-select[data-account='+key+']');
+    assert.equal(await page.locator('[data-action=cash-opening]').count(),0);
+    assert.equal(state.openingBalances[key].amount,Math.round(Number(value)*100));
+    assert.equal(await page.locator('.cash-opening small').count(),1);
+    assert.throws(()=>executeCommand(state,{type:'finance.opening',payload:{account:key,amount:0}}),/уже сохранён/);
+  }
+  assert.deepEqual(await balances(),['1236267,89₽','0₽','1236267,89₽']);
+  assert.deepEqual((await page.locator('.cash-check dd').allTextContents()).map(s=>s.replace(/\s+/g,'')),
+    ['1234567,89₽','2835,25₽','1135,25₽']);
+  assert.equal((await page.locator('#cash-heading strong').innerText()).replace(/\s+/g,''),'1236267,89₽');
+  for(const [width,height] of [[1280,720],[390,844],[320,640]]){
+    await page.setViewportSize({width,height});
+    assert.equal(await page.locator('.cash-desk, .cash-check, .cash-account').evaluateAll(nodes=>nodes.some(n=>n.scrollWidth>n.clientWidth+1)),false);
+    if(output)await page.screenshot({path:join(output,'cash-opening-'+width+'.png'),style:'#toasts{visibility:hidden}'});
+  }
+  // A new workshop with pending repairs must show the queue, not a row of zeros.
+  const sourceOrders=state.orders;
+  state=emptyState();
+  state.orders=Array.from({length:13},(_,i)=>({...sourceOrders[i%10],number:11001+i,id:'pending-'+i,
+    status:'ready',issuedAt:undefined,payroll:undefined}));
+  revision++;
+  await resetWidth();
+  await page.reload();
+  await click('nav [data-action=finance-section][data-tab=payroll]:visible');
+  await page.waitForSelector('.payroll-pending tbody');
+  assert.equal(await page.locator('.payroll-pending tbody tr').count(),13);
+  assert.match(await page.locator('.payroll-pending .panel-heading').textContent(),/13 заказов/);
+  assert.doesNotMatch(await page.locator('.payroll-layout').textContent(),/Работ в расчёте/);
+  assert.equal(await page.locator('.payroll-layout [data-action=payroll-pay].primary').count(),0);
+  for(const [width,height] of [[1280,720],[2560,1010],[390,844]]){
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>window.scrollTo(0,0));
+    const nested=await page.locator('.payroll-pending .table-scroll').evaluate(n=>n.scrollHeight>n.clientHeight+1);
+    assert.equal(nested,false,'Nested payroll scroll at '+width);
+    if(output)await page.screenshot({path:join(output,'payroll-pending-'+width+'.png')});
+    await page.locator('.payroll-pending tbody tr').last().scrollIntoViewIfNeeded();
+    assert.equal(await page.locator('.payroll-pending .table-scroll').evaluate(n=>n.scrollTop),0);
+    assert(await page.locator('.payroll-pending tbody tr').last().evaluate(n=>n.getBoundingClientRect().bottom<=innerHeight+1));
+  }
   if(output)await writeFile(join(output,'measurements.json'),JSON.stringify(dimensions,null,2));
   assert.deepEqual(errors,[]);
   assert.deepEqual(dimensions.filter(row=>row.gap>40||row.page||row.clipped.length),[]);
-  const targets={transactions:[8,3],payroll:[6,1],reports:[5,2],cash:[6,3]};
+  const targets={transactions:[8,3],payroll:[6,1],reports:[5,2],cash:[2,2]};
   for(const row of dimensions.filter(row=>[1280,390].includes(row.width))){
     assert(row.shown>=targets[row.tab][row.width===1280?0:1],'Too few readable rows '+JSON.stringify(row));
   }

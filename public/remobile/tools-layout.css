@@ -1,30 +1,62 @@
 /* The work area follows the shell. Keep input groups short, with help alongside on a wide desk. */
 .management-settings {
   container: settings / inline-size;
-  --tools-rule: #e1e6ed;
-  --tools-gap: clamp(16px,1.35vw,32px);
+  --tools-rule: #dfe6f0;
+  --tools-gap: 24px;
+  --tools-blue: #1f60dd;
+  --tools-soft: #edf4ff;
+  --tools-text: #172339;
+  --tools-secondary: #52657e;
+  color: var(--tools-text); background: white;
 }
 #workspace-view .management-settings,
 .management-settings .settings-layout,
 .management-settings #settings-panel-integrations .settings-section { max-inline-size: none; }
 .management-settings [role=tabpanel]:not([hidden]) {
-  padding: clamp(12px,1.25vw,24px);
-  border: 1px solid var(--tools-rule); border-radius: 8px; background: var(--surface);
+  padding: 0; border: 0; background: white;
 }
+.management-settings .settings-tabs {
+  display: flex; flex-wrap: wrap; gap: 4px; padding-block-end: 12px;
+  border-block-end: 1px solid var(--tools-rule); margin-block-end: 20px;
+}
+.management-settings .settings-tabs [role=tab] {
+  display: inline-flex; gap: 8px; align-items: center; justify-content: center;
+  min-block-size: 36px; border: 0; padding: 8px 12px; border-radius: 8px;
+  font: 400 14px/20px var(--font); color: var(--tools-secondary); background: white;
+  transition: background-color .14s, color .14s;
+}
+.management-settings .settings-tabs [role=tab] .icon { width: 18px; height: 18px; stroke-width: 1.65; }
+.management-settings .settings-tabs [role=tab]:hover { color: var(--tools-blue); background: #f5f9ff; }
+.management-settings .settings-tabs [role=tab][aria-selected=true] {
+  font-weight: 500; background: var(--tools-soft); color: #1554c0;
+}
+.management-settings [data-settings-jump] {
+  background: none; border: 0; color: var(--tools-blue); padding: 0; font: inherit;
+}
+.management-settings [data-settings-jump]:hover { text-decoration: underline; }
 .management-settings [role=tabpanel] :is(.settings-section,.settings-aside,.staff-main,.staff-log,.panel) {
   min-inline-size: 0; margin: 0; padding: 0; border: 0;
 }
-.management-settings [role=tabpanel] :is(h2,h3) {
-  color: #172339; font-size: 16px; font-weight: 500; line-height: 21px; margin: 0 0 12px;
+.management-settings [role=tabpanel] :is(h2,h3):not(.receipt h2) {
+  color: var(--tools-text); font-size: 17px; font-weight: 500; line-height: 24px; margin: 0 0 8px;
 }
-.management-settings [role=tabpanel] h3 { font-size: 14px; margin-bottom: 4px; }
-.management-settings [role=tabpanel] .btn { border-radius: 6px; white-space: normal; max-inline-size: 100%; }
+.management-settings [role=tabpanel] h3:not(.receipt h3) { font-size: 15px; margin-bottom: 4px; }
+.management-settings [role=tabpanel] .btn { border-radius: 8px; white-space: normal; max-inline-size: 100%; }
+#workspace-view .management-settings [role=tabpanel] :is(.btn,.field input,.choice-trigger,textarea) {
+  min-block-size: 36px; font-size: 14px; font-weight: 400; line-height: 20px; border-radius: 8px;
+}
+#workspace-view .management-settings [role=tabpanel] .btn.primary { font-weight: 500; }
+#workspace-view .management-settings [role=tabpanel] .field > span { color: var(--tools-secondary); font-size: 14px; font-weight: 400; line-height: 20px; }
+#workspace-view .management-settings .field :is(input,textarea,.choice-trigger):not(:focus,:hover) { border-color: #cbd6e6; }
+#workspace-view .management-settings .field :is(input,textarea,.choice-trigger):focus-visible {
+  outline: 2px solid var(--tools-blue); outline-offset: 1px;
+}
 .management-settings :is(.settings-note,.transfer-hint,.exchange-help p,.settings-aside p) {
-  font-size: 14px; line-height: 20px; max-inline-size: 72ch; color: var(--text-secondary);
+  font-size: 14px; line-height: 20px; max-inline-size: 72ch; color: var(--tools-secondary);
   margin-block: 8px 0;
 }
 .management-settings [role=tabpanel] .exchange-layout,
-.management-settings [role=tabpanel] #settings-form,
+.management-settings [role=tabpanel] .service-workspace,
 .management-settings [role=tabpanel]:is(#settings-panel-launch,#settings-panel-integrations):not([hidden]),
 .management-settings .staff-panel:has(.staff-log) {
   display: grid; grid-template-columns: minmax(0,1fr); gap: var(--tools-gap); align-items: start;
@@ -43,10 +75,87 @@
 #transfer-preview:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 #transfer-panel .transfer-counts b { font-size: 15px; font-weight: 500; margin-inline-start: 3px; }
 #transfer-panel #transfer-in .transfer-toolbar .file-picker { flex: 1 1 245px; }
-.management-settings #settings-form textarea { min-block-size: 94px; line-height: 20px; }
-.management-settings #settings-form .settings-footer { grid-column: 1 / -1; padding: 0; border: 0; gap: 8px; }
+.management-settings #settings-form {
+  display: grid; align-items: start; min-inline-size: 0; grid-template-columns: minmax(0,1fr); gap: 20px;
+}
+.management-settings #settings-form .form-grid { grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 12px 16px; }
+.management-settings #settings-form :is(.field,.form-grid,.settings-section) { min-inline-size: 0; }
+.management-settings #settings-form .field { gap: 4px; }
+.management-settings #settings-form .settings-note { margin-top: 6px; font-size: 13px; }
+#workspace-view .management-settings #settings-form textarea { min-block-size: 80px; resize: vertical; }
+.management-settings #settings-form .settings-footer { grid-column: 1 / -1; padding: 0; border: 0; gap: 8px 12px; justify-content: start; }
 .management-settings #settings-form .settings-footer .btn { margin: 0; }
 .management-settings #settings-form .settings-footer .form-error:empty { display: none; }
+.management-settings #settings-form .form-error:not(:empty) { flex-basis: 100%; }
+.management-settings .settings-dirty { font-size: 13px; color: var(--tools-secondary); }
+.management-settings .settings-dirty:empty { display: none; }
+.management-settings .sample-aside { min-inline-size: 0; display: none; }
+.management-settings .sample-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
+.management-settings .sample-picker { display: flex; gap: 4px; }
+#workspace-view .management-settings .sample-controls .btn {
+  border: 0; padding-inline: 12px; color: var(--tools-secondary); background: transparent;
+}
+#workspace-view .management-settings .sample-controls .btn:hover { color: var(--tools-blue); background: #f5f9ff; }
+#workspace-view .management-settings .sample-controls [aria-pressed=true] {
+  color: #1554c0; background: var(--tools-soft); font-weight: 500;
+}
+#workspace-view .management-settings .sample-controls .sample-expand { color: var(--tools-blue); }
+.management-settings .sample-paper {
+  container: sample / inline-size;
+  background: white; border: 1px solid var(--tools-rule); border-radius: 10px;
+  padding: 20px; min-inline-size: 0; min-block-size: 0; margin-top: 12px;
+  max-block-size: clamp(344px,calc(100dvh - 252px),680px); overflow: auto; overscroll-behavior: contain;
+}
+.management-settings .sample-paper:focus-visible { outline: 2px solid var(--tools-blue); outline-offset: 2px; }
+.management-settings .sample-paper .receipt { overflow-wrap: anywhere; }
+.management-settings .sample-paper .receipt-head { gap: 12px; }
+.management-settings .sample-paper .receipt-head > div { min-inline-size: 0; }
+.management-settings .sample-paper .receipt-table :is(td,th) {
+  position: static; block-size: auto; min-inline-size: 0; padding: 4px; border: 1px solid #444;
+  white-space: normal; background: white; color: #111; font-size: 11px; line-height: 15px;
+}
+.management-settings .sample-paper .receipt-table .receipt-totals td:first-child { border: 0; }
+.management-settings .sample-paper .receipt-table tr { block-size: auto; }
+.management-settings .sample-paper .receipt-terms { font-size: 12px; line-height: 16px; }
+.management-settings .sample-paper .receipt-logo { inline-size: 135px; max-inline-size: 100%; block-size: auto; }
+.management-settings #settings-sample {
+  position: fixed; inset: 0; margin: auto; padding: 20px;
+  inline-size: min(840px,calc(100vw - 32px)); max-block-size: calc(100dvh - 32px); block-size: auto;
+  border: 1px solid var(--tools-rule); border-radius: 10px; background: white; color: var(--tools-text);
+}
+.management-settings #settings-sample[open] { display: flex; flex-direction: column; }
+.management-settings #settings-sample .sample-paper { max-block-size: none; }
+.management-settings #settings-sample .settings-note { max-inline-size: none; }
+@container sample (max-width: 550px) {
+  .sample-paper .receipt .receipt-head { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .sample-paper .receipt .receipt-logo { grid-row: 1; }
+  .sample-paper .order-print .signatures { flex-wrap: wrap; gap: 8px; }
+  .sample-paper .order-print .signatures span { text-align: start; }
+  .sample-paper .receipt :is(.receipt-contacts,.receipt-client) p { grid-template-columns: 104px minmax(0,1fr); }
+  .sample-paper .receipt h2 { font-size: 15px; }
+}
+@container sample (min-width: 430px) and (max-width: 610px) {
+  .management-settings .sample-paper .receipt-table :is(td,th) { padding-inline: 2px; }
+  .sample-paper .order-print .receipt-table thead th:nth-child(3) { width: 26%; }
+  .sample-paper .order-print .receipt-table thead th:nth-child(4) { width: 14%; }
+  .sample-paper .order-print .receipt-table thead th:nth-child(5) { width: 10%; }
+  .sample-paper .order-print .receipt-table thead th:nth-last-child(-n+2) { width: 17%; }
+}
+@container sample (max-width: 429.99px) {
+  .sample-paper .receipt .receipt-table { display: block; }
+  .sample-paper .receipt-table thead { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
+  .sample-paper .receipt-table tbody { display: block; }
+  .sample-paper .receipt-table tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 12px; padding-block: 8px; border-block-start: 1px solid #aaa; }
+  .sample-paper .receipt .receipt-table tbody:not(.receipt-totals) tr :is(td,th),
+  .sample-paper .receipt .receipt-table .receipt-totals tr :is(td,th) { border: 0; padding: 0; text-align: start; font-size: 12px; }
+  .sample-paper .receipt-table tbody:not(.receipt-totals) td:first-child,
+  .sample-paper .receipt-table .receipt-totals td:first-child { display: none; }
+  .sample-paper .receipt-table tbody:not(.receipt-totals) td:nth-child(3) { grid-row: 1; grid-column: 1 / -1; font-weight: 700; }
+  .sample-paper .receipt-table tbody:not(.receipt-totals) td:nth-child(7) { grid-column: 1 / -1; }
+  .sample-paper .receipt .receipt-table .receipt-totals td:last-child { text-align: end; }
+  .sample-paper .receipt-table tbody:not(.receipt-totals) td:nth-child(n+6)::after { content: " ₽"; }
+  .sample-paper .receipt-table td[data-caption]::before { content: attr(data-caption) " "; color: #444; }
+}
 #settings-panel-launch #opening-balance-form { margin-block-start: 16px; max-inline-size: 760px; }
 #settings-panel-launch .summary-row { max-inline-size: 760px; margin-top: 12px; }
 #settings-panel-launch .btn { margin-block-start: 16px; }
@@ -68,7 +177,7 @@
 #staff-panel .staff-log summary { padding-block: 6px; font-size: 14px; font-weight: 500; }
 #staff-panel .staff-log ol { max-block-size: min(60vh,600px); overflow-y: auto; }
 #staff-panel .staff-log li { display: grid; line-height: 18px; }
-#staff-panel .staff-editor form { border: 0; padding: 16px; background: #f6f7fa; border-radius: 8px; }
+#staff-panel .staff-editor form { border: 0; padding: 16px; background: #f5f9ff; border-radius: 10px; }
 #staff-panel .staff-editor .form-grid { max-inline-size: 840px; }
 #staff-panel .staff-editor p { max-inline-size: 80ch; }
 #staff-panel .staff-editor .staff-actions { max-inline-size: 840px; }
@@ -80,32 +189,35 @@
   .management-settings [role=tabpanel] :is(.settings-aside,.exchange-help) {
     border-inline-start: 1px solid var(--tools-rule); padding-inline-start: var(--tools-gap);
   }
-  .management-settings [role=tabpanel] #settings-form { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .management-settings #settings-form .settings-section:last-of-type {
-    grid-column: 2; grid-row: 1 / span 2;
-    padding-inline-start: var(--tools-gap); border-inline-start: 1px solid var(--tools-rule);
-  }
-  #settings-form .settings-section:last-of-type .form-grid { grid-template-columns: minmax(0,1fr); }
+  .management-settings [role=tabpanel] .service-workspace { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap: 32px; }
+  .management-settings .sample-aside { display: block; }
+  .management-settings .sample-mobile { display: none; }
 }
 @container settings (min-width: 1150px) {
   .management-settings .staff-panel:has(.staff-log) { grid-template-columns: minmax(0,2fr) minmax(295px,1fr); }
   #staff-panel .staff-log { border-inline-start: 1px solid var(--tools-rule); padding-inline-start: var(--tools-gap); }
 }
 @container settings (min-width: 1720px) {
-  .management-settings [role=tabpanel] #settings-form { grid-template-columns: 1fr 1fr 1.4fr; }
+  .management-settings [role=tabpanel] .service-workspace { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap: 48px; }
+  .management-settings [role=tabpanel] #settings-form { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px 32px; }
   .management-settings #settings-form .settings-section + .settings-section {
     grid-column: auto; grid-row: auto;
-    padding-inline-start: var(--tools-gap); border-inline-start: 1px solid var(--tools-rule);
   }
-  #settings-form .settings-section:nth-child(2) .form-grid { grid-template-columns: minmax(0,1fr); }
-  #settings-form .settings-section:first-child .field:nth-child(n+3) { grid-column: 1 / -1; }
-  #settings-form .settings-section:last-of-type .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .management-settings #settings-form textarea { min-block-size: 99px; }
+  .management-settings #settings-form .settings-section + .settings-document-fields { grid-column: 1 / -1; }
+  .management-settings #settings-form .settings-document-fields .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 32px; }
+  .management-settings #settings-form .settings-document-fields .wide { grid-column: 1; }
+  .management-settings #settings-form .settings-document-fields .field:not(.wide) { grid-row: 2; }
+  #workspace-view .management-settings #settings-form textarea { min-block-size: 120px; }
   .management-settings [role=tabpanel] .exchange-layout { grid-template-columns: minmax(0,1fr) minmax(0,1.25fr); }
   .management-settings .exchange-help { grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--tools-gap); }
   .management-settings [role=tabpanel]#settings-panel-launch:not([hidden]) { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @container settings (max-width: 944px) {
+  .management-settings #settings-form .settings-footer {
+    position: sticky; inset-block-end: 0; z-index: 1;
+    padding-block: 8px max(8px,env(safe-area-inset-bottom)); border-block-start: 1px solid var(--tools-rule); background: white;
+  }
+  .management-settings #settings-form :is(input,textarea,[data-settings-jump]) { scroll-margin-block-end: 100px; }
   .management-settings #settings-panel-launch > section + section,
   .management-settings [role=tabpanel] :is(.settings-aside,.exchange-help),
   #staff-panel .staff-log {
@@ -113,7 +225,9 @@
   }
 }
 @container settings (max-width: 700px) {
-  .management-settings .settings-tabs { gap: 0 12px; margin-bottom: 12px; }
+  .management-settings .settings-tabs { gap: 4px; margin-bottom: 16px; }
+  .management-settings .settings-tabs [role=tab] { padding-inline: 8px; }
+  .management-settings .settings-tabs .icon { display: none; }
   #staff-panel .panel-heading .staff-actions { display: grid; grid-template-columns: 1fr 44px; inline-size: 100%; }
   #staff-panel .panel-heading .staff-actions [data-staff=invite] { grid-column: 1 / -1; }
   #staff-panel .staff-editor form { padding: 12px; }
@@ -125,6 +239,23 @@
   #settings-panel-integrations .adaptive-table tr { gap: 6px 12px; }
   #settings-panel-integrations .adaptive-table tr td:first-child { grid-column: 1 / -1; }
   #settings-panel-integrations .adaptive-table tr td:first-child::before { display: none; }
+}
+
+@container settings (max-width: 620px) {
+  .management-settings #settings-form .form-grid { grid-template-columns: minmax(0,1fr); }
+  .management-settings .settings-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .management-settings .settings-tabs [role=tab]:first-child { grid-column: 1 / -1; }
+  .management-settings .settings-tabs [role=tab] { padding-inline: 4px; white-space: normal; text-wrap: balance; }
+  .management-settings #settings-sample { padding: 12px; inline-size: 100vw; max-inline-size: 100vw; block-size: 100dvh; max-block-size: none; border: 0; border-radius: 0; }
+  .management-settings #settings-sample .sample-paper { padding: 12px; }
+  #workspace-view .management-settings #settings-sample .sample-controls .btn { padding-inline: 5px; }
+}
+@media (min-width: 1100px) and (max-height: 750px) {
+  .management-settings .settings-tabs { margin-block-end: 12px; }
+  .management-settings #settings-form { gap: 12px; }
+  .management-settings #settings-form .form-grid { row-gap: 8px; }
+  .management-settings #settings-form .settings-section h2 { margin-bottom: 4px; line-height: 20px; }
+  #workspace-view .management-settings #settings-form textarea { min-block-size: 58px; block-size: 60px; }
 }
 
 /* Preserve the same labels in compact archive rows and full desktop tables. */
@@ -154,6 +285,7 @@
 @media (max-width: 760px) {
   #staff-panel .staff-log summary { min-block-size: 44px; padding-block: 12px; }
   #workspace-view .archive-load summary { min-block-size: 44px; }
+  #workspace-view .management-settings [role=tabpanel] :is(.btn,.field input,.choice-trigger,textarea,[data-settings-jump]),
   #workspace-view .management-settings :is(.btn,.choice-trigger,[role=tab],input:not(.sr-only)),
   #workspace-view :is(.archive-toolbar,.archive-load,#archive-results) :is(.btn,.choice-trigger,input:not(.sr-only)),
   #drawer .drawer-header .icon-button[data-action=close],
@@ -168,4 +300,3 @@
   #drawer .legacy-fields dt { border: 0; padding-bottom: 0; }
   #drawer .legacy-fields dd { padding-top: 2px; }
 }
-/* Settings and import tools */

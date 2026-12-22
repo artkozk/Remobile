@@ -209,7 +209,7 @@ try{
   let state=emptyState();
   const intake=(device,serial)=>{
     const payload={device,serial,customer:privateMarker,phone:privateMarker,pricingMode:'included',comment:privateMarker,
-      fault:privateMarker,unlockCode:privateMarker,master:privateMarker};
+      fault:privateMarker,unlockCode:privateMarker,master:privateMarker,advertisingSource:privateMarker};
     state=executeCommand(state,{type:'order.create',payload},'synthetic').state;
     return state.orders[0].id;
   };

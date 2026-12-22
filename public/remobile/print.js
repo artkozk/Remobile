@@ -8,6 +8,23 @@ const russianDate=value=>{const day=reportDay(value);return day?day.split('-').r
 const sampleText=mode=>mode==='demo'?'Учебный документ. Данные вымышлены. ':'';
 const amountRow=(label,value)=>`<p><b>${label}:</b> ${rub(value)}</p>`;
 
+// Shared by service documents and retail receipts. The letters in the black
+// tile are cut out so printing without background graphics keeps them legible.
+export const receiptLogo=`<svg class="receipt-logo" role="img" aria-label="Remobile" viewBox="0 0 492 74" fill="#000" fill-rule="evenodd">
+  <path d="M0 0H133V74H0Z
+    M13 14H55Q67 14 67 26V33Q67 41 60 43Q67 44 67 52V60H54V53Q54 48 49 48H26V60H13Z
+    M26 25V37H49Q54 37 54 32V30Q54 25 49 25Z
+    M71 14H120V25H84V32H118V42H84V49H120V60H71Z"/>
+  <path d="M148 61V13H173L186 45L200 13H224V61H211V24L192 61H180L161 24V61Z"/>
+  <path d="M231 32Q231 13 249 13H276Q294 13 294 32V42Q294 61 276 61H249Q231 61 231 42Z
+    M244 33V41Q244 50 253 50H272Q281 50 281 41V33Q281 24 272 24H253Q244 24 244 33Z"/>
+  <path d="M301 13H344Q357 13 357 25Q357 34 351 36Q358 38 358 48Q358 61 344 61H301Z
+    M314 23V32H339Q344 32 344 27Q344 23 339 23Z
+    M314 41V50H340Q345 50 345 45Q345 41 340 41Z"/>
+  <path d="M364 13H378V61H364Z M386 13H400V50H434V61H386Z
+    M439 13H492V24H453V31H490V42H453V50H492V61H439Z"/>
+</svg>`;
+
 function orderLines(o){
   const detail=(o.parts||[]).filter(p=>o.status==='issued'?p.status==='consumed':!['pending','released','needs-stock'].includes(p.status));
   const works=orderWorkItems(o);
@@ -57,7 +74,7 @@ function cabinetDetails(mode,options){
     <p>Для первого входа получите одноразовый код у сотрудника сервисного центра.</p></section>`;
 }
 
-function printSettings(settings,mode){
+export function printSettings(settings,mode){
   // Only the stock Lipetsk profile lacks both contacts. Custom branches and
   // complete document snapshots must keep their own identity as a unit.
   if(mode!=='real'||settings.name!=='Remobile'||settings.city!=='Липецк'||settings.address||settings.phone)return settings;
@@ -71,7 +88,6 @@ function documentHtml(s,o,kind,mode,options){
   const draft=!intake&&!day&&!o.legacy;
   const title=act?'Акт выполненных работ (оказанных услуг)':printTitles[kind];
   const heading=`<h2>${title}${act?'<br>':' '}№ ${e(o.number)}${day?' от '+russianDate(day):''}</h2>`;
-  const logo='<div class="receipt-logo"><b>RE</b>MOBILE</div>';
   const address=[st.city,st.address].filter(Boolean).join(', ');
   const company=act?`<div><b>${e(st.name)}</b><br>${e(address)}<br>Тел. ${e(st.phone)}</div>`:
     `<div class="receipt-contacts"><p><b>Исполнитель:</b> <span>${e(st.name)}</span></p><p><b>Адрес:</b> <span>${e(address)}</span></p><p><b>Телефон:</b> <span>${e(st.phone)}</span></p></div>`;
@@ -82,7 +98,7 @@ function documentHtml(s,o,kind,mode,options){
     ${row(warranty?'Марка/модель':'Марка и модель',[o.device,o.color].filter(Boolean).join(', '))}
     ${o.serial||intake?row('Серийный № / IMEI',o.serial):''}
     ${o.kit||intake?row('Комплектация',o.kit):''}</div>`;
-  const head=`${warranty?heading:''}<header class="receipt-head">${act?logo+company:company+logo}</header>${warranty?'':heading}${client}`;
+  const head=`${warranty?heading:''}<header class="receipt-head">${act?receiptLogo+company:company+receiptLogo}</header>${warranty?'':heading}${client}`;
   const advance=s.transactions.filter(t=>t.kind==='payment'&&t.orderId===o.id&&t.at===o.createdAt).reduce((n,t)=>n+t.amount,0);
   const intakeDetails=`<div class="receipt-intake-details"><p><b>Внешний вид:</b> ${e(o.appearance||o.condition||'—')}</p><p><b>Причина ремонта со слов заказчика:</b> ${e(o.fault||'—')}</p>
     ${amountRow('Предоплата',o.legacy||o.importSource?o.importedPaidKopeks??paid(s,o.id):advance)}

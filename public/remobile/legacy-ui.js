@@ -52,7 +52,7 @@ function archiveResults(archive,kind,offset,query,mode){
     <th><span class="sr-only">Действия</span></th></tr></thead><tbody>
     ${archive.records.map((record,i)=>`<tr>${archiveCells(record,kind)}
       <td>${btn('archive-record','Исходные поля',`data-id="${e(record.id)}" aria-label="Исходные поля, строка ${offset+i+1}"`,'sm')}</td></tr>`).join('')}</tbody></table></div>
-    <div class="archive-pagination"><span>${offset+1}–${offset+archive.records.length} из ${archive.total}</span><div>
+    <div class="archive-pagination"><span>${archive.total===1?'1 запись':`${offset+1}–${offset+archive.records.length} из ${archive.total}`}</span><div>
       ${offset>0?btn('archive-page','Назад',`data-offset="${Math.max(0,offset-100)}"`,'sm'):''}
       ${offset+100<archive.total?btn('archive-page','Далее',`data-offset="${offset+100}"`,'sm'):''}</div></div>`;
 }

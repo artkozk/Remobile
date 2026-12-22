@@ -108,6 +108,10 @@ try{
     assert([400,413].includes(result.status));
     assert.equal((await result.json()).ticket,undefined);
   }
+  for(const label of ['В работе','В ремонте','repair']){
+    const result=await preview('orders','number;customer;createdAt;total;status\nR-432109;Test;01.02.2025;10;'+label);
+    assert.deepEqual([result.errors,result.inserted],[0,1],label);
+  }
   for(const [kind,csv] of [
     ['clients','Имя;Телефон\nА;88811110000\nБ;78811110000'],
     ['clients','Имя;Телефон\nА;88811110000\nБ;abc'],

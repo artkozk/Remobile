@@ -79,7 +79,20 @@ function showStageMenu(anchor){
   stagePopover.style.top=(flip?rect.top-Math.min(maxHeight,stagePopover.offsetHeight)-5:rect.bottom+5)+'px';
   stagePopover.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
 }
-function toast(message,error=false){const el=document.createElement('div');el.className='toast'+(error?' error':'');el.textContent=message;document.getElementById('toasts').append(el);setTimeout(()=>el.remove(),6500);}
+function toast(message,error=false,group=''){
+  const host=document.getElementById('toasts');
+  // Successive changes of stage should never cover several rows on a phone.
+  // Errors and confirmations of each payment keep their own full lifetime.
+  if(group&&!error)for(const prior of host.children){
+    if(prior.dataset.group===group){prior.remove();break;}
+  }
+  const el=document.createElement('div');
+  if(group&&!error)el.dataset.group=group;
+  el.className='toast'+(error?' error':'');
+  el.textContent=message;
+  host.append(el);
+  setTimeout(()=>el.remove(),6500);
+}
 async function api(options={},query=''){const res=await apiFetch('/api/workspace?mode='+mode+query,{cache:'no-store',...options});let data;try{data=await res.json();}catch{throw new Error('Сервер не вернул данные. Проверьте подключение и обновите страницу.');}if(res.status===401){throw new Error('Войдите заново.');}if(data.session)ui.session=data.session;if(res.status===409&&data.state){state=data.state;revision=data.revision;ui.archiveReady=true;render(true);throw new Error('Данные изменились у другого сотрудника. База обновлена. Проверьте данные и повторите действие.');}if(!res.ok)throw Object.assign(new Error(data.error||'Не удалось выполнить действие.'),{code:data.code,latestOffer:data.latestOffer,latestPriceKopeks:data.latestPriceKopeks});return data;}
 async function load(){
   const version=++loadVersion,initial=mode==='real'&&!state;
@@ -166,7 +179,8 @@ function clearLedger(resetFilters=true){
   if(resetFilters){ui.financeSource='';ui.financeCategory='';ui.financePage=0;}
 }
 function needsLedger(){
-  return mode==='real'&&['finance','payroll'].includes(ui.page)&&canPage(ui.session,'finance')&&state?.legacyCounts?.transactions>0;
+  const showsHistory=ui.page==='payroll'||(ui.page==='finance'&&ui.financeTab==='transactions');
+  return mode==='real'&&showsHistory&&canPage(ui.session,'finance')&&state?.legacyCounts?.transactions>0;
 }
 async function loadLedger(){
   const controller=ledgerFetch=new AbortController(),key=ui.preferenceKey;
@@ -417,6 +431,15 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   disposePortal?.();
   closeChoices();drawer.innerHTML=html;
   applyAccess(drawer,ui.session);
+  // Set defaults before restoring an in-progress draft and building the visible choice controls.
+  if(open.cashAccount){
+    const fields=drawer.querySelector('form')?.elements;
+    if(fields?.namedItem('account'))fields.namedItem('account').value=open.cashAccount;
+    if(fields?.namedItem('from')&&fields.namedItem('to')){
+      fields.namedItem('from').value=open.cashAccount;
+      fields.namedItem('to').value=open.cashAccount==='bank'?'cash':'bank';
+    }
+  }
   drawer.dataset.view=open.type;drafts.restore();
   disposePortal=portal?mountPortal(drawer,o):null;
   if(open.type==='import')previewFile(drawer.querySelector('#catalog-csv'),state.catalog);
@@ -470,7 +493,7 @@ async function mutate(type,payload,success){
     if(ui.page==='overview')void refreshOverview();
     const moved=ui.page==='orders'&&payload?.orderId&&['order.status','order.issue','order.returnUnrepaired'].includes(type)&&
       !filteredOrders(state,ui).some(order=>order.id===payload.orderId);
-    if(success)toast(success+(moved?'. Заказ больше не входит в текущий список.':''));
+    if(success)toast(success+(moved?'. Заказ больше не входит в текущий список.':''),false,type==='order.status'?'stage':'');
     return d;
   }catch(error){
     if(error instanceof TypeError&&/fetch|network/i.test(error.message)){
@@ -606,10 +629,46 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   }
   else if(a==='archive-page'){ui.archiveOffset=Number(el.dataset.offset);await refreshArchive();}
   else if(a==='archive-record'){const d=await apiFetch('/api/migration?id='+encodeURIComponent(id)).then(r=>r.json());if(d.record)show({type:'archive-record',record:d.record});}
-  else if(a==='nav'){if(!canPage(ui.session,el.dataset.page))return;close();archiveFetch?.abort();reportFetch?.abort();ui={...ui,page:el.dataset.page,q:'',lookup:null,mobile:false};if(ui.page==='orders'&&['repair','waiting','ready','due'].includes(el.dataset.orderStatus)){clearTimeout(searchTimer);Object.assign(ui,{status:el.dataset.orderStatus,presetId:'',presetName:'',presetError:'',presetEditor:false,master:'',location:'',stage:'',overdue:false,showFilters:false,orderOffset:0,selectedOrderId:null,q:''});}if(el.dataset.reportRange==='month')Object.assign(ui,{reportRange:'month',reportFrom:'',reportTo:'',reportData:null});
+  else if(a==='nav'){
+    if(!canPage(ui.session,el.dataset.page))return;
+    if(ui.page==='settings'&&el.dataset.page==='settings'){
+      const tab=root.querySelector('[data-settings-tab=service]');
+      if(tab){
+        if(ui.mobile)toggleMobile(false);
+        tab.click();tab.focus({preventScroll:true});window.scrollTo(0,0);
+        return;
+      }
+    }
+    close();archiveFetch?.abort();reportFetch?.abort();ui={...ui,page:el.dataset.page,q:'',lookup:null,mobile:false};
+    if(ui.page==='orders'&&['repair','waiting','ready','due'].includes(el.dataset.orderStatus)){
+      clearTimeout(searchTimer);
+      const stage=el.dataset.orderStage||'',master=el.dataset.orderMaster||'';
+      Object.assign(ui,{status:el.dataset.orderStatus,presetId:'',presetName:'',presetError:'',presetEditor:false,
+        master,location:'',stage,overdue:false,showFilters:!!(stage||master),orderOffset:0,selectedOrderId:null,q:''});
+    }
+    if(el.dataset.reportRange==='month')Object.assign(ui,{reportRange:'month',reportFrom:'',reportTo:'',reportData:null});
+    if(ui.page==='settings')ui.settingsTab='service';
     if(ui.page==='purchases'&&el.dataset.purchaseStatus==='due')ui.purchaseStatus='due';
     if(ui.page==='stock'&&el.hasAttribute('data-stock-all')){ui.stockTab='stock';ui.low=false;}
     if(ui.page==='finance')ui.financeTab='cash';render();window.scrollTo(0,0);if(ui.page==='archive')await refreshArchive();if(ui.page==='reports')await refreshReport();if(ui.page==='overview')await refreshOverview();}
+  else if(a==='cash-select'){
+    if(ui.page!=='finance'||!canPage(ui.session,'finance'))return;
+    ui.activeCash=el.dataset.account==='bank'?'bank':'cash';
+    renderRegion('.cash-workspace');
+    root.querySelector('.cash-select[aria-pressed=true]')?.focus({preventScroll:true});
+  }
+  else if(a==='cash-opening'){
+    if(ui.session?.role!=='owner'||!canPage(ui.session,'settings')||!canPage(ui.session,'finance'))return;
+    const account=el.dataset.account;
+    if(!['cash','bank'].includes(account)||state.openingBalances?.[account])return;
+    Object.assign(ui,{page:'settings',settingsTab:'launch',mobile:false,q:''});
+    render();window.scrollTo(0,0);
+    const form=root.querySelector('#opening-balance-form'),source=form?.elements.namedItem('account');
+    if(source){
+      source.value=account;refreshChoice(source);
+      form.elements.namedItem('amount').focus();
+    }
+  }
   else if(a==='ledger-retry'){clearLedger();render(true);}
   else if(a==='ledger-wages'||a==='ledger-all'){
     Object.assign(ui,{page:'finance',financeTab:'transactions',financeRange:'all',financeSource:a==='ledger-wages'?'wages':'',
@@ -727,7 +786,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
     drawer.querySelector('.report-link,[data-action=report-page]')?.focus({preventScroll:true});
   }
   else if(a==='finance-reverse')show({type:a,id});
-  else if(a.startsWith('finance-'))show({type:a});else if(a==='catalog-import')show({type:'import'});else if(a==='catalog-template'){download('remobile-price-template.csv','\uFEFFsupplier;sku;name;model;quality;price;stock;updated_at;price_scope\r\n','text/csv;charset=utf-8');}
+  else if(a.startsWith('finance-'))show({type:a,cashAccount:el.dataset.account==='bank'?'bank':'cash'});else if(a==='catalog-import')show({type:'import'});else if(a==='catalog-template'){download('remobile-price-template.csv','\uFEFFsupplier;sku;name;model;quality;price;stock;updated_at;price_scope\r\n','text/csv;charset=utf-8');}
   else if(a==='client')show({type:'client',key:el.dataset.key});else if(a==='activity')show({type:'activity'});else if(a==='help')show({type:'help'});
   else if(a==='download-backup'){
     el.disabled=true;
@@ -770,6 +829,15 @@ window.matchMedia('(max-width: 800px), (max-width: 1100px) and (max-height: 620p
   if(ui.mobile)toggleMobile(false);
 });
 document.addEventListener('keydown',event=>{
+  const day=event.target.closest?.('.shift-day');
+  if(day&&['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
+    const list=day.parentElement;
+    const next=event.key==='Home'?list.querySelector('.shift-day'):event.key==='End'?list.lastElementChild:
+      event.key==='ArrowRight'?day.nextElementSibling:day.previousElementSibling;
+    event.preventDefault();
+    if(next?.matches('.shift-day'))next.focus({preventScroll:true});
+    return;
+  }
   if(ui.mobile&&!dialog.open&&event.key==='Escape'){event.preventDefault();toggleMobile(false);return;}
   const disclosure=event.target.closest?.('.columns-menu[open],.desk-compact-finance[open],.order-doc-menu[open],.order-add-menu[open]');
   if(event.key==='Escape'&&disclosure){event.preventDefault();disclosure.open=false;disclosure.querySelector('summary').focus();return;}
@@ -898,7 +966,7 @@ async function submit(form){
   }
   else if(form.id==='order-device-form'&&open?.type==='order'){
     const changed={};
-    for(const name of ['deviceType','serial','color','kit','appearance','fault']){
+    for(const name of ['deviceType','serial','color','advertisingSource','appearance','fault']){
       const field=form.elements.namedItem(name);
       const initial=name==='deviceType'?[...field.options].find(option=>option.defaultSelected)?.value:field.defaultValue;
       if(d[name]!==initial)changed[name]=d[name];
@@ -967,7 +1035,7 @@ async function refreshOverview(){
   const controller=new AbortController();reportFetch=controller;
   ui.overviewLoading=true;ui.overviewError='';renderRegion('#month-overview');
   try{
-    const res=await apiFetch('/api/reports?'+new URLSearchParams({mode,period:'month'}),{cache:'no-store',signal:controller.signal});
+    const res=await apiFetch('/api/reports?'+new URLSearchParams({mode,period:'month',daily:'1'}),{cache:'no-store',signal:controller.signal});
     if(!res.ok)throw new Error('Не удалось обновить статистику.');
     const data=await res.json();
     if(controller.signal.aborted||ui.page!=='overview')return;

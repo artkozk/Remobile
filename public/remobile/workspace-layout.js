@@ -1,4 +1,5 @@
 import {e,icon,btn} from './ui-utils.js';
+import {receiptLogo} from './print.js';
 
 const navigation=[
   ['overview','Главная','grid'],['orders','Заказы','orders'],['sales','Продажи','tag'],
@@ -21,7 +22,7 @@ export function layout(){
     <a class="skip-workspace" href="#workspace-view">К содержимому</a>
     <div class="mobile-nav-backdrop" data-action="mobile-close"></div>
     <aside id="workspace-navigation" class="sidebar desk-sidebar">
-      <a class="desk-brand" href="#" data-action="nav" data-page="orders" title="Remobile"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24"><span>Remobile</span></a>
+      <a class="desk-brand" href="#" data-action="nav" data-page="orders" title="Remobile" aria-label="Remobile · Заказы"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24">${receiptLogo.replace('class="receipt-logo"','class="desk-wordmark"')}</a>
       <nav class="desk-navigation" aria-label="Разделы">${nav}</nav>
       <div class="desk-side-foot">
         ${btn('activity',icon('bell','desk-icon')+'<span>История</span>','title="История"','desk-nav-item')}
@@ -59,6 +60,11 @@ export function syncLayout(shell,u,mode){
     const active=page===u.page||page==='finance'&&u.page==='payroll'
       ||(tab==='payroll'?u.page==='payroll':!!tab&&u.page==='finance'&&(u.financeTab||'cash')===tab);
     item.classList.toggle('is-current',active);
+    if(page==='finance'){
+      const current=u.page==='payroll'?'payroll':u.financeTab||'cash';
+      const label=financeSections.find(([key])=>key===current)?.[1];
+      item.title=active&&label?'Финансы · '+label:'Финансы';
+    }
     if(active)item.setAttribute('aria-current',tab||page!=='finance'?'page':'true');
     else item.removeAttribute('aria-current');
   }

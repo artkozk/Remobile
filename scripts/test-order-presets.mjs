@@ -37,7 +37,7 @@ await testPreview(async origin=>{
     assert.equal(await page.inputValue('#master-filter'),'Алексей Мастеров');
     assert.equal(await page.inputValue('#location-filter'),'Мастерская');
     await hit('reset-order-filter');await wait(25);
-    await choose('order-stage-filter','В работе');await wait(5);
+    await choose('order-stage-filter','В ремонте');await wait(5);
     await save('Ремонт');assert.equal(await page.locator('#order-preset option').count(),3);
     await save(' СРОК   · цех ');await page.waitForSelector('.preset-error');
     assert.equal(await page.locator('#order-preset option').count(),3);

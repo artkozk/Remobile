@@ -165,6 +165,13 @@ await testPreview(async origin=>{
     const report=await send('/api/reports?period=all',ticket);
     assert.deepEqual([report.totals.cashIn,report.totals.cashOut,report.totals.saleValue,report.totals.transfer],[590000,0,440000,100000]);
     assert.deepEqual(report.totals,summarizePeriods(tx.state,[],periodFor('all')).totals);
+    assert.equal(report.days,undefined);
+    assert.equal((await send('/api/reports?period=all&daily=1',ticket)).days,undefined);
+    const month=await send('/api/reports?period=month&daily=1',ticket);
+    assert.ok(month.days.length>=1&&month.days.length<=31);
+    assert.deepEqual(month.days,summarizePeriods(tx.state,[],month.period,{daily:true}).days);
+    for(const field of ['received','issued'])assert.equal(month.days.reduce((n,day)=>n+day[field],0),month.totals[field]);
+    for(const day of month.days)assert.deepEqual(Object.keys(day).sort(),['day','issued','received']);
     const boundaries={orders:[],transactions:[{at:'2026-01-31T20:59:59Z',amount:1,direction:'in'},{at:'2026-01-31T21:00:00Z',amount:2,direction:'in'}]};
     assert.equal(reportDay(boundaries.transactions[1].at),'2026-02-01');
     assert.equal(summarizePeriods(boundaries,[],periodFor('custom','2026-01-31','2026-01-31')).totals.cashIn,1);

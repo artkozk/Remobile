@@ -92,12 +92,17 @@ await testPreview(async origin=>{
         await record('movements',base);
         await navigate('parts');
         await page.waitForSelector('.quote-start');
-        await record('start','.quote-workspace');
+        const start=await record('start','.quote-workspace');
+        const shortcut=page.locator('.quote-start [data-action=quote-model]').first();
+        const initial=await shortcut.boundingBox();
+        await shortcut.hover();
+        assert.deepEqual(await shortcut.boundingBox(),initial,size+' model shortcut moved on hover');
         await page.fill('#main-search','iPhone 13 Pro Max');
         await page.waitForSelector('.quote-row');
         await page.locator('#main-search').blur();
         await page.waitForSelector('#repair-results[aria-busy=false]');
         const prices=await record('prices','.quote-workspace');
+        check(start.field.every((v,i)=>Math.abs(v-prices.field[i])<=1),'model search shifted on selection');
         await click('.quote-workspace .intake-more > summary');
         await page.waitForSelector('#quote-labor');
         const advanced=await record('advanced','.quote-workspace');
@@ -115,9 +120,10 @@ await testPreview(async origin=>{
         await repeat.locator('button').scrollIntoViewIfNeeded();
         await record('selection','#drawer');
         if(width>=1101){
-          check(stock.scroll[0]===215&&stock.scroll[1]===115,'table origin');
-          check(stock.field[1]===65&&stock.field[2]===318&&stock.field[3]===30,'stock search');
-          check(prices.field[1]===65&&prices.field[2]===250&&prices.field[3]===30,'prices search');
+          check(stock.scroll[0]===215&&stock.scroll[1]===stock.field[1]+50,'table origin');
+          check(stock.field[1]>=65&&stock.field[1]<=67&&stock.field[2]===318&&stock.field[3]===30,'stock search');
+          check(prices.field[0]===215&&prices.field[1]===stock.field[1]+30&&prices.field[2]>=320&&prices.field[3]===30,'prices search');
+          check(filtered.footer[1]-filtered.scroll[1]-filtered.scroll[3]===8,'summary separation');
           check(stock.header[3]===40,'header height');
           check(stock.amountInset==='20px'&&prices.amountInset==='20px'&&picker.amountInset==='20px','money inset');
           check(stock.font.includes('PT Root UI')&&prices.font.includes('PT Root UI')&&picker.font.includes('PT Root UI'),'font');
@@ -125,8 +131,8 @@ await testPreview(async origin=>{
         }
         if(width>=1280){
           check(stock.second[3]===51,'two-line stock row');
-          check(prices.scroll[1]<=195,'prices below fold');
-          check(stock.footer[3]<=56,'summary height');
+          check(prices.field[2]>=480&&prices.scroll[1]<=220,'wide prices search and offers');
+          check(stock.footer[3]<=44,'summary height');
         }
         check(stock.visible>=1,'first stock record below viewport');
         const amount=await repeat.locator('td.money strong').last().textContent();

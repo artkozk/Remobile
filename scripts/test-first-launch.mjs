@@ -82,9 +82,11 @@ try{
   async function overview(){
     await nav('overview');
     await page.waitForSelector('#month-overview[aria-busy=false] .stat-value');
-    assert.deepEqual(await page.locator('.order-metric .stat-value').allTextContents(),['0','0','0',rub(0)]);
+    assert.deepEqual(await page.locator('.shift-stage strong').allTextContents(),['0','0','0','0']);
+    assert.equal(await page.locator('.shift-ring strong').textContent(),'0');
+    assert.equal(await page.locator('[data-order-status=due] strong').textContent(),rub(0));
     assert.deepEqual(await page.locator('#month-overview .stat-value').allTextContents(),['0','0',rub(0),rub(0)]);
-    assert.equal(await page.locator('.queue-empty:visible').count(),2);
+    assert.equal(await page.locator('.queue-empty,.queue-order,.overview-log').count(),0);
     assert.equal(await page.locator('.overview-supplier .money').textContent(),rub(0));
   }
   async function onlyOwner(){

@@ -44,7 +44,7 @@ await testPreview(async origin=>{
   }
   await page.selectOption('#order-stage-filter','repair',{force:true});
   await wait(seed.orders.filter(o=>o.status==='repair').length);
-  assert.ok((await page.locator('td[data-column=status]').allTextContents()).every(t=>t.includes('В работе')));
+  assert.ok((await page.locator('td[data-column=status]').allTextContents()).every(t=>t.includes('В ремонте')));
   await hit('[data-action=edit-order-filter]');await hit('[data-action=save-order-filter]');await page.reload();await page.waitForSelector('.order-link');
   assert.equal(await page.inputValue('#order-stage-filter'),'repair');
   await hit('[data-action=reset-order-filter]');await wait(25);
@@ -87,8 +87,15 @@ await testPreview(async origin=>{
   assert.equal(both.notes.length,2);
   await close();
   console.log('C04/C05/D04: price, overpayment, settled, previous view, drafts across 409 and network failure, isolated notes');
-  const pairs=[['01','Синий','Кабель','','','1500'],['02','Красный','Чехол','Скол','0',''],['03','Белый','Коробка','','6500.29','1500.13']];
-  for(const [suffix,color,kit,appearance,price,deposit] of pairs){
+  for(const number of [12559,12560]){
+    const saved=seed.orders.find(o=>o.number===number);
+    assert.ok(saved.kit&&printMarkup(seed,saved,'intake').includes(saved.kit));
+  }
+  await card(12560);await hit('#drawer [data-action=issue]');
+  assert.match(await text('.issue-identity'),/DEMO-1000.*Телефон и кабель/);
+  await close();
+  const pairs=[['01','Синий','Авито','','','1500'],['02','Красный','','Скол','0',''],['03','Белый','Местная газета','','6500.29','1500.13']];
+  for(const [suffix,color,advertisingSource,appearance,price,deposit] of pairs){
     await hit('[data-action=intake]');await page.waitForSelector('#intake-form');
     assert.equal(await page.evaluate(()=>document.activeElement.name),'customer');
     assert.equal(await page.inputValue('[name=appearance]'),'');
@@ -102,19 +109,23 @@ await testPreview(async origin=>{
       await page.fill('[name=customer]',value);assert.ok(await page.inputValue('[name=phone]'));
       await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.activeElement.name),'phone');
     }
-    for(const [name,value] of Object.entries({customer:'Учебный клиент '+suffix,phone:'+7 000 111-22-'+suffix,serial:'TEST-PAIR-'+suffix,device:'iPhone 13 Pro Max',color,kit,appearance,fault:'Проверить дисплей',repairTotalKopeks:price,deposit,dueAt:'2031-02-04'}))await page.fill('#intake-form [name='+name+']',value);
+    assert.equal(await page.locator('#intake-form [name=kit]').count(),0);
+    for(const [name,value] of Object.entries({customer:'Учебный клиент '+suffix,phone:'+7 000 111-22-'+suffix,serial:'TEST-PAIR-'+suffix,device:'iPhone 13 Pro Max',color,advertisingSource,appearance,fault:'Проверить дисплей',repairTotalKopeks:price,deposit,dueAt:'2031-02-04'}))await page.fill('#intake-form [name='+name+']',value);
     assert.match(await text('.intake-date-hint'),/4 февраля 2031/);
     await hit('[form=intake-form]');await page.waitForSelector('.order-card');
     const data=await read(),o=data.orders[0];
     assert.equal(o.priceConfirmed,price!=='');assert.equal(o.master,'Не назначен');
     assert.equal(o.appearance,appearance);assert.equal(total(o),Math.round(Number(price)*100));assert.equal(paid(data,o.id),Math.round(Number(deposit)*100));
-    const print=printMarkup(data,o,'intake');for(const value of [color,kit,'TEST-PAIR-'+suffix,appearance])assert.ok(print.includes(value));
+    assert.equal(o.advertisingSource,advertisingSource);
+    const print=printMarkup(data,o,'intake');for(const value of [color,'TEST-PAIR-'+suffix,appearance])assert.ok(print.includes(value));
+    if(advertisingSource)assert.ok(!print.includes(advertisingSource));
     assert.ok(!print.includes('Потёртости, царапины'));
     if(suffix==='01')assert.equal(balance(data,'cash'),740000);
     if(suffix==='03'){
       assert.equal(dueFor(data,o),500016);assert.match(await text('.order-amounts'),/5 000,16/);
       await hit('#drawer [data-action=issue]');assert.match(await text('.issue-summary'),/5 000,16/);
-      assert.match(await text('.issue-identity'),/Белый.*TEST-PAIR-03.*Коробка/);
+      assert.match(await text('.issue-identity'),/Белый.*TEST-PAIR-03/);
+      assert.ok(!(await text('.issue-identity')).includes(advertisingSource));
     }
     await close();
   }

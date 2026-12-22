@@ -3,7 +3,7 @@ import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
-import {emptyState} from '../server/domain.mjs';
+import {emptyState,executeCommand} from '../server/domain.mjs';
 import {userSession,workspaceResponse} from '../server/self-host/access.mjs';
 
 const origin='https://tools.invalid',directory=process.env.TOOLS_LAYOUT_DIR;
@@ -32,6 +32,13 @@ try{
       if(p==='/api/transfer/preview'&&req.method()==='POST'){
         calls.push(p);
         return route.fulfill({json:{count:2,duplicates:1,inserted:1,errors:0,issues:[{line:3,message:'Совпадение по телефону'}],examples:[{line:2,label:'Тестовый клиент'}],ticket:'mock-only'}});
+      }
+      if(p==='/api/workspace'&&req.method()==='POST'){
+        const {command}=req.postDataJSON();
+        assert.equal(command.type,'settings.save');
+        calls.push(command.type);
+        Object.assign(state,executeCommand(state,command,'Учебный сотрудник',at).state);
+        return route.fulfill({json:workspaceResponse({state:structuredClone(state),revision:2},session,false)});
       }
       assert.equal(req.method(),'GET');
       if(p==='/api/workspace')return route.fulfill({json:workspaceResponse({state:structuredClone(state),revision:1},session,url.searchParams.get('view')==='history')});
@@ -63,11 +70,14 @@ try{
       await page.setViewportSize({width,height});
       const result=await page.evaluate(()=>{
         const view=document.querySelector('#workspace-view');
-        const container=document.querySelector('#drawer[open]')||view;
+        const container=document.querySelector('#drawer[open],#settings-sample[open]')||view;
         const wide=[];
         for(const node of container.querySelectorAll('button,h1,h2,input,textarea,.field,.form-grid,.table-scroll,.staff-row,.legacy-fields,.timeline-item,.choice-trigger,.drawer-content,.settings-tabs,.archive-toolbar,.transfer-toolbar,.settings-footer')){
           if(node.matches('input,textarea')||!node.clientWidth)continue;
           if(node.scrollWidth>node.clientWidth+1||node.getBoundingClientRect().right>innerWidth+1)wide.push(node.id||node.className||node.tagName);
+        }
+        for(const node of container.querySelectorAll('.sample-paper,.sample-controls,.receipt,.receipt-table')){
+          if(node.clientWidth&&node.scrollWidth>node.clientWidth+1)wide.push(node.className);
         }
         const outer=document.documentElement.scrollWidth>innerWidth;
         const content=view.getBoundingClientRect();
@@ -92,13 +102,54 @@ try{
   await click('.sidebar [data-page=settings]');
   await page.locator('#staff-panel [data-staff=invite]').waitFor({state:'attached'});
   await page.evaluate(()=>document.fonts.ready);
+  assert.ok(await page.locator('#settings-panel-service').isVisible());
+  assert.match(await page.locator('#assignment-note').innerText(),/через запятую.*Настроить вход/);
+  assert.match(await page.locator('[data-settings-tab=launch]').innerText(),/резервная копия/);
+  await measure('service');
+  await page.fill('#settings-form [name=name]','Тест <b>текст</b>');
+  const sample='.sample-aside .sample-paper';
+  assert.match(await page.locator(sample+' .order-print-intake').innerText(),/Тест <b>текст<\/b>/);
+  assert.ok(await page.locator('.settings-dirty').isVisible());
+  await page.fill('#settings-form [name=name]',state.settings.name);
+  assert.equal(await page.locator('.settings-dirty').isVisible(),false);
+  await page.fill('#settings-form [name=warrantyText]','45 календарных дней');
+  assert.match(await page.locator(sample+' .order-print-warranty').innerText(),/45 календарных дней/);
+  assert.ok(await page.locator(sample+' .receipt-lines + p').evaluate(n=>{
+    const box=n.getBoundingClientRect(),scroll=n.closest('.sample-paper').getBoundingClientRect();
+    return box.top>=scroll.top&&box.bottom<=scroll.bottom;
+  }));
+  assert.deepEqual(calls,[]);
+  await measure('warranty');
+  await click('.sample-expand');
+  await click('#settings-sample [data-sample=act]');
+  assert.ok(await page.locator('#settings-sample .order-print-act').isVisible());
+  await measure('act');
+  await page.keyboard.press('Escape');
+  await focused('.sample-expand');
+  await page.setViewportSize({width:390,height:844});
+  await click('.sample-mobile');
+  await click('#settings-sample [data-sample=warranty]');
+  await page.waitForSelector('#settings-sample .order-print-warranty');
+  await click('#settings-sample [data-close-sample]');
+  await focused('.sample-mobile');
+  await page.setViewportSize({width:1366,height:768});
+  await click('[data-settings-jump=staff]');
+  await focused('[data-settings-tab=staff]');
+  await click('.sidebar [data-page=settings]');
+  await focused('[data-settings-tab=service]');
+  assert.equal(await page.inputValue('#settings-form [name=warrantyText]'),'45 календарных дней');
+  await tab('transfer');
+  await click('[data-settings-jump=launch]');
+  await focused('[data-settings-tab=launch]');
+  await tab('transfer');
   await measure('transfer');
   await page.locator('[data-settings-tab=transfer]').press('End');
   await focused('[data-settings-tab=launch]');
   await page.keyboard.press('ArrowLeft');
   await focused('[data-settings-tab=integrations]');
   await page.keyboard.press('Home');
-  await focused('[data-settings-tab=transfer]');
+  await focused('[data-settings-tab=service]');
+  await tab('transfer');
   await click('[data-transfer=import]');
   await focused('#transfer-file');
   await click('[data-transfer=cancel]');
@@ -140,7 +191,6 @@ try{
   await focused('[data-staff=create]');
   await page.setViewportSize({width:1366,height:768});
   await tab('service');
-  await measure('service');
   await page.fill('#settings-form [name=name]','Тест правок');
   await tab('integrations');
   assert.match(await page.locator('#smart48-status').innerText(),/Цены подтверждены[\s\S]+21.12.2026/);
@@ -158,6 +208,15 @@ try{
   await click('[data-shift-help]');
   await measure('help');
   await page.keyboard.press('Escape');
+  await tab('service');
+  await page.fill('#settings-form [name=defaultLabor]','1276.34');
+  assert.deepEqual(calls,['/api/transfer/preview']);
+  await click('#settings-form button[type=submit]');
+  await page.locator('.settings-dirty').waitFor({state:'hidden'});
+  assert.equal(state.settings.defaultLabor,127634);
+  assert.equal(state.settings.name,'Тест правок');
+  assert.equal(state.settings.warrantyText,'45 календарных дней');
+  assert.equal(state.orders.length+state.transactions.length,0);
   await click('.sidebar [data-action=activity]');
   assert.match(await page.locator('#drawer .timeline-item time').first().textContent(),/2026/);
   await measure('history');
@@ -212,14 +271,21 @@ try{
   assert.equal(await page.locator('#settings-panel-launch .summary-row').count(),2);
   assert.match(await page.locator('#settings-panel-launch').innerText(),/2026/);
   assert.ok(await page.locator('#settings-panel-launch [data-action=download-backup].primary').isVisible());
-  session=staffSession('technician');
-  await page.reload();
-  await page.waitForSelector('.sidebar');
-  assert.equal(await page.locator('.sidebar [data-page=settings]').isVisible(),false);
-  assert.equal(await page.locator('.sidebar [data-page=archive]').isVisible(),false);
+  for(const role of ['technician','manager']){
+    session=staffSession(role);
+    await page.reload();
+    await page.waitForSelector('.sidebar');
+    assert.equal(await page.locator('.sidebar [data-page=settings]').isVisible(),false);
+    assert.equal(await page.locator('#settings-form,#settings-sample,#staff-panel,#transfer-panel').count(),0);
+    assert.equal(await page.locator('.sidebar [data-page=archive]').isVisible(),false);
+    await click('.sidebar [data-action=help]');
+    const tips=await page.locator('#drawer').innerText();
+    assert.match(tips,/Настройки сервиса доступны владельцу и администратору/);
+    assert.doesNotMatch(tips,/Сверить смену|Цены кабинета/);
+  }
   assert.deepEqual(measured.filter(r=>r.outer||r.wide.length||r.gap>1||r.tiny.length),[]);
   assert.deepEqual(errors,[]);
-  assert.deepEqual(calls,['/api/transfer/preview']);
+  assert.deepEqual(calls,['/api/transfer/preview','settings.save']);
   if(directory)await writeFile(join(directory,'measurements.json'),JSON.stringify(measured,null,2));
   console.log('Settings, archive, help and activity completed.',measured.length,'state/viewport checks. Save bottom at 1366x650:',measured.find(v=>v.name==='service'&&v.height===650).save);
 }finally{await browser.close();}

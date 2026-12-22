@@ -49,6 +49,7 @@ try{
   await click('#login-form button');
   await page.waitForSelector('.app-shell');
   await nav('settings');
+  await click('[data-settings-tab=transfer]');
   await page.waitForSelector('[data-staff="create"]',{state:'attached'});
   await upload(Buffer.from('Имя;Телефон\r\nМарина Тест;+70000000001','utf8'));
   await page.waitForSelector('[data-transfer="apply"]');

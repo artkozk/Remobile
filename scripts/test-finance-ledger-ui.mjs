@@ -114,17 +114,20 @@ async function review(browser,width){
       [560025,210025,350000].map(label),'Past income and expenses must not change actual balances');
   };
   await navigate('cash');
-  await recent.locator(source(records[0].id)).waitFor();
+  await recent.locator('.cash-actions').waitFor();
+  assert.equal(requests.includes('history'),false,'Cash view should not fetch the archive');
+  assert.equal(await recent.locator('table,.ledger-recent,[data-action=archive-record]').count(),0);
   await balances();
+  await measure(page,'cash','.cash-workspace,.cash-balances,#cash-panel');
+  await press(recent.locator('[data-action=ledger-all]'));
+  const journal=view.locator('#transaction-list'),rows=journal.locator('tbody tr');
+  await journal.locator(source(records[0].id)).waitFor();
   for(const item of records){
-    const row=recent.locator('tbody tr').filter({has:page.locator(source(item.id))});
+    const row=rows.filter({has:page.locator(source(item.id))});
     assert.equal(await row.count(),1);
     assert.equal(money(await row.locator('.money').textContent()),
       (item.signedKopeks<0?'-':'+')+label(Math.abs(item.signedKopeks)));
   }
-  await measure(page,'cash','.cash-workspace,.cash-balances,.cash-workspace .panel');
-  await press(recent.locator('[data-action=ledger-all]'));
-  const journal=view.locator('#transaction-list'),rows=journal.locator('tbody tr');
   const select=async(key,value)=>{
     const field=view.locator('#finance-'+key);
     await field.selectOption(value,{force:true});
@@ -212,7 +215,8 @@ async function review(browser,width){
   await navigate('transactions');
   await journal.waitFor();
   await navigate('cash');
-  await recent.locator(source(wage.id)).waitFor();
+  await recent.locator('.cash-actions').waitFor();
+  assert.equal(await recent.locator('table,.ledger-recent,[data-action=archive-record]').count(),0);
   await balances();
   await page.close();
 }

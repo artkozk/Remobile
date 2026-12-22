@@ -23,9 +23,10 @@ for(const [i,message] of ['Замена дисплея согласована','
   state.activity.push({message,entityId:state.orders[i].id,actor:state.settings.employees[i%2],at:new Date(Date.now()-60000*(15+i*19)).toISOString()});
 }
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,ignoreDefaultArgs:['--hide-scrollbars'],args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
-const viewports=[[1280,720],[1366,768],[1920,1080],[2560,1010],[3440,1440],[768,1024],[390,844],[360,800],[320,640],[1280,520],[2560,1010,1.25],[2048,808,1.25]];
+const viewports=[[1280,720],[1366,768],[1920,1080],[2560,1010],[3440,1440],[1024,768],[768,1024],[390,844],[360,800],[320,640],[1280,520],[2560,1010,1.25],[2048,808,1.25]];
 try{
   for(const [width,height,scale=1] of viewports){
+    if(process.env.DESK_COMPACT_ONLY&&width!==1024)continue;
     const tag=width+'x'+height+(scale===1?'':'@'+scale);
     const page=await browser.newPage({locale:'ru-RU',reducedMotion:'reduce',serviceWorkers:'block',viewport:{width,height},deviceScaleFactor:scale,hasTouch:width<800});
     page.setDefaultTimeout(4500);
@@ -51,8 +52,13 @@ try{
     const menu=page.locator('.desk-mobile-menu');
     const mobile=await menu.isVisible();
     const goto=async key=>{
-      if(mobile)await menu.click();
+      if(mobile){
+        await menu.click();
+        assert.equal(await page.locator('.desk-brand :is(img,svg):visible').count(),1);
+      }
       const selector=['cash','transactions','payroll'].includes(key)?'data-tab='+key:'data-page='+key;
+      if(selector.startsWith('data-tab')&&await page.locator('.desk-compact-finance:not([open]) summary').isVisible())
+        await page.locator('.desk-compact-finance summary').click();
       await page.locator('nav ['+selector+']:visible').first().click();
       if(key==='overview')await page.waitForSelector('#month-overview dl');
       if(key==='reports')await page.waitForSelector('#report-results');
@@ -66,8 +72,14 @@ try{
         const box=q=>document.querySelector(q)?.getBoundingClientRect();
         const head=box('#workspace-view h1');
         const rect=box('#workspace-view');
-        const nav=box('.desk-navigation'),selected=box('.desk-navigation [aria-current=page]');
-        const fixed=['.desk-brand img','.desk-side-foot','#workspace-view','nav [data-page=orders]','nav [data-page=settings]']
+        const nav=box('.desk-navigation');
+        const selected=['page','true'].flatMap(state=>[...document.querySelectorAll('.desk-navigation [aria-current="'+state+'"]')])
+          .map(el=>el.getBoundingClientRect()).find(r=>r.height>0);
+        const mark=[...document.querySelectorAll('.desk-brand > :is(img,svg)')].filter(el=>el.getBoundingClientRect().width>0);
+        const opened=box('.desk-sidebar').width>0;
+        if(opened&&!selected)throw Error('Missing active navigation item');
+        if(mark.length!==Number(opened))throw Error('One visible Remobile mark per open menu expected');
+        const fixed=[!opened?'.desk-brand':mark[0].matches('svg')?'.desk-wordmark':'.brand-mark','.desk-side-foot','#workspace-view','nav [data-page=orders]','nav [data-page=settings]']
           .flatMap(q=>[box(q).x,box(q).y]);
         return {fixed,heading:[head.x,head.y],extra:document.documentElement.scrollWidth-innerWidth,
           cut:selected?Math.max(0,selected.bottom-nav.bottom,nav.top-selected.top):0,
@@ -79,7 +91,7 @@ try{
       const head=Math.max(...result.heading.map((x,i)=>Math.abs(x-start.heading[i])));
       if(delta>1||head>1||result.extra>1||result.navCount!==start.navCount||!mobile&&result.cut>1)
         issues.push({tag,key,delta,head,extra:result.extra,cut:result.cut});
-      if(path&&(!count||['overview','transactions'].includes(key)||[1280,390].includes(width)&&height>520)&&key!=='settings')
+      if(path&&(!count||['overview','transactions'].includes(key)||[1280,390].includes(width)&&height>520))
         await page.screenshot({path:join(path,tag+'-'+key+'.png'),animations:'disabled'});
       if(key==='orders')await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
       count++;

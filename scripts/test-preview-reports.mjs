@@ -99,10 +99,11 @@ await testPreview(async origin=>{
       }
       await close();
     }
-    await number('.overview-log [data-action=sale-detail]',/П-1/);
-    await click('.overview-activity [data-action=activity]');
+    await click('.desk-side-foot [data-action=activity]');
+    await number('.timeline-item [data-action=sale-detail]',/П-1/);
+    await click('.desk-side-foot [data-action=activity]');
     await number('.timeline-item [data-action=order]',/12560/);
-    await click('.overview-activity [data-action=activity]');
+    await click('.desk-side-foot [data-action=activity]');
     await number('.timeline-item [data-action=purchase-detail]',/З-01(20|21)/);
     await nav('reports');
     await page.waitForSelector('#report-results .stat-value');
@@ -121,7 +122,9 @@ await testPreview(async origin=>{
     await number('.report-lines [data-action=sale-detail]',/П-1/);
     assert.equal(await page.locator('.report-table [data-metric^=legacy]').count(),0);
     await nav('finance');
-    await number('.cash-workspace [data-action=sale-detail]',/П-1/);
+    assert.equal(await page.locator('.cash-workspace table').count(),0);
+    await click('.cash-workspace [data-action=ledger-all]');
+    await number('#transaction-list [data-action=sale-detail]',/П-1/);
     await click('[data-tab=transactions]');
     await page.selectOption('#finance-range','all',{force:true});
     await page.selectOption('#finance-direction','out',{force:true});
