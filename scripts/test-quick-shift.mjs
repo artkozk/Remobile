@@ -10,8 +10,8 @@ import {dueFor,paid,rub,total} from '../public/remobile/shared.js';
 const origin='https://quick-shift.invalid';
 const mime={html:'text/html',css:'text/css',js:'text/javascript',json:'application/json',svg:'image/svg+xml',woff:'font/woff',woff2:'font/woff2'};
 const contact={customer:'Елена Примерова',phone:'+7 (000) 000-01-21'};
-const device='Sony PlayStation 4',type='Игровая приставка',fault='Нет изображения по HDMI';
-const work='Замена разъёма HDMI',price=250000;
+const device='Sony PlayStation 4 Slim',type='Игровая приставка',fault='Сильно греется';
+const work='Чистка с заменой термопасты',price=150000;
 const session=userSession({role:'manager',name:'Приёмщик теста',id:'quick',scope:'all'},{masters:()=>[]});
 
 async function shift(browser,width,height){
@@ -115,7 +115,7 @@ async function shift(browser,width,height){
     await inspect('models');
     await click(models.getByRole('option',{name:device,exact:true}));
     assert.equal(await intake('brand').inputValue(),'Sony');
-    assert.equal(await intake('device').inputValue(),'PlayStation 4');
+    assert.equal(await intake('device').inputValue(),'PlayStation 4 Slim');
     assert.equal(await intake('deviceType').inputValue(),type);
     await click('[data-intake-open=fault]');
     await click(el('#intake-options').getByRole('option',{name:fault,exact:true}));
@@ -124,7 +124,7 @@ async function shift(browser,width,height){
     await click('button[form=intake-form]');
     await el('.order-card').waitFor();
     assert.equal(state.orders.length,earlier.length+1);
-    for(const [name,value] of Object.entries({...contact,deviceType:type,device,brand:'Sony',deviceModel:'PlayStation 4',fault,
+    for(const [name,value] of Object.entries({...contact,deviceType:type,device,brand:'Sony',deviceModel:'PlayStation 4 Slim',fault,
       status:'new',priceConfirmed:false}))assert.equal(order()[name],value,name);
     assert.ok(!order().comment);
     assert.deepEqual(state.transactions,[]);
@@ -132,21 +132,21 @@ async function shift(browser,width,height){
     await el('[data-action=order-next][data-status=ready]').waitFor();
     assert.equal(order().status,'repair');
     await click('[data-action=order-work]:not([data-line])');
+    assert.equal(await el('#order-items #order-work-form').count(),1);
+    assert.equal(await el('.order-card-footer [data-action=issue]').count(),1);
     await click('[data-work-name="'+work+'"]');
     assert.equal(await el('[data-work-key],.work-keypad').count(),0);
-    if(mobile){
-      assert.deepEqual(await page.evaluate(()=>window.inputs),[]);
-      await click('#work-price');
-    }
-    assert.equal(await page.evaluate(()=>document.activeElement.id),'work-price');
+    if(mobile)assert.deepEqual(await page.evaluate(()=>window.inputs),[]);
+    else assert.equal(await page.evaluate(()=>document.activeElement.id),'work-price');
     assert.equal(await el('#work-price').getAttribute('inputmode'),'decimal');
-    await page.keyboard.type('2500');
-    assert.equal(await el('#work-price').inputValue(),'2500');
+    assert.equal(await el('#work-price').inputValue(),'1500');
+    assert.match(await el('#work-source').textContent(),/Прайс сайта/);
+    assert.equal(await el('#work-warranty').inputValue(),'1 месяц');
     for(const field of ['sum','total'])assert.equal(await el('[data-work-'+field+']').textContent(),rub(price));
     await inspect('work');
     await click('button[form=order-work-form]');
     await el('.order-items-table tbody tr').filter({hasText:work}).waitFor();
-    assert.deepEqual(order().workLines.map(line=>[line.name,line.price,line.quantity]),[[work,price,1]]);
+    assert.deepEqual(order().workLines.map(line=>[line.name,line.price,line.quantity,line.warranty]),[[work,price,1,'1 месяц']]);
     assert.equal(total(order()),price);
     assert.equal(order().priceConfirmed,true);
     assert.deepEqual(await el('.order-amounts strong').allTextContents(),[rub(price),rub(price)]);
@@ -186,7 +186,8 @@ async function shift(browser,width,height){
       assert.ok(document.title.startsWith(title+' № '+order().number));
       assert.ok(document.text.includes(device)&&document.text.includes(contact.customer));
       assert.deepEqual(document.rows.map(row=>row[2]),[work]);
-      assert.match(document.total,/^2\s?500,00$/);
+      assert.deepEqual(document.rows.map(row=>row[3]),['1 месяц']);
+      assert.match(document.total,/^1\s?500,00$/);
     }
     assert.deepEqual(jobs[1][0].balance,['Получено · Наличные: '+rub(price),'Оплачено: '+rub(price),'Остаток к оплате: '+rub(0)]);
     assert.deepEqual(commands,['order.create','order.status','order.workSave','order.status','order.issue']);
@@ -197,11 +198,11 @@ async function shift(browser,width,height){
     assert.equal(dueFor(state,order()),0);
     assert.deepEqual(state.orders.slice(1),earlier);
     assert.deepEqual(state.movements,[]);
-    assert.equal(await page.evaluate(()=>window.keys),4);
-    if(mobile)assert.deepEqual(await page.evaluate(()=>window.inputs),['work-price']);
+    assert.equal(await page.evaluate(()=>window.keys),0);
+    if(mobile)assert.deepEqual(await page.evaluate(()=>window.inputs),[]);
     else assert.equal(await page.evaluate(()=>window.inputs[0]),'intake-customer');
     assert.deepEqual(errors,[]);
-    console.log(width+'×'+height+' · '+(mobile?'касания + ввод цены':'мышь + ввод цены')+' · 1 работа · 1 платёж 2 500 ₽ · гарантия и расчёт · долг 0 ₽');
+    console.log(width+'×'+height+' · PS4 Slim · тариф 1 500 ₽ · 1 работа · 1 платёж · гарантия 1 месяц · долг 0 ₽');
   }catch(error){
     console.error(width+'×'+height,commands,errors,await el('#drawer').innerText());
     throw error;

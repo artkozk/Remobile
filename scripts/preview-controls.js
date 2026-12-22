@@ -13,12 +13,12 @@ panel.id='preview-controls';
 panel.setAttribute('aria-labelledby','preview-title');
 panel.innerHTML=`<div class="preview-content">
   <h2 id="preview-title">Тестовая версия Remobile</h2>
-  <p>Пробная смена с вымышленными данными. Не вводите реальные сведения. Сеть поставщиков, звонки, печать и обмен файлами отключены.</p>
+  <p>Пробная смена с вымышленными данными. Не вводите реальные сведения. У поставщиков учебные цены. Вместо принтера откроется образец бланка. Звонки и обмен файлами отключены.</p>
   <div class="preview-roles" role="group" aria-label="Роль этой вкладки">
     ${Object.entries(labels).map(([role,label])=>`<button type="button" class="btn" data-preview-role="${role}" aria-pressed="${role===current}">${label}</button>`).join('')}
   </div>
   <p class="muted">Смена роли откроет список заказов заново. Сохранённые операции останутся во всех вкладках до сброса или остановки стенда.</p>
-  <p class="preview-reference">№12560 · iPhone 13 Pro Max<br>Дисплей TEST-001 · 1 шт. в резерве<br>При старте к оплате 5 000 ₽</p>
+  <p class="preview-reference">Новый заказ · Samsung A34 → замена дисплея<br>№12560 · iPhone 13 Pro Max → дисплей со склада<br>1 шт. в резерве, к оплате 5 000 ₽</p>
   <div class="preview-actions">
     <button class="btn primary" type="button" data-preview-close>Продолжить</button>
     <button class="btn" type="button" data-preview-reset>Сбросить данные</button>
@@ -91,7 +91,7 @@ function marker(mobile){
 }
 const sidebar=marker(false),mobile=marker(true);
 const disabled='.staff-logout,[data-action=backup],[data-action=catalog-import],[data-action=catalog-template],'+
-  '[data-action=procurement-operator-copy],[data-action=sale-print],[data-action=print],'+
+  '[data-action=procurement-operator-copy],[data-action=sale-print],'+
   '[data-action=purchase-checkout],[data-action=purchase-confirm],[data-action=purchase-pay],[data-action=purchase-copy],'+
   '[data-action^="export-"],[data-transfer],[data-staff],#smart48-status button,[form=settings-form],input[type=file]';
 function adjustScreen(){
@@ -115,7 +115,25 @@ function blocked(){
   document.getElementById('toasts').append(message);
   setTimeout(()=>message.remove(),3200);
 }
-window.print=blocked;
+// Show the exact submitted markup, including both copies, without invoking
+// the system printer. Only the isolated preview loads this module.
+window.print=()=>{
+  const area=document.getElementById('print-area');
+  if(!area?.childElementCount)return blocked();
+  const proof=document.createElement('dialog');
+  proof.id='preview-paper';
+  proof.setAttribute('aria-labelledby','preview-paper-title');
+  proof.innerHTML='<header><strong id="preview-paper-title">Учебная печать</strong><button type="button" class="btn" autofocus>Закрыть</button></header><div class="print-preview"></div>';
+  proof.querySelector('.print-preview').append(...area.children);
+  proof.querySelector('button').onclick=()=>proof.close();
+  proof.addEventListener('keydown',event=>event.stopPropagation());
+  proof.onclose=()=>{
+    proof.remove();
+    window.dispatchEvent(new Event('afterprint'));
+  };
+  document.body.append(proof);
+  proof.showModal();
+};
 for(const event of ['click','auxclick']){
   document.addEventListener(event,e=>{
     if(e.target.closest('a[href]:not([href^="#"]),'+disabled)){

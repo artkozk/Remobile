@@ -1,12 +1,13 @@
-import {normalizeSupplierQuery,canonicalDevice,samsungModelNames,matchesSamsungVariant} from '../../public/remobile/device-model.js';
+import {normalizeSupplierQuery,canonicalDevice,samsungModelNames} from '../../public/remobile/device-model.js';
+import {componentLabels,exactSamsungModel,matchesServiceModel} from '../../public/remobile/service-components.js';
 export {normalizeSupplierQuery,canonicalDevice};
 
-export const COMPONENT_SEARCH_TERMS={display:'дисплей',battery:'аккумулятор',charging:'разъем',housing:'задняя крышка',camera:'камера',speaker:'динамик',glass:'защитное стекло',joystick:'стик',other:''};
+export const COMPONENT_SEARCH_TERMS={display:'дисплей',battery:'аккумулятор',charging:'разъем',housing:'задняя крышка',camera:'камера',speaker:'динамик',glass:'защитное стекло',joystick:'стик',other:'',...componentLabels};
 // Colours are compared by the client against both Russian and English names.
 // Adding one spelling to a vendor's query can otherwise hide its synonym.
 const colorTokens=new Set(['green','зеленый','зеленая','зеленое','зеленого','черный','черная','черное','черного','black','white','белый','белая','белое','белого','blue','синий','синяя','синее','синего','red','красный','красная','красного','yellow','желтый','желтая','желтого','purple','фиолетовый','фиолетовая','фиолетового','pink','розовый','розовая','розового','gray','grey','серый','серая','серого','silver','серебристый','серебристая','gold','золотой','золотая','золотого','orange','оранжевый','оранжевая','natural','натуральный','transparent','прозрачный','прозрачная']);
 export function composeSupplierQuery({query,component='',detail=''}){
-  const normalizedQuery=canonicalDevice(query);
+  const normalizedQuery=canonicalDevice(exactSamsungModel(query)||query);
   if(typeof component!=='string'||component&&!Object.hasOwn(COMPONENT_SEARCH_TERMS,component))throw new Error('Выберите поддерживаемый узел устройства.');
   if(typeof detail!=='string'||detail.length>80)throw new Error('Уточнение поиска должно содержать до 80 символов.');
   const detailQuery=detail.trim().toLowerCase().replace(/ё/g,'е');
@@ -39,7 +40,7 @@ export function matchesQueryModel(query,offer){
   const [iphone]=iphoneModelNames(query);
   if(iphone&&!iphoneModelNames(target).includes(iphone))return false;
   const [samsung]=samsungModelNames(query);
-  if(samsung&&matchesSamsungVariant(query,offer.model,offer.name)!==true)return false;
+  if(samsung&&matchesServiceModel(query,offer)!==true)return false;
   const version=/\b([45]g)\b/i.exec(query)?.[1]?.toLowerCase();
   if(version){
     // A neighbouring phone's 5G label cannot qualify the requested 4G model.

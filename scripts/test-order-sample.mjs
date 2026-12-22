@@ -5,7 +5,7 @@ import {balance,dueFor,total,paid} from '../public/remobile/shared.js';
 import {printMarkup} from '../public/remobile/print.js';
 
 await testPreview(async origin=>{
- const browser=await chromium.launch({args:['--disable-background-networking','--no-proxy-server']});
+ const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined,args:['--disable-background-networking','--no-proxy-server']});
  const context=await browser.newContext({locale:'ru-RU',viewport:{width:1280,height:720},reducedMotion:'reduce'});
  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
  const errors=[];
@@ -98,7 +98,7 @@ await testPreview(async origin=>{
   for(const [suffix,color,advertisingSource,appearance,price,deposit] of pairs){
     await hit('[data-action=intake]');await page.waitForSelector('#intake-form');
     assert.equal(await page.evaluate(()=>document.activeElement.name),'customer');
-    assert.equal(await page.inputValue('[name=appearance]'),'');
+    assert.equal(await page.inputValue('[name=appearance]'),'Потёртости, царапины');
     if(suffix==='01'){
       await page.fill('[name=serial]','DEMO-STAY');
       await hit('[form=intake-form]');assert.equal(await page.inputValue('[name=serial]'),'DEMO-STAY');

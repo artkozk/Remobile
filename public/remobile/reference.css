@@ -100,7 +100,7 @@
   }
   .order-desk .orders-tab.selected .orders-tab-name { font-weight:700; }
   .order-desk .desk-tab-indicator { block-size:3px; inset-block-end:1px; border-radius:3px; background:var(--reference-blue); }
-  .order-desk .orders-tabs .desk-tab-count { padding:2px 6px; min-block-size:22px; background:transparent; color:var(--text-secondary); font:400 13px/18px var(--font); font-variant-numeric:tabular-nums; }
+  .order-desk .orders-tabs .desk-tab-count { padding:2px 6px; min-block-size:22px; background:#eff1f4; border-radius:10px; color:var(--text); font:400 13px/18px var(--font); font-variant-numeric:tabular-nums; }
   .order-desk .orders-tools .desk-filter { font:400 14px/18px var(--font); padding-inline:3px 6px; color:var(--text-muted); }
   .order-desk .orders-tools .desk-filter .icon { inline-size:18px; block-size:18px; }
   .order-desk .orders-tools .desk-filter:hover { color:var(--link); }
@@ -171,10 +171,15 @@
   .order-desk .orders-table .client-cell .order-cell-meta { font-size:13px; line-height:18px; margin-block-start:0; }
   .order-desk .orders-table .order-deadline { margin-block-start:3px; line-height:16px; }
   .order-desk .orders-table .order-deadline:has(.today) { font-variant-numeric:proportional-nums; }
-  .order-desk .orders-table .order-deadline:has(.overdue,.today) { display:block; width:fit-content; max-width:100%; padding:2px 4px; border-radius:3px; font-weight:500; }
-  .order-desk .orders-table .order-deadline:has(.overdue) { background:#ffeef0; color:#af263a; }
-  .order-desk .orders-table .order-deadline:has(.today) { background:var(--warning-bg); }
-  .order-desk .orders-table td[data-column=status] { padding-block:4px 8px; }
+  .order-desk .orders-table td[data-column=status] { padding-block:6px; }
+  .order-desk .orders-table td[data-column=status] .order-deadline:has(.overdue,.today) {
+    display:block; width:fit-content; max-width:100%; font-size:12px; font-weight:400;
+  }
+  .order-desk .orders-table .order-deadline:has(.overdue,.today) time {
+    display:inline-block; padding:2px 6px; font-weight:500; border-radius:3px; white-space:nowrap;
+  }
+  .order-desk .orders-table .order-deadline:has(.overdue) time { background:#ffebed; color:#aa2137; }
+  .order-desk .orders-table .order-deadline:has(.today) time { background:#fff3d4; color:#794000; }
 }
 @container order-queue (width >= 680px) {
   .order-desk .orders-table tbody td[data-column=status] .stage-trigger {
@@ -208,5 +213,5 @@
   .order-desk .orders-table :is(td,th):first-child { padding-inline:15px 6px; }
   .order-desk .orders-table th:not(:first-child,:last-child) { padding-inline-end:20px; }
   .order-desk .orders-table th:is([data-heading=kind],[data-heading=deviceType]):not(:first-child,:last-child) { padding-inline-end:6px; }
-  .order-desk .orders-table .order-deadline:has(.overdue,.today) { padding:3px 7px; }
+  .order-desk .orders-table .order-deadline:has(.overdue,.today) time { padding:3px 7px; }
 }

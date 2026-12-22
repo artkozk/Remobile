@@ -1,7 +1,8 @@
-import {norm,orderWorkItems,rub,SERVICE_TYPES,total} from './shared.js';
+import {norm,orderWorkItems,rub,SERVICE_TYPES,total,workMaterial} from './shared.js';
 import {e,icon,input} from './ui-utils.js';
 import {inferPartDeviceType} from './device-types.js';
 import {serviceIdentity} from './service-lookup.js';
+import {serviceTariff,serviceTariffReason} from './service-tariffs.js';
 
 const {battery,camera,charging,display,glass,housing,joystick,speaker}=SERVICE_TYPES;
 const diagnosis='Диагностика',board='Ремонт платы',liquid='Чистка после попадания влаги';
@@ -41,6 +42,7 @@ function searchKey(name){
 const moneyInput=kopeks=>String(kopeks/100).replace('.',',');
 const maxKopeks=10_000_000_000;
 const periods=['14 дней','1 месяц','3 месяца','6 месяцев'];
+const workKey=(device,name)=>norm(serviceTariff(device,name)?.workName||name);
 
 function clearable(name,value,label,attrs){
   return '<div class="work-edit">'+input(name,value,'text','autocomplete="off" '+attrs)+
@@ -52,49 +54,76 @@ function workButton(name,selected,index){
 
 export function workPicker(order,line){
   const price=line?moneyInput(line.price):'';
+  const warranty=line?(line.warranty??''):'1 месяц';
   const base=total(order)-(line?line.price*line.quantity:0);
+  const material=workMaterial(order,line);
   // Bundled main repairs can include multiple jobs joined by semicolons.
   const existing=orderWorkItems(order).filter(item=>!line||item.id!==line.id)
-    .flatMap(item=>item.id?[item.name]:item.name.split(';')).map(norm);
+    .flatMap(item=>item.id?[item.name]:item.name.split(';')).map(name=>workKey(order.device,name));
   const jobs=workNames(order.deviceType||serviceIdentity(order.device)?.type||inferPartDeviceType({model:order.device}));
-  return `<div class="work-picker" data-base="${base}" data-existing="${e(JSON.stringify(existing))}">
+  // Surface fixed prices for this exact device ahead of unpriced suggestions.
+  const priced=new Set(jobs.filter(name=>serviceTariff(order.device,name)));
+  jobs.sort((a,b)=>Number(priced.has(b))-Number(priced.has(a)));
+  return `<div class="work-picker" data-base="${base}" data-device="${e(order.device||'')}" data-existing="${e(JSON.stringify(existing))}"${material?' data-material="'+material.saleKopeks+'"':''}>
+    ${material?`<p class="work-material">В цену услуги входит ${e(material.name)} · ${rub(material.saleKopeks)}. Для замены работы или количества сначала снимите деталь.</p>`:''}
     <div class="work-name">
       <div class="work-toolbar">
         <label for="work-title">Название работы</label>
         <button type="button" data-work-expand aria-controls="work-options" aria-expanded="false">Все работы (${jobs.length})</button>
       </div>
-      ${clearable('name',line?.name,'Очистить название','id="work-title" required maxlength="300" placeholder="Поиск или своё название" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="work-options"')}
+      ${material?input('name',line.name,'text','id="work-title" readonly'):clearable('name',line?.name,'Очистить название','id="work-title" required maxlength="300" placeholder="Поиск или своё название" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="work-options"')}
       <div id="work-options" role="listbox" tabindex="-1" aria-label="Работы для устройства">
         ${jobs.map((name,index)=>workButton(name,line?.name,index)).join('')}
         <p data-work-empty role="presentation" hidden>Сохранится введённое название</p>
       </div>
+      <div class="work-offers" hidden>
+        <div class="work-offer-head">
+          <strong>Запчасти</strong>
+          <button type="submit" data-work-choose hidden>Сохранить и выбрать запчасть</button>
+        </div>
+        <div class="work-offer-list" role="region" aria-label="Подходящие запчасти" aria-live="polite" tabindex="0"></div>
+      </div>
       <label class="work-duplicate" hidden><input type="checkbox">Эта работа уже есть в заказе. Учесть отдельно</label>
     </div>
     <div class="work-price">
-      <label for="work-price">Цена за единицу, ₽</label>
-      ${input('price',price,'text','id="work-price" inputmode="decimal" autocomplete="off" required maxlength="12" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="0,00"')}
+      <label for="work-price">${material?'С деталью':'Цена за единицу'}, ₽</label>
+      ${input('price',price,'text','id="work-price" aria-describedby="work-source" inputmode="decimal" autocomplete="off" required maxlength="12" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="Не задана"'+(line?' data-manual':''))}
     </div>
     <div class="work-quantity">
       <label for="work-quantity">Количество</label>
       <div class="work-step">
         <button type="button" tabindex="-1" data-work-step="-1" aria-label="Уменьшить количество"${(line?.quantity??1)<=1?' disabled':''}>−</button>
-        ${input('quantity',line?.quantity??1,'number','id="work-quantity" inputmode="numeric" min="1" max="10000" required step="1"')}
+        ${input('quantity',line?.quantity??1,'number','id="work-quantity" inputmode="numeric" min="1" max="10000" required step="1"'+(material?' readonly':''))}
         <button type="button" tabindex="-1" data-work-step="1" aria-label="Увеличить количество"${line?.quantity>=10000?' disabled':''}>+</button>
       </div>
     </div>
     <div class="work-warranty">
       <label for="work-warranty">Гарантия</label>
-      ${clearable('warranty',line?.warranty,'Очистить гарантию','id="work-warranty" maxlength="80" placeholder="Не указана"')}
-      <div class="work-periods">
-        ${periods.map(value=>`<button type="button" data-work-period="${value}" aria-pressed="${value===line?.warranty}">${value}</button>`).join('')}
-      </div>
+      ${clearable('warranty',warranty,'Очистить гарантию','id="work-warranty" maxlength="80" list="work-periods" placeholder="Не указана"')}
+      <datalist id="work-periods">${periods.map(value=>`<option value="${value}"></option>`).join('')}</datalist>
     </div>
+    <div id="work-source" role="status">${line?'Цена сохранена в заказе.':''}</div>
     <div class="work-summary" aria-live="polite" aria-atomic="true">
       <div>За работу<strong data-work-sum>${line?rub(line.price*line.quantity):'—'}</strong></div>
       <div>Итого по заказу<strong data-work-total>${line?rub(total(order)):'—'}</strong></div>
       <p data-work-error hidden></p>
     </div>
   </div>`;
+}
+
+function refreshTariff(form){
+  const {device}=form.querySelector('.work-picker').dataset;
+  const name=form.elements.namedItem('name').value.trim();
+  const field=form.elements.namedItem('price');
+  const tariff=serviceTariff(device,name),manual=field.hasAttribute('data-manual');
+  // Never replace a saved or manually entered amount (including zero).
+  if(!manual)field.value=tariff?moneyInput(tariff.priceKopeks):'';
+  const source=form.querySelector('#work-source');
+  const note=tariff?tariff.source+' · '+rub(tariff.priceKopeks)+(tariff.includesParts?' с материалами':''):'';
+  source.textContent=!name?'':manual&&field.value?
+    (field.defaultValue===field.value?'Цена сохранена в заказе.':'Цена указана вручную.')+(note?' '+note:''):
+    note||'Цена не задана. '+serviceTariffReason(device,name);
+  refreshTotals(form);
 }
 
 function refreshOptions(form,filter){
@@ -112,7 +141,9 @@ function refreshOptions(form,filter){
   form.querySelector('[data-work-expand]').hidden=filter&&words.length>0;
   setExpanded(form,false);
   const duplicate=form.querySelector('.work-duplicate'),check=duplicate.querySelector('input');
-  duplicate.hidden=!key||key===norm(title.defaultValue)||!JSON.parse(form.querySelector('.work-picker').dataset.existing).includes(key);
+  const {device,existing}=form.querySelector('.work-picker').dataset;
+  const selected=workKey(device,title.value);
+  duplicate.hidden=!key||selected===workKey(device,title.defaultValue)||!JSON.parse(existing).includes(selected);
   check.checked=false;
   check.required=!duplicate.hidden;
   title.setCustomValidity(title.value.trim()===''?'Укажите название работы':'');
@@ -135,7 +166,9 @@ function refreshTotals(form){
   const sum=amount*units;
   const total=Number(form.querySelector('.work-picker').dataset.base)+sum;
   const invalid=raw&&!validPrice&&!/^\d+[.,]$/.test(raw);
+  const material=form.querySelector('.work-picker').dataset.material;
   const error=invalid?'Укажите цену в рублях и до двух знаков копеек':
+    material!==undefined&&amount<Number(material)?'Цена услуги ниже стоимости включённой детали.':
     amount>maxKopeks||total>maxKopeks?'Итог заказа не может превышать '+rub(maxKopeks):
     quantity.value&&!quantity.validity.valid?'Количество от 1 до 10 000, только целые числа':'';
   const warning=form.querySelector('[data-work-error]');
@@ -174,7 +207,38 @@ function chooseWork(button,focusPrice){
   if(focusPrice)button.form.elements.namedItem('price').focus();
 }
 
-export function installWorkPicker(drawer){
+export function installWorkPicker(drawer,canLeave=()=>true,refreshChoice=()=>{}){
+  // Other card actions can replace the editor. Use the same dirty guard as
+  // Close and browser Back. Re-selecting this line keeps its draft in place.
+  const editing=()=>drawer.querySelector('#order-work-form');
+  drawer.addEventListener('click',event=>{
+    const shortcut=event.target.closest('[data-work-shortcut]');
+    if(shortcut){
+      shortcut.closest('details').open=false;
+      shortcut.closest('.order-items-actions').querySelector('[data-action=order-work]').click();
+      return;
+    }
+    const action=event.target.closest('[data-action]')?.dataset.action;
+    if(action==='order-work')drawer.querySelector('.order-add-menu')?.removeAttribute('open');
+    if(action&&editing()&&!['close','order','order-work','order-work-cancel'].includes(action)&&!canLeave()){
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+  drawer.addEventListener('change',event=>{
+    const select=event.target;
+    if(editing()&&select.matches('#status-select,#order-card-master')&&!canLeave()){
+      event.stopPropagation();
+      select.selectedIndex=Math.max(0,[...select.options].findIndex(option=>option.defaultSelected));
+      refreshChoice(select);
+    }
+  });
+  drawer.addEventListener('submit',event=>{
+    if(event.target.id==='note-form'&&editing()&&!canLeave()){
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
   drawer.addEventListener('focusin',event=>{
     if(event.target.id==='work-price'&&desktop())event.target.select();
   });
@@ -184,7 +248,7 @@ export function installWorkPicker(drawer){
   drawer.addEventListener('keydown',event=>{
     const field=event.target;
     if(event.isComposing||!field.matches('#order-work-form input'))return;
-    if(field.id==='work-title'){
+    if(field.id==='work-title'&&!field.readOnly){
       const active=field.form.querySelector('[data-work-active]');
       if(event.key==='ArrowDown'||event.key==='ArrowUp'){
         event.preventDefault();
@@ -198,7 +262,10 @@ export function installWorkPicker(drawer){
       // Explicitly highlighted suggestions can be accepted with Tab. Without
       // an arrow selection, keep the operator's wording and native focus order.
       if(event.key==='Tab'&&active&&!event.shiftKey&&!event.altKey&&!event.metaKey&&!event.ctrlKey){
-        chooseWork(active,false);
+        // A newly visible offer action precedes the price in DOM order.
+        // Accepting a highlighted name must still lead to the price field.
+        event.preventDefault();
+        chooseWork(active,true);
         return;
       }
       if(event.key==='Enter'){
@@ -220,10 +287,12 @@ export function installWorkPicker(drawer){
     const clear=form.querySelector('[data-work-clear="'+field.name+'"]');
     if(clear)clear.hidden=!field.value;
     if(field.name==='name')refreshOptions(form,!event.detail?.picked);
-    if(field.name==='price'||field.name==='quantity')refreshTotals(form);
-    if(field.name==='warranty')for(const button of form.querySelectorAll('[data-work-period]')){
-      button.setAttribute('aria-pressed',String(field.value===button.dataset.workPeriod));
+    if(field.name==='price'){
+      field.toggleAttribute('data-manual',true);
+      field.toggleAttribute('data-edited',true);
     }
+    if(field.name==='name'||field.name==='price')refreshTariff(form);
+    if(field.name==='quantity')refreshTotals(form);
   });
   drawer.addEventListener('click',event=>{
     const button=event.target.closest('#order-work-form button[type=button]');
@@ -232,11 +301,10 @@ export function installWorkPicker(drawer){
       setExpanded(button.form,button.getAttribute('aria-expanded')!=='true');
       return;
     }
-    const {workName,workClear,workPeriod,workStep}=button.dataset;
+    const {workName,workClear,workStep}=button.dataset;
     const form=button.form;
     if(workName)chooseWork(button,desktop()&&event.pointerType!=='touch');
     else if(workClear)write(form,workClear,'');
-    else if(workPeriod)write(form,'warranty',workPeriod);
     else if(workStep){
       const units=form.elements.namedItem('quantity').valueAsNumber;
       write(form,'quantity',Number.isInteger(units)?Math.max(1,Math.min(10000,units+Number(workStep))):1);

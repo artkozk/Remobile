@@ -25,17 +25,18 @@ function playStation(n,version='',ru=''){
 }
 
 add('Игровая приставка','Sony',sony,[
-  playStation(4),playStation(4,'Slim','слим'),playStation(4,'Pro','про'),
+  playStation(4),[...playStation(4,'Slim','слим'),'PlayStaytion 4 slim Sony'],playStation(4,'Pro','про'),
   playStation(5),playStation(5,'Slim','слим'),playStation(5,'Pro','про'),
   playStation(3),playStation(3,'Slim','слим'),playStation(3,'Super Slim','супер слим'),
   playStation(2),playStation(2,'Slim','слим'),playStation(1),
+  ['PlayStation One','PS one','пс ван'],
   ['PlayStation Portable','psp','псп','плейстейшн портабл'],
   ['PlayStation Vita','ps vita','пс вита','плейстейшн вита'],
 ]);
 
 add('Геймпад','Sony',sony,[
   ['DualShock 4','ds4','дс4','дуалшок 4','дуалшок пс4','геймпад ps4','геймпад пс4','джойстик ps4','джойстик пс4','ps4 controller','ps4 геймпад','пс4 геймпад'],
-  ['DualSense','ds5','дс5','дуалсенс','дуалсэнс','геймпад ps5','геймпад пс5','джойстик ps5','джойстик пс5','ps5 controller','ps5 геймпад','пс5 геймпад'],
+  ['DualSense','ds5','дс5','дуалсенс','дуалсэнс','геймпад ps5','gamepad ps5','геймпад пс5','джойстик ps5','джойстик пс5','ps5 controller','ps5 геймпад','пс5 геймпад'],
   ['DualSense Edge','дуалсенс эдж','дуалсэнс эдж','дуалсенс edge','ds5 edge'],
   ['DualShock 3','ds3','дс3','дуалшок 3','геймпад ps3','геймпад пс3','ps3 controller'],
   ['DualShock 2','ds2','дс2','дуалшок 2','геймпад ps2','геймпад пс2','ps2 controller'],

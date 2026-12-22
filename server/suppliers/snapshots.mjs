@@ -1,9 +1,10 @@
 import {smart48Scope,smart48Session} from './smart48-session.mjs';
 import {recordSmart48,snapshotTtl,smart48Status} from './smart48-status.mjs';
-import {ACTIVE,SERVICE_TYPES} from '../../public/remobile/shared.js';
+import {ACTIVE} from '../../public/remobile/shared.js';
+import {orderPartComponent} from '../../public/remobile/service-components.js';
 import {deviceCatalog} from '../../public/remobile/device-catalog.js';
 import {describeDevice} from '../../public/remobile/device-types.js';
-import {canonicalDevice,composeSupplierQuery} from './query.mjs';
+import {canonicalDevice,composeSupplierQuery,COMPONENT_SEARCH_TERMS} from './query.mjs';
 import {searchPublicCatalog,SupplierError,SUPPLIERS} from './catalog.mjs';
 import {loadWorkspace} from '../workspace.mjs';
 
@@ -121,16 +122,21 @@ export async function refreshSupplierSnapshots(db,{limit=24,search=searchPublicC
     if(!ACTIVE.includes(order.status)||!order.device)continue;
     const model=nightlyModel(order.device);
     if(!model)continue;
-    const component=typeof order.serviceId==='string'&&Object.hasOwn(SERVICE_TYPES,order.serviceId)?order.serviceId:'';
-    const lookup={model,component};
-    models.set(keyFor(lookup),lookup);
+    // Only catalogue component codes leave this process. Never transmit
+    // service names, notes or custom descriptions in an unattended search.
+    const components=new Set([orderPartComponent(order),...(order.workLines||[]).map(line=>line.component)]);
+    for(const component of components){
+      if(component!==''&&(typeof component!=='string'||!Object.hasOwn(COMPONENT_SEARCH_TERMS,component)))continue;
+      const lookup={model,component};
+      models.set(keyFor(lookup),lookup);
+    }
   }
   const {results}=await db.prepare(`SELECT model,component,MIN(COALESCE(checked_at,0)) AS refreshed,MAX(last_requested_at) AS requested
     FROM remobile_supplier_snapshots GROUP BY model,component ORDER BY refreshed,requested DESC`).all();
   const lastRefresh=new Map(results.map(row=>[keyFor(row),row.refreshed]));
   const active=[...models.values()].sort((a,b)=>(lastRefresh.get(keyFor(a))||0)-(lastRefresh.get(keyFor(b))||0));
   const recent=results.filter(row=>row.requested>=at-rememberFor&&!models.has(keyFor(row))&&
-    (row.component===''||Object.hasOwn(SERVICE_TYPES,row.component))&&nightlyModel(row.model)===row.model);
+    (row.component===''||Object.hasOwn(COMPONENT_SEARCH_TERMS,row.component))&&nightlyModel(row.model)===row.model);
   const lookups=[...active,...recent].slice(0,limit),summary={queries:lookups.length,updated:0,failed:0};
   if(details)summary.suppliers=Object.fromEntries(providers.map(id=>[id,{
     channel:id==='smart48'&&smart48Session?'account':'public',

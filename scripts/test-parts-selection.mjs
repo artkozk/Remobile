@@ -54,7 +54,7 @@ function verifyMetadata(){
 if(!baseline)verifyMetadata();
 if(directory)await mkdir(directory,{recursive:true});
 await testPreview(async origin=>{
-  const browser=await chromium.launch({headless:true,args:['--disable-background-networking','--no-proxy-server']});
+  const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined,headless:true,args:['--disable-background-networking','--no-proxy-server']});
   try{
     for(const [width,height] of [[1440,900],[1280,720],[768,1024],[390,844],[360,800],[320,640]]){
       const size=width+'x'+height;

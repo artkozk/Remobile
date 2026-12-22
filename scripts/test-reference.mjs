@@ -35,7 +35,7 @@ const directory=process.env.VISUAL_DIR;
 if(directory)await mkdir(directory,{recursive:true});
 
 await testPreview(async origin=>{
-  const browser=await chromium.launch({ignoreDefaultArgs:['--hide-scrollbars'],args:['--disable-background-networking','--no-proxy-server']});
+  const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined,ignoreDefaultArgs:['--hide-scrollbars'],args:['--disable-background-networking','--no-proxy-server']});
   try {
     for(const [width,height,scale] of [[1748,859,1.6],[1440,900,1],[1280,720,1],[1280,520,1],[1152,720,1.25],[390,844,1]]){
       const size=width+'x'+height;

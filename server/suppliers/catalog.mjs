@@ -3,6 +3,7 @@ import {parseSmart48Html,decodeHtml} from './smart48-html.mjs';
 import {parseLibertiHtml} from './liberti-html.mjs';
 import {normalizeSupplierQuery,composeSupplierQuery,matchesQueryModel} from './query.mjs';
 import {partService} from '../../public/remobile/shared.js';
+import {componentMatches} from '../../public/remobile/service-components.js';
 
 export {normalizeSupplierQuery,composeSupplierQuery};
 export const SUPPLIERS={smart48:{name:'Smart-48',origin:'https://smart-48.ru'},liberti:{name:'Либерти',origin:'https://liberti.ru'}};
@@ -131,7 +132,7 @@ export async function searchPublicCatalog({query,supplier='all',component='',det
   const results=await Promise.all((supplier==='all'?Object.keys(SUPPLIERS):[supplier]).map(id=>searchSupplier(id,search.searchQuery,{...options,...limits,fresh:!!fresh||!!options.fresh})));
   const suppliers=[],offers=[];
   for(const {offers:all,...meta} of results){
-    const matches=all.filter(p=>(!component||component==='other'||p.serviceId===component)&&matchesQueryModel(search.normalizedQuery,p));
+    const matches=all.filter(p=>(component==='other'||componentMatches(p,component))&&matchesQueryModel(search.normalizedQuery,p));
     suppliers.push({...meta,matchedItems:matches.length});
     for(const offer of matches)offers.push({...offer,query:search.searchQuery});
   }

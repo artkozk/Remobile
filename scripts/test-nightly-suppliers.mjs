@@ -103,6 +103,20 @@ try{
     }
   }
   assert.equal(db.sqlite.prepare("SELECT data FROM remobile_workspaces WHERE id='real'").get().data,workspace);
+  mode='ok';
+  seen.length=0;
+  orders.push({status:'repair',device:'Samsung Galaxy A34',serviceId:'other',workName:'Переклейка стекла дисплея',
+    workLines:[{component:'backGlass',name:marker},{component:'frontGlass'},{component:marker}]});
+  db.sqlite.prepare("UPDATE remobile_workspaces SET data=? WHERE id='real'").run(JSON.stringify({orders}));
+  add.run('samsung a56','cameraGlass',time);
+  const updated=await run();
+  assert.equal(updated.failed,0);
+  for(const supplier of ['smart48','liberti']){
+    const components=model=>seen.filter(item=>item.query===model&&item.supplier===supplier).map(item=>item.component).sort();
+    assert.deepEqual(components('samsung a34'),['backGlass','frontGlass']);
+    assert.deepEqual(components('samsung a56'),['cameraGlass']);
+  }
+  assert.ok(!JSON.stringify(seen).includes(marker));
   assert.equal(externalCalls,0);
 }finally{db.close();}
 console.log('Ночное обновление · кабинет, безопасные модели, раздельные ошибки и сохранение последней цены проверены.');

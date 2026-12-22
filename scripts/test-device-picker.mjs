@@ -5,6 +5,7 @@ import {chromium} from 'playwright-core';
 import {emptyState,executeCommand} from '../server/domain.mjs';
 import {userSession,workspaceResponse,checkCommand} from '../server/self-host/access.mjs';
 import {deviceInputValues} from '../public/remobile/device-suggestions.js';
+import {printMarkup} from '../public/remobile/print.js';
 
 assert.equal(deviceInputValues('Sony','PS4','Геймпад').model,'PS4');
 assert.equal(deviceInputValues('','Sony 4','Игровая приставка').device,'Sony PlayStation 4');
@@ -83,6 +84,167 @@ async function check(width,height){
     }
   }
   const consoleType='Игровая приставка',pad='Геймпад';
+  const field=name=>page.locator('#intake-form [name='+name+']');
+  const work=async label=>field('serviceId').selectOption({label},{force:true});
+  const fault=field('fault'),appearance=field('appearance');
+
+  await intake();
+  for(const name of ['ПС4','Xbox','Asus']){
+    await brand.fill(name);
+    await brand.press('Tab');
+  }
+  await model.fill('Samsung Galaxy A34');
+  await model.press('Tab');
+  await checkValues(['Смартфон','Samsung','A34']);
+  await brand.fill('Asus');
+  await brand.press('Tab');
+  await model.fill('SM-A525F/DS');
+  await model.press('Enter');
+  await checkValues(['Смартфон','Samsung','Galaxy A52 4G (SM-A525F/DS)']);
+
+  // One uninterrupted correction, including a mistaken work selection.
+  await field('customer').fill('Учебная приёмка');
+  await field('deposit').fill('500');
+  assert.equal(await appearance.inputValue(),'Потёртости, царапины');
+  await appearance.fill('');
+  await brand.fill('Xbox');
+  await brand.press('Tab');
+  assert.equal(await type.inputValue(),consoleType);
+  await brand.fill('Asus');
+  await brand.press('Tab');
+  assert.notEqual(await type.inputValue(),consoleType);
+  if(!(await rows.count()))await click(buttons('model'));
+  const asus=await choices();
+  assert.ok(asus.length>1&&asus.every(label=>label.startsWith('Asus ')),JSON.stringify([await type.inputValue(),await brand.inputValue(),await model.inputValue(),asus,errors]));
+  assert.ok(asus.some(label=>label.endsWith('Смартфон'))&&asus.some(label=>label.endsWith('Ноутбук')));
+  assert.ok(asus.includes('Asus Rog Phone 5 · Смартфон'));
+  await pick('Asus Vivobook 15 · Ноутбук');
+  await checkValues(['Ноутбук','Asus','Vivobook 15']);
+  await brand.selectText();
+  await page.keyboard.insertText('ПС');
+  assert.equal(await model.inputValue(),'');
+  assert.ok((await choices()).every(label=>label.startsWith('Sony PlayStation')));
+  await pick('Sony PlayStation 4');
+  await checkValues([consoleType,'Sony','PlayStation 4']);
+  assert.equal(await fault.inputValue(),'');
+  await work('Чистка устройства');
+  assert.equal(await fault.inputValue(),'Требуется чистка');
+  await work('Замена разъёма HDMI');
+  assert.equal(await fault.inputValue(),'Требуется замена разъёма HDMI');
+  await brand.fill('');
+  await checkValues(['Смартфон','','']);
+  assert.equal(await field('serviceId').inputValue(),'');
+  assert.equal(await fault.inputValue(),'');
+  await model.fill('Xbox');
+  await model.press('Tab');
+  assert.equal(await type.inputValue(),consoleType);
+  await model.fill('асус');
+  await pick('Asus Zenbook 14 · Ноутбук');
+  await checkValues(['Ноутбук','Asus','Zenbook 14']);
+  await appearance.press('Tab');
+  assert.equal(await page.evaluate(()=>document.activeElement.name),'fault');
+  assert.ok((await page.locator('#intake-options [role=option]').allTextContents()).includes('Не работает клавиатура'));
+  await fault.fill('Со слов клиента, проверить разъём');
+  await work('Замена клавиатуры');
+  await model.fill('PS4');
+  await model.press('Tab');
+  await checkValues([consoleType,'Sony','PlayStation 4']);
+  assert.equal(await field('serviceId').inputValue(),'');
+  assert.equal(await fault.inputValue(),'Со слов клиента, проверить разъём');
+  assert.equal(await appearance.inputValue(),'');
+  assert.equal(await field('customer').inputValue(),'Учебная приёмка');
+  assert.equal(await field('deposit').inputValue(),'500');
+  assert.equal(revision,0);
+  assert.deepEqual(state.transactions,[]);
+  await brand.fill('noot');
+  await pick('Asus Vivobook 15');
+  await checkValues(['Ноутбук','Asus','Vivobook 15']);
+  await brand.fill('SM-A525F/DS');
+  await brand.press('Tab');
+  await checkValues(['Смартфон','Samsung','Galaxy A52 4G (SM-A525F/DS)']);
+  await brand.fill('A2643');
+  await brand.press('Enter');
+  await checkValues(['Смартфон','Apple','iPhone 13 Pro Max (A2643)']);
+  await brand.fill('Xbox');
+  await pick('Xbox Series S');
+  await brand.fill('Acer');
+  await brand.press('Tab');
+  await checkValues(['Ноутбук','Acer','']);
+  await select(consoleType);
+  await buttons('model').press('Escape');
+  await brand.fill('Asus');
+  assert.equal(await type.inputValue(),consoleType);
+  assert.ok((await choices()).every(label=>label.includes('сменить тип')));
+  await click(rows.filter({hasText:'Asus Zenbook 14'}));
+  await checkValues(['Ноутбук','Asus','Zenbook 14']);
+
+  await intake();
+  for(const field of [brand,model]){
+    for(const text of ['PS','ПС','ps','пс','Плейстейшен']){
+      await field.fill(text);
+      assert.equal(await type.inputValue(),consoleType);
+      const offered=await choices();
+      assert.ok(offered.length>1&&offered.every(label=>label.startsWith('Sony PlayStation')),text);
+      await field.press('Tab');
+      assert.doesNotMatch(await model.inputValue(),/\d/);
+      await field.fill('');
+    }
+    for(const text of ['noot','ноут']){
+      await field.fill(text);
+      assert.equal(await type.inputValue(),'Ноутбук');
+      assert.ok((await choices()).includes('Asus Zenbook 14'));
+      await field.press('Tab');
+      await checkValues(['Ноутбук','','']);
+    }
+  }
+  await model.fill('Другая серия 2026 / регион EU');
+  await model.press('Tab');
+  await brand.fill('PS4');
+  await brand.press('Escape');
+  assert.equal(await model.inputValue(),'Другая серия 2026 / регион EU');
+  await model.fill('');
+  for(const [text,kind,b,m] of [
+    ['PS4 Slim',consoleType,'Sony','PlayStation 4 Slim'],
+    ['ПС4 про',consoleType,'Sony','PlayStation 4 Pro'],
+    ['Xbox Series S',consoleType,'Xbox','Series S'],
+    ['DualShock 4',pad,'Sony','DualShock 4'],['DualSense',pad,'Sony','DualSense'],
+  ]){
+    await brand.fill(text);
+    await brand.press('Tab');
+    await checkValues([kind,b,m]);
+  }
+  await model.fill('PS4');
+  await model.press('Tab');
+  await model.fill('Xbox');
+  await pick('Xbox Series S');
+  await brand.fill('Asus');
+  await pick('Asus Rog Phone 5 · Смартфон');
+  await checkValues(['Смартфон','Asus','Rog Phone 5']);
+  await model.fill('A34');
+  assert.deepEqual(await choices(),['Samsung A34','INOI A34']);
+  await pick('Samsung A34');
+  await checkValues(['Смартфон','Samsung','A34']);
+  await model.fill('A14');
+  assert.deepEqual(await choices(),['Samsung A14','Itel AC12 (A14)']);
+  await model.press('Tab');
+  assert.equal(await model.inputValue(),'A14');
+  await model.fill('SM-A52');
+  assert.ok((await choices()).length>1);
+  await model.press('Tab');
+  assert.equal(await model.inputValue(),'SM-A52');
+  await model.fill('V2443A');
+  assert.equal((await choices()).length,14);
+  await model.press('End');
+  await model.press('ArrowUp');
+  await model.press('Enter');
+  assert.match(await model.inputValue(),/\(V2443A\)$/);
+  await brand.fill('Samsung');
+  await model.fill('Asus Zenbook 14');
+  assert.match(await page.locator('[data-device-conflict]').innerText(),/Asus/);
+  await click(rows.filter({hasText:'сменить марку'}).first());
+  await checkValues(['Ноутбук','Asus','Zenbook 14']);
+  assert.equal(await page.locator('[data-device-conflict]').count(),0);
+
   await intake();
   await click(buttons('brand'));
   await checkMenu(brand,'brand');
@@ -178,10 +340,17 @@ async function check(width,height){
   await act('#order-tab-info');
   assert.equal(state.orders[0].device,'Sony PlayStation 4');
   assert.equal(state.orders[0].deviceType,consoleType);
+  assert.equal(state.orders[0].appearance,'Потёртости, царапины');
+  const receipt=printMarkup(state,state.orders[0],'intake');
+  assert.match(receipt,/Sony PlayStation 4/);
+  assert.match(receipt,/Потёртости, царапины/);
+  assert.doesNotMatch(receipt,/Sony 4/);
   await act('[data-action=order-device-edit]');
   assert.equal(await page.inputValue('#device-edit-device'),'PlayStation 4');
 
   await page.goto(origin+'/remobile/index.html');
+  await page.locator('.order-link').first().waitFor();
+  assert.ok(await page.getByText('Sony PlayStation 4',{exact:true}).count()>0);
   await act('nav [data-page=stock]');
   await act('[data-action=stock-intake]');
   const stock=page.locator('#stock-model');

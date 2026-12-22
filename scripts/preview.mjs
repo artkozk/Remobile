@@ -6,15 +6,17 @@ import {extname} from 'node:path';
 import {Readable} from 'node:stream';
 
 if(!import.meta.main)throw new Error('Тестовый стенд запускается отдельной командой Node.js 24.');
-const host='127.0.0.2',port=process.argv[2]??'12182';
+const host='127.0.0.2',port=process.argv[2]??'12189';
 if(!/^\d{1,5}$/.test(port)||Number(port)>65535||(Number(port)!==0&&Number(port)<1024)||process.argv.length>3){
-  console.error('Укажите один номер локального порта, например 12182.');
+  console.error('Укажите один номер локального порта, например 12189.');
   process.exit(1);
 }
 // This process owns only the synthetic workspace. Drop inherited configuration
 // before importing the service modules, including supplier session constructors.
 process.env={};
-globalThis.fetch=async()=>{throw new Error('Внешняя сеть отключена в тестовой версии.');};
+const {syntheticCatalog,previewPartId}=await import('./preview-suppliers.mjs');
+globalThis.fetch=syntheticCatalog;
+const {searchPublicCatalog}=await import('../server/suppliers/catalog.mjs');
 const {openDatabase}=await import('../server/self-host/database.mjs');
 const {createApplication}=await import('../server/self-host/index.mjs');
 const {passwordHash}=await import('../server/self-host/auth.mjs');
@@ -124,11 +126,17 @@ async function api(req,url){
     payload=await body();
     const command=payload?.command;
     if(!commands.has(command?.type))return disabled();
-    // Disallow live quotes, including in a combined intake or edit.
+    // Only the fixed examples are resolvable in the isolated process.
     const selection=command.type==='order.addPart'?command.payload:command.payload?.selection;
-    if(selection&&!['stock','receive','catalog'].includes(selection.source))return disabled();
+    if(selection&&!['stock','receive','catalog'].includes(selection.source)
+      &&!(selection.source==='supplier'&&previewPartId(selection.partId)))return disabled();
   }else if(method==='GET'&&path==='/api/suppliers'){
-    return json({offers:[],suppliers:[]});
+    const q=url.searchParams.get('q')||'';
+    if(!/\b(?:a34|a56|s26|iphone 13 pro max)\b/i.test(q))return json({offers:[],suppliers:[]});
+    const result=await searchPublicCatalog({query:q,supplier:url.searchParams.get('supplier')||'all',
+      component:url.searchParams.get('component')||'',detail:url.searchParams.get('detail')||''});
+    return json({...result,warnings:['Учебные цены и остатки'],offers:result.offers.map(({productUrl,...offer})=>
+      ({...offer,priceScope:'Учебная цена',stockScope:'Учебный остаток'}))});
   }else if(method==='GET'&&path==='/api/suppliers/smart48/status'){
     return shift.roles.get('owner')===req.headers['x-preview-session']?json({channel:'public',status:'unavailable'}):disabled();
   }else if(method!=='GET'||!reads.has(path))return disabled();

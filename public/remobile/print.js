@@ -27,7 +27,7 @@ export const receiptLogo=`<svg class="receipt-logo" role="img" aria-label="Remob
 
 function orderLines(o){
   const detail=(o.parts||[]).filter(p=>o.status==='issued'?p.status==='consumed':!['pending','released','needs-stock'].includes(p.status));
-  const works=orderWorkItems(o);
+  const works=orderWorkItems(o,detail);
   // The imported aggregate has no public line breakdown. Never print raw archive notes.
   if((o.legacy||o.importSource==='LiveSklad')&&works[0]?.name==='Стоимость по архиву'&&o.workName===works[0].name)
     works[0]={...works[0],name:'Ремонт'};

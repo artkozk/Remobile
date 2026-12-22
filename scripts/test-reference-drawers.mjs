@@ -12,7 +12,7 @@ const profiles=[
   [560,800,true],[390,844,true],[360,800,true],[320,640,true],
 ];
 await testPreview(async origin=>{
-  const browser=await chromium.launch({headless:true,args:['--disable-background-networking','--no-proxy-server']});
+  const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined,headless:true,args:['--disable-background-networking','--no-proxy-server']});
   try{
     for(const [width,height,mobile=false] of profiles){
       const size=width+'x'+height;
@@ -57,7 +57,8 @@ await testPreview(async origin=>{
       const status=await measure('.order-stage .choice-trigger'),label=await measure('.order-stage .choice-trigger > span:first-child');
       assert.ok(Math.abs((label[0]+label[2]/2)-(status[0]+status[2]/2))<=1,size+' status off centre');
       assert.ok(Math.abs((label[1]+label[3]/2)-(status[1]+status[3]/2))<=1,size+' status baseline');
-      assert.ok(tabs[3]>=(width<=680?44:35),size+' tab height');
+      if(width>=1060)assert.equal(tabs[3],30,size+' desktop tabs per order card sample');
+      else assert.ok(tabs[3]>=(width<=680?44:35),size+' tab height');
       if(width>=1280)assert.equal((await measure('.order-items-table thead'))[3],36,size+' items header');
       if(width>=1440)assert.equal((await measure('.order-history'))[2],320,size+' history column');
       if(width>=1280||width===390||width===360)await reachable('.order-amount-due');
@@ -100,7 +101,10 @@ await testPreview(async origin=>{
       const phone=await measure('#intake-form [name=phone]');
       if(width>=768)assert.equal(phone[1],name[1],size+' two columns');
       if(mobile)assert.ok(phone[1]>name[1]+name[3],size+' stacked fields');
-      await reachable('#intake-form [name=customer]:focus');
+      await reachable('#intake-form [name=customer]');
+      // Narrow views intentionally wait for a tap before keyboard focus.
+      assert.equal(await page.locator('#intake-form [name=customer]:focus').count(),
+        !mobile&&width>640?1:0,size+' initial customer focus');
       await reachable('[form=intake-form]');
       await page.locator('#intake-form [name=deposit]').fill('1500');
       await page.locator('#intake-form .intake-more summary').click();

@@ -97,6 +97,8 @@ assert.equal(canonicalDevice('SM-A525F'),'samsung a52 4g');
 assert.equal(canonicalDevice('СМ-А526В'),'samsung a52 5g');
 assert.equal(canonicalDevice('SM-A528B'),'samsung a52s 5g');
 assert.equal(canonicalDevice('OPPO A52'),'oppo a52');
+assert.equal(canonicalDevice('Asus ROG Phone 5'),'asus rog phone 5');
+assert.equal(canonicalDevice('Nothing Phone 2a'),'nothing phone 2 a');
 assert.equal(canonicalDevice('ыфьыгтп ы25 гдекф'),'samsung s25 ultra');
 assert.equal(canonicalDevice('cfvceyu c25 ekmnhf'),'samsung s25 ultra');
 assert.equal(matchesSamsungVariant('samsung a52 4g','Samsung A52 5G',''),false);
@@ -119,6 +121,7 @@ async function checkDrawerOptions(page,model,chosen){
       const area=input.closest('.drawer-content').getBoundingClientRect();
       const rows=[...list.children].filter(row=>row.offsetTop<list.clientHeight);
       return {
+        bounds:[menu.top,menu.bottom,menu.width,area.top,area.bottom,field.top,field.bottom],
         above:menu.bottom<=field.top,below:menu.top>=field.bottom,
         fits:menu.top>=area.top&&menu.bottom<=area.bottom&&Math.abs(menu.width-input.offsetWidth)<1,
         full:rows.length>0&&rows.every(row=>row.offsetHeight>=44&&row.offsetTop+row.offsetHeight<=list.clientHeight),
@@ -136,14 +139,18 @@ async function checkDrawerOptions(page,model,chosen){
     if(output)await page.screenshot({path:join(output,'models-'+width+'.png')});
   }
   // Moving the input towards the top must move the same open list below it.
-  await model.evaluate(input=>{input.closest('.drawer-content').scrollTop=360;});
+  const start=await model.evaluate(input=>{
+    const area=input.closest('.drawer-content'),start=area.scrollTop;
+    area.scrollTop+=input.getBoundingClientRect().top-area.getBoundingClientRect().top-50;
+    return start;
+  });
   await check(false);
-  await model.evaluate(input=>{input.closest('.drawer-content').scrollTop=0;});
+  await model.evaluate((input,top)=>{input.closest('.drawer-content').scrollTop=top;},start);
   // Use screen coordinates. Locator.tap() would scroll hidden options into view.
   const [x,y]=await check(true);
   await page.touchscreen.tap(x,y);
 }
-async function open(browser,width){
+async function open(browser,width,delayedCase=''){
   const mobile=width<600;
   const page=await browser.newPage({viewport:{width,height:mobile?760:900},isMobile:mobile,
     hasTouch:mobile,locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
@@ -180,6 +187,28 @@ async function open(browser,width){
   const field=name=>page.locator('#intake-form [name='+name+']');
   const brand=field('brand'),model=field('device'),type=field('deviceType');
   const options=page.locator('.device-options:visible [role=option]');
+  if(delayedCase){
+    if(delayedCase==='replace'){
+      await model.fill('VOG-L29');
+      await model.press('Tab');
+      await brand.fill('Xbox');
+      await brand.fill('');
+    }else{
+      await brand.fill('A2643');
+      await brand.press('Tab');
+    }
+    pending.resolve();
+    await page.evaluate(async ()=>(await import('/remobile/model-codes.js')).loadModelCodes());
+    if(delayedCase==='replace'){
+      assert.equal(await brand.inputValue(),'');
+      assert.equal(await model.inputValue(),'VOG-L29');
+      assert.equal(await type.inputValue(),'Смартфон');
+    }else{
+      assert.equal(await brand.inputValue(),'Apple');
+      assert.equal(await model.inputValue(),'iPhone 13 Pro Max (A2643)');
+    }
+    return page.close();
+  }
   await brand.pressSequentially('smsun');
   assert.deepEqual(await options.allTextContents(),['Samsung']);
   assert.notEqual(await options.first().getAttribute('data-tab-choice'),null);
@@ -195,7 +224,7 @@ async function open(browser,width){
     await model.fill('VOG-L29');
     await model.press('Tab');
     assert.equal(await model.inputValue(),'VOG-L29');
-    assert.equal(await page.evaluate(()=>document.activeElement.name),'fault');
+    assert.equal(await page.evaluate(()=>document.activeElement.name),'color');
     pending.resolve();
     await page.waitForFunction(()=>document.querySelector('[name=device]').value==='P30 Pro (VOG-L29)');
     assert.equal(await brand.inputValue(),'Huawei');
@@ -339,6 +368,8 @@ async function open(browser,width){
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||undefined,headless:true,
   args:['--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
 try{
+  await open(browser,1366,'replace');
+  await open(browser,1366,'brand');
   await open(browser,1366);
   await open(browser,390);
   assert.deepEqual(errors,[]);

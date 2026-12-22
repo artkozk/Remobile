@@ -99,7 +99,7 @@ try{
     api.chooseIntakePart(form,'stock:aftermarket');
     return [api.selectedIntakePart(form),form.elements.repairTotalKopeks.value];
   });
-  assert.deepEqual(chosen,[{source:'stock',partId:copy.id},String(estimateRepair({device:model,part:stock[0],source:'stock'}).repairKopeks/100)]);
+  assert.deepEqual(chosen,[{source:'stock',partId:copy.id,component:'battery'},String(estimateRepair({device:model,part:stock[0],source:'stock'}).repairKopeks/100)]);
   const free=await page.evaluate(async({state,orig})=>{
     const api=await import('/linked-stock.js');
     api.stopIntakeRecommendations();

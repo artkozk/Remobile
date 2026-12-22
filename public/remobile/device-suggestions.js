@@ -2,8 +2,9 @@ import {adaptiveScore} from './adaptive-search.js';
 import {brandSpellings,canonicalDevice,deviceBrandMatches,deviceSearchVariants,exactDeviceBrand,keyboardVariants,
   normalizeSupplierQuery,oneEdit,transliterateDeviceWord} from './device-model.js';
 import {deviceCatalog} from './device-catalog.js';
+import {serviceBrands} from './service-devices.js';
 import {gaming,gameType,deviceExamples,serviceChoices,serviceIdentity,serviceMaker} from './service-lookup.js';
-import {describeDevice,inferPartDeviceType,serviceOptions} from './device-types.js';
+import {describeDevice,deviceTypes,inferPartDeviceType,serviceOptions} from './device-types.js';
 import {findModelCodes,loadModelCodes,modelVocabulary} from './model-codes.js';
 
 const brands={
@@ -97,21 +98,45 @@ function modelText(input){
 }
 
 const known=deviceCatalog.flatMap(entry=>{
+  // The second BV9300 row explicitly records its type with inverted fields.
+  if(entry.brand==='BV9300'&&entry.models.length===1&&entry.models[0]==='Blackview'){
+    entry={type:entry.type,brand:'Blackview',models:['BV9300']};
+  }
   // The legacy vocabulary includes inverted brands and PS4 as a controller.
   // Never feed those rows to spelling correction or exact device matching.
   if(gaming(entry.type)||/^(?:sony playstation|playstaytion|xbox)/i.test(entry.brand))return [];
   const brand=canonicalBrand(entry.brand);
   if(!brand)return [];
   return entry.models.filter(model=>brand!=='Sony'||!/^playstation|^ps\d|^dual/i.test(model)).map(model=>{
+    // Older entries put a TECNO family in the make. Preserve it when moving
+    // from "Tecno Spark" + "5" to a canonical brand and full model.
+    const series=/^tecno (spark|camon|go)$/i.exec(entry.brand)?.[1];
+    if(series&&!model.toLowerCase().startsWith(series.toLowerCase()+' '))model=series+' '+model;
     const value=describeDevice(brand,model);
     const type=entry.type==='Телефон'?'Смартфон':entry.type==='Другое'?(inferPartDeviceType({model:value})||entry.type):entry.type;
     const code=identity(value);
-    const display=code.startsWith('iphone ')?label(code):value
+    const display=brand==='Apple'&&code.startsWith('iphone ')&&modelText(label(code))===modelText(value)?label(code):value
       .replace(/(^|\s)([амс])(?=\d)/gi,(_,gap,letter)=>gap+({а:'A',м:'M',с:'C'})[letter.toLowerCase()])
       .replace(/\b([samf])(?=\d)/gi,letter=>letter.toUpperCase());
     return {brand,type,value:display,code,model:identity(withoutBrand(display,brand)),text:modelText(display)};
   });
 });
+
+// The curated service list has Asus laptops, while the local catalog also has
+// Asus phones. Never treat a manufacturer's first matching row as its type.
+const brandTypes=new Map();
+for(const {brand,type} of [...serviceBrands,...known]){
+  if(!deviceTypes.includes(type)||type==='Другое')continue;
+  if(!brandTypes.has(brand))brandTypes.set(brand,new Set());
+  brandTypes.get(brand).add(type);
+}
+const notebook=value=>keyboardVariants(value).some(text=>/^(?:noot|nout|ноут|ноутбук|notebook|laptop)$/i.test(text));
+function makerInfo(value){
+  const brand=serviceMaker(value)||canonicalBrand(value);
+  const types=brandTypes.get(brand);
+  const family=gameType(value)||(notebook(value)?'Ноутбук':exactDeviceBrand(value)==='iphone'?'Смартфон':'');
+  return {brand,types,type:family||(types?.size===1?[...types][0]:'')};
+}
 
 // Group once by the exact sequence of numbers. A spelling fix can never
 // change 4G to 5G, remove memory size, or silently pick a hardware code.
@@ -323,25 +348,69 @@ function familyName(input){
   return {brand,type,model,label:describeDevice(brand,model)};
 }
 
-function modelChoices(value,brand='',type=''){
-  const input=value.trim();
+// These historical spellings specify both a maker and a model. Reuse
+// the normal catalogue lookup. Never reverse a customer's arbitrary text.
+const historicSpellings=new Map([
+  ['bv9300 blackview','Blackview BV9300'],
+  ['s21 fe samsung','Samsung S21 FE'],
+  ['note 12 4g redmi','Redmi Note 12 4G'],
+]);
+export function modelChoices(value,brand='',type=''){
+  const input=historicSpellings.get(value.trim().toLowerCase())||value.trim();
   const curated=serviceIdentity(input,brand,type);
   if(curated)return {exact:true,items:[curated]};
   if(gaming(type))return {items:[]};
   // The supplier lookup strips parenthesised notes and codes. It must not
   // turn a saved model into a shorter suggestion on blur or Tab.
+  const suffix=/\s+\(([a-z0-9._/-]{3,30})\)$/i.exec(input);
+  if(suffix){
+    // A year in parentheses can be part of the actual catalogue name.
+    // Do not strip arbitrary parentheses or a revision from the label.
+    if(/^20\d\d$/.test(suffix[1])){
+      const literal=known.filter(row=>(!brand||row.brand===brand)&&row.value.toLowerCase()===input.toLowerCase());
+      if(literal.length===1){
+        const {brand:maker,value:label,type:category}=literal[0];
+        return {exact:true,items:[{brand:maker,type:category,model:withoutBrand(label,maker),label}]};
+      }
+    }
+    const subBrand=/^xiaomi\s+(redmi|poco)\s+/i.exec(input);
+    if(subBrand&&(!brand||brand.toLowerCase()==='xiaomi')){
+      const code=findModelCodes(suffix[1]);
+      const row=code.items[0];
+      if(code.exact&&code.items.length===1&&row.code&&('xiaomi '+row.label).toLowerCase()===input.toLowerCase()){
+        return {exact:true,items:[{...row,brand:'Xiaomi',model:row.label,label:'Xiaomi '+row.label}]};
+      }
+    }
+    const found=findModelCodes(suffix[1],brand);
+    if(found.exact){
+      const exact=found.items.filter(row=>row.code&&[row.label,row.model].some(text=>text.toLowerCase()===input.toLowerCase()));
+      if(exact.length===1)return {exact:true,items:exact};
+    }
+  }
   if(input.length<2||input.length>150||/[()]/.test(input))return {items:[]};
   const selected=canonicalBrand(brand)||brand;
-  const local=[...(byName.get(modelText(input))?.values()||[])].filter(item=>!selected||item.brand===selected);
+  const text=modelText(input).replace(/^one plus /,'oneplus ');
+  let local=[...(byName.get(text)?.values()||[])].filter(item=>!selected||item.brand===selected);
+  // A full name can also appear as a suffix of another maker's model
+  // (Redmi 12 and Xiaomi Redmi 12). Prefer the explicitly named brand.
+  const maker=!selected&&local.length&&splitDeviceInput(input).brand;
+  const named=maker&&local.some(item=>item.brand===maker);
+  if(named)local=local.filter(item=>item.brand===maker);
   const codes=findModelCodes(input,selected);
-  if(codes.exact&&codes.items[0]?.code&&(!local.length||/^(sm|см|ыь)/i.test(input)))return codes;
+  if(codes.exact&&codes.items[0]?.code){
+    // A14 is both a Samsung model and an Itel hardware code. A known code of
+    // the same maker takes precedence over a catalog row repeating the code.
+    const other=local.filter(item=>!codes.items.some(row=>row.brand===item.brand));
+    if(!other.length||/^(sm|см|ыь)/i.test(input))return codes;
+    return {exact:true,items:[...other,...codes.items]};
+  }
   const family=familyName(input);
   if(family&&(!selected||family.brand===selected)){
     const match=local.find(item=>item.brand===family.brand&&item.type===family.type);
     return {exact:true,items:[match||family]};
   }
   if(local.length){
-    if(codes.exact&&!codes.items[0]?.code){
+    if(!named&&codes.exact&&!codes.items[0]?.code){
       for(const row of codes.items)if(!local.some(item=>item.brand.toLowerCase()===row.brand.toLowerCase()))local.push(row);
     }
     return {exact:true,items:local};
@@ -382,6 +451,15 @@ function emptyChoices({kind,brand,type}){
 
 function suggestionItems(input,state,options){
   if(!input.trim())return emptyChoices(options);
+  if(options.kind==='brand'){
+    const model=serviceIdentity(input,'',options.type);
+    if(model)return [{...model,service:true,exact:true}];
+    const {exact,items}=modelChoices(input);
+    if(exact&&items.some(row=>row.code)){
+      return items.map(row=>({...row,exact:true,ambiguous:items.length>1}));
+    }
+    if(!exact&&/^(sm|см|ыь)[-\s]*[a-zа-я]\d/i.test(input)&&items.length)return items;
+  }
   const curated=serviceChoices(input,options);
   if(curated)return curated;
   if(options.kind==='brand'){
@@ -405,7 +483,9 @@ function suggestionItems(input,state,options){
       if(fixes.length)return fixes;
     }
     if(items.length&&(exact||/^(sm|см|ыь)[-\s]*[a-zа-я0-9]*/i.test(input))){
-      return items.slice(0,7).map(item=>({...item,exact,ambiguous:items.length>1}));
+      // Some hardware codes genuinely have more than seven matches.
+      // Limit prefix results only, so every exact candidate can be chosen.
+      return (exact?items:items.slice(0,7)).map(item=>({...item,exact,ambiguous:items.length>1}));
     }
     const suggestions=catalogSuggestions(input.trim(),state,options.brand,options.type).map(value=>({label:value}));
     return [...suggestions,...items].slice(0,7);
@@ -419,7 +499,7 @@ export function installDeviceSuggestions(getState){
   const selector='input[data-device-suggest]';
   const automatic=new WeakMap(),manualTypes=new WeakSet(),autofilling=new WeakSet();
   const opener=input=>input?.parentElement?.querySelector('[data-device-open]');
-  const choiceModels=new WeakMap();
+  const choiceModels=new WeakMap(),inferredTypes=new WeakSet();
   const revisions=new WeakMap();
   let ready=false;
   function selectedBrand(input){
@@ -431,21 +511,43 @@ export function installDeviceSuggestions(getState){
     const saved=type&&input.form.id!=='intake-form'&&gaming(type.value)&&type.selectedOptions[0]?.defaultSelected;
     return type&&(saved||manualTypes.has(type))?type.value:'';
   }
+  // A fully typed identity in the new-order model field supersedes a
+  // previously recognised maker. A short suffix such as A34 cannot do so.
+  // Saved orders and hand-written makes require explicit confirmation.
+  function replacementModel(input){
+    if(input.form?.id!=='intake-form'||input.dataset.deviceSuggest!=='model')return null;
+    const current=selectedBrand(input);
+    if(!current)return null;
+    const old=makerInfo(current).brand;
+    if(!old)return null;
+    const item=identifyDevice(input.value);
+    if(!item||item.brand===old||!item.model)return null;
+    const type=fixedType(input);
+    if(type&&type!=='Другое'&&item.type!==type)return null;
+    const entered=splitDeviceInput(input.value);
+    if(!item.code&&(!entered.model||entered.brand!==item.brand))return null;
+    return {...item,changeBrand:true,explicit:true,exact:true,label:item.label+' · сменить марку'};
+  }
   function infer(input){
     const brand=selectedBrand(input),typed=fixedType(input);
     const item=identifyDevice(input.value,brand,typed);
     if(item)return item;
-    const type=typed||gameType(input.value);
-    const maker=gaming(type)&&serviceMaker(input.value,type);
-    return maker?{brand:maker,type}:null;
+    const info=makerInfo(input.value);
+    return info.brand?{brand:info.brand,type:typed||info.type}:null;
   }
-  function setType(form,value){
+  function setType(form,value,confirmed=false){
     const type=form?.elements.namedItem('deviceType');
-    if(!type||!value||value==='Другое'||type.value===value||fixedType(type))return;
+    if(!type||(!confirmed&&fixedType(type)))return;
+    // Dropping a previous inference is only allowed in a new draft. In a saved
+    // order an unfamiliar value must never reset the original type to a phone.
+    if((!value||value==='Другое')&&inferredTypes.has(type)&&form.id==='intake-form')value='Смартфон';
+    if(!value||value==='Другое'||type.value===value)return;
     const service=form.elements.namedItem('serviceId')?.value;
-    if(service&&!serviceOptions(value).some(([id])=>id===service))return;
+    if(form.id!=='intake-form'&&service&&!serviceOptions(value).some(([id])=>id===service))return;
     if(![...type.options].some(option=>option.value===value))return;
     type.value=value;
+    if(confirmed)manualTypes.add(type);
+    else inferredTypes.add(type);
     autofilling.add(type);
     type.dispatchEvent(new Event('change',{bubbles:true}));
     autofilling.delete(type);
@@ -455,6 +557,7 @@ export function installDeviceSuggestions(getState){
     if(!brand||!type||input===brand)return;
     if(!item||!item.brand){
       if(automatic.has(brand)&&!/[()]/.test(input.value)){brand.value='';automatic.delete(brand);}
+      if(!/[()]/.test(input.value))setType(form,makerInfo(input.value).type||makerInfo(brand.value).type);
       return;
     }
     if(!brand.value||automatic.has(brand)){
@@ -462,9 +565,9 @@ export function installDeviceSuggestions(getState){
     }else if((canonicalBrand(brand.value)||brand.value).toLowerCase()!==(canonicalBrand(item.brand)||item.brand).toLowerCase())return;
     if(complete&&item.model){
       input.value=item.model;
-      choiceModels.set(input,{type:item.type,value:input.value});
+      choiceModels.set(input,{brand:item.brand,type:item.type,value:input.value});
     }
-    setType(form,item.type);
+    setType(form,item.type,item.changeType);
   }
   document.addEventListener('change',event=>{
     const type=event.target;
@@ -473,6 +576,8 @@ export function installDeviceSuggestions(getState){
     if(!brand?.matches(selector)||!model?.matches(selector))return;
     [brand.placeholder,model.placeholder]=deviceExamples(type.value);
     if(autofilling.has(type))return;
+    revisions.delete(type.form);
+    inferredTypes.delete(type);
     manualTypes.add(type);
     const previous=choiceModels.get(model);
     if(previous&&previous.type!==type.value&&previous.value===model.value){
@@ -490,12 +595,33 @@ export function installDeviceSuggestions(getState){
       update(model,true,'type');
     }
   });
+  function updateBrand(input){
+    const form=input.form,model=form?.elements.namedItem('device');
+    const previous=choiceModels.get(model);
+    const info=makerInfo(input.value);
+    if(previous&&previous.brand!==info.brand&&model.value===previous.value){
+      model.value='';
+      choiceModels.delete(model);
+      dismissed.delete(model);
+    }
+    if(!previous||previous.brand!==info.brand)setType(form,info.type);
+  }
+  function chooseFromBrand(input,row){
+    const model=input.form.elements.namedItem('device');
+    input.value=row.brand;
+    model.value=row.model;
+    automatic.set(input,row.brand);
+    choiceModels.set(model,{brand:row.brand,type:row.type,value:row.model});
+    setType(input.form,row.type,row.changeType);
+  }
   function lookup(input){
-    const version=(revisions.get(input)||0)+1;
-    revisions.set(input,version);
+    // Both text boxes and the type belong to one draft. A late code lookup
+    // for the previous model must not restore it after a change of maker.
+    const owner=input.form||input,version={};
+    revisions.set(owner,version);
     if(input.dataset.deviceSuggest==='brand'){
       automatic.delete(input);
-      setType(input.form,gameType(input.value));
+      updateBrand(input);
     }else if(input.dataset.deviceSuggest!=='stock'){
       choiceModels.delete(input);
       applyIdentity(input,infer(input));
@@ -506,9 +632,17 @@ export function installDeviceSuggestions(getState){
     const value=input.value;
     loadModelCodes().then(()=>{
       ready=true;
-      if(!input.isConnected||input.value!==value||dismissed.get(input)===value||revisions.get(input)!==version)return;
+      if(!input.isConnected||input.value!==value||dismissed.get(input)===value||revisions.get(owner)!==version)return;
       if(input.dataset.deviceSuggest!=='model'){
         if(document.activeElement===input&&!(current===input&&active>=0))update(input);
+        else if(document.activeElement!==input&&input.dataset.deviceSuggest==='brand'&&!input.form.elements.namedItem('device')?.value){
+          const item=identifyDevice(value);
+          if(item?.code&&(!fixedType(input)||fixedType(input)===item.type)){
+            chooseFromBrand(input,item);
+            close();
+            commit(input);
+          }
+        }
         return;
       }
       const item=infer(input);
@@ -537,7 +671,10 @@ export function installDeviceSuggestions(getState){
     const fieldTop=current.closest('label')?.getBoundingClientRect().top??box.top;
     const above=fieldTop-top-8,below=bottom-box.bottom-8;
     list.style.maxBlockSize='';
-    const flip=below<list.offsetHeight&&above>below;
+    // When the gaming list opens after changing type, leave the following
+    // inspection fields reachable even if the exact generation is unknown.
+    const browse=current.name==='device'&&!current.value&&document.activeElement===opener(current);
+    const flip=below<list.offsetHeight&&above>below||browse&&above>=Math.min(180,list.offsetHeight);
     list.classList.toggle('device-options-above',flip);
     list.style.setProperty('--device-label-height',(box.top-fieldTop)+'px');
     const limit=Math.min(list.offsetHeight,Math.floor(flip?above:below));
@@ -557,8 +694,23 @@ export function installDeviceSuggestions(getState){
   document.addEventListener('scroll',event=>{
     if(current&&event.target===current.closest('.drawer-content'))placeOptions();
   },true);
-  window.addEventListener('resize',placeOptions);
-  window.visualViewport?.addEventListener('resize',placeOptions);
+  function resizeOptions(){
+    // The creation footer may wrap onto two lines on a small phone. On
+    // resize only, keep the field above it before placing the open menu.
+    // Ordinary scrolling must still close a menu that leaves the viewport.
+    const area=current?.closest('.drawer-content');
+    if(area&&(document.activeElement===current||document.activeElement===opener(current))){
+      const bounds=area.getBoundingClientRect(),box=current.getBoundingClientRect();
+      const view=window.visualViewport;
+      const top=Math.max(bounds.top,view?.offsetTop||0)+4;
+      const bottom=Math.min(bounds.bottom,view?view.offsetTop+view.height:innerHeight)-4;
+      if(box.bottom>bottom)area.scrollTop+=box.bottom-bottom;
+      else if(box.top<top)area.scrollTop-=top-box.top;
+    }
+    placeOptions();
+  }
+  window.addEventListener('resize',resizeOptions);
+  window.visualViewport?.addEventListener('resize',resizeOptions);
   window.visualViewport?.addEventListener('scroll',placeOptions);
   function close(){
     const list=listFor(current);
@@ -567,6 +719,36 @@ export function installDeviceSuggestions(getState){
     current?.setAttribute('aria-expanded','false');
     current?.removeAttribute('aria-activedescendant');
     current=null;items=[];active=-1;
+  }
+  function familyOptions(input,query,browse){
+    const kind=input.dataset.deviceSuggest;
+    if(kind==='stock'||browse==='type'||!query&&kind==='brand')return null;
+    const maker=input.form?.elements.namedItem('brand')?.value.trim();
+    const fixed=fixedType(input),text=query||maker;
+    if(!text)return null;
+    const info=makerInfo(text);
+    if(notebook(text)){
+      const selected=kind==='model'&&query?selectedBrand(input):'';
+      const rows=emptyChoices({kind:'model',type:'Ноутбук',brand:selected});
+      return rows.map(row=>({...row,service:true}));
+    }
+    if(!info.types||gameType(text)||exactDeviceBrand(text)==='iphone')return null;
+    if(fixed&&info.types.has(fixed)&&!query)return null;
+    const type=input.form?.elements.namedItem('deviceType');
+    if(!query&&inferredTypes.has(type)&&gaming(type.value)&&info.types.has(type.value))return null;
+    // With an unfixed type offer one model of each kind first. Do not mix
+    // brands or promote an arbitrary generation when leaving the field.
+    const types=fixed&&info.types.has(fixed)?[fixed]:[...info.types];
+    if(types.length===1&&!fixed&&!query)return null;
+    const first=[],more=[];
+    for(const type of types){
+      const rows=emptyChoices({kind:'model',brand:info.brand,type});
+      rows.forEach((row,index)=>{
+        const label=row.label+(types.length>1?' · '+type:'');
+        (index?more:first).push({...row,label,service:true});
+      });
+    }
+    return first.length?first.concat(more):null;
   }
   function update(input,requested=false,browse=false){
     const list=listFor(input);
@@ -578,7 +760,22 @@ export function installDeviceSuggestions(getState){
     const maker=form?.elements.namedItem('brand')?.value.trim();
     const group=!query?type:fixedType(input)||gameType(query);
     const brand=kind==='brand'||kind==='stock'?'':!query?maker||'':selectedBrand(input);
-    let values=suggestionItems(query,getState(),{kind,brand,type:group});
+    const replacement=query&&replacementModel(input);
+    let values=replacement?[replacement]:familyOptions(input,query,browse)??suggestionItems(query,getState(),{kind,brand,type:group});
+    const fixed=fixedType(input);
+    if((brand||fixed)&&kind!=='stock'&&query&&!values.length){
+      const other=identifyDevice(query);
+      if(other&&(brand&&other.brand!==brand||fixed&&fixed!=='Другое'&&other.type!==fixed))values=[other];
+    }
+    if(kind!=='stock')values=values.map(row=>{
+      if(fixed&&fixed!=='Другое'&&row.type&&row.type!==fixed){
+        row={...row,changeType:true,label:row.label+' · сменить тип на «'+row.type+'»'};
+      }
+      if(kind==='model'&&row.brand&&brand&&!row.changeBrand&&row.brand!==(canonicalBrand(brand)||serviceMaker(brand)||brand)){
+        row={...row,changeBrand:true,label:row.label+' · сменить марку'};
+      }
+      return row;
+    });
     // A manually entered maker can belong to the previous device type.
     // Keep both fields intact until a different maker is explicitly accepted.
     if(brand&&gaming(group)&&(!values.length||browse==='type')){
@@ -622,7 +819,8 @@ export function installDeviceSuggestions(getState){
   function canComplete(input){
     if(!edited.has(input))return false;
     const first=items[0],brand=input.form?.elements.namedItem('brand')?.value?.trim()||'';
-    if(!input.value.trim()||first.changeModel||first.changeBrand||first.ambiguous||first.code&&!first.exact)return false;
+    if(!input.value.trim()||first.changeModel||first.changeBrand&&!first.explicit||first.changeType||first.ambiguous||first.code&&!first.exact)return false;
+    if(items.length>1&&!first.exact)return false;
     if(first.service)return first.exact===true;
     if(first.correction)return items.length===1;
     if(first.exact)return true;
@@ -640,6 +838,7 @@ export function installDeviceSuggestions(getState){
     return Boolean(key&&(label.startsWith(key)||!brand&&deviceBrandMatches(input.value).length===1));
   }
   function commit(input){
+    revisions.delete(input.form||input);
     edited.delete(input);
     dismissed.set(input,input.value);
     input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -648,11 +847,28 @@ export function installDeviceSuggestions(getState){
     if(!edited.delete(input)||input.dataset.deviceSuggest==='stock'||dismissed.get(input)===input.value||!input.form)return;
     const brand=input.form.elements.namedItem('brand');
     if(!brand)return;
+    if(notebook(input.value)&&input.form.elements.namedItem('deviceType')?.value==='Ноутбук'){
+      input.value='';
+      commit(input);
+      return;
+    }
     if(input===brand){
+      const selected=serviceIdentity(input.value,'',fixedType(input));
+      const model=input.form.elements.namedItem('device');
+      if(selected&&model&&!model.value.trim()){
+        chooseFromBrand(input,selected);
+        commit(input);
+        return;
+      }
       const exact=serviceMaker(input.value,fixedType(input))||canonicalBrand(input.value);
       if(exact&&exact!==input.value){input.value=exact;commit(input);}
     }else if(input.value){
-      const item=infer(input);
+      const replacement=replacementModel(input);
+      if(replacement){
+        brand.value=replacement.brand;
+        automatic.set(brand,replacement.brand);
+      }
+      const item=replacement||infer(input);
       if(item?.model){applyIdentity(input,item,true);commit(input);return;}
       const values=deviceInputValues(brand.value,input.value,input.form.elements.namedItem('deviceType')?.value);
       if(values.brand&&values.model&&values.model!==input.value){
@@ -670,12 +886,8 @@ export function installDeviceSuggestions(getState){
       input.value=chosen.brand||chosen.label;
       automatic.delete(input);
       const model=input.form?.elements.namedItem('device');
-      if(chosen.model&&model){
-        model.value=chosen.model;
-        automatic.set(input,chosen.brand);
-        choiceModels.set(model,{type:chosen.type,value:chosen.model});
-        setType(input.form,chosen.type);
-      }
+      if(chosen.model&&model)chooseFromBrand(input,chosen);
+      else updateBrand(input);
     }else if(brand){
       const item=chosen.brand?chosen:identifyDevice(chosen.label,selectedBrand(input),fixedType(input));
       if(chosen.changeBrand){
@@ -693,10 +905,42 @@ export function installDeviceSuggestions(getState){
     if(!ready)void loadModelCodes();
     if(!event.target.value||dismissed.get(event.target)!==event.target.value)update(event.target);
   });
+  // Describe conflicts only for known identities. A custom device or a
+  // manually recorded revision can still be accepted without a catalog row.
+  function showConflict(form){
+    const model=form?.elements.namedItem('device'),type=form?.elements.namedItem('deviceType');
+    const maker=form?.elements.namedItem('brand');
+    if(!model||!type||!maker)return;
+    const {brand,types}=makerInfo(maker.value);
+    const item=identifyDevice(model.value);
+    const kind=type.value,known=kind&&kind!=='Другое';
+    const actual=brand||maker.value.trim();
+    let message='';
+    if(item&&actual&&actual.toLowerCase()!==item.brand.toLowerCase()&&!(actual==='Google Pixel'&&item.brand==='Google')){
+      message='Модель найдена у '+item.brand+'. Проверьте марку «'+actual+'» или выберите модель из списка.';
+    }else if(known&&item?.type&&item.type!=='Другое'&&item.type!==kind){
+      message='Для '+item.label+' указан тип «'+item.type+'». Проверьте выбранный тип «'+kind+'».';
+    }else if(known&&fixedType(type)&&types&&!types.has(kind)){
+      message='Для '+brand+' в списке доступны другие типы. Выберите модель, чтобы изменить тип «'+kind+'».';
+    }
+    let hint=form.querySelector('[data-device-conflict]');
+    if(!message){hint?.remove();return;}
+    if(!hint){
+      hint=document.createElement('small');
+      hint.className='cell-sub';
+      hint.dataset.deviceConflict='';
+      hint.setAttribute('role','status');
+      model.closest('.field')?.append(hint);
+    }
+    if(hint.textContent!==message)hint.textContent=message;
+  }
   document.addEventListener('input',event=>{
     if(!event.target.matches(selector)||event.isComposing)return;
     if(dismissed.get(event.target)===event.target.value){close();return;}
     dismissed.delete(event.target);lookup(event.target);
+  });
+  for(const name of ['input','change'])document.addEventListener(name,event=>{
+    if(!event.isComposing&&(event.target.matches(selector)||event.target.name==='deviceType'))showConflict(event.target.form);
   });
   document.addEventListener('compositionend',event=>{
     if(event.target.matches(selector)){dismissed.delete(event.target);lookup(event.target);}
@@ -751,8 +995,9 @@ export function installDeviceSuggestions(getState){
       const selected=listFor(current).children[active];
       current.setAttribute('aria-activedescendant',selected.id);
       selected.scrollIntoView({block:'nearest'});
-    }else if(event.key==='Enter'&&current===input&&active>=0){
-      event.preventDefault();event.stopImmediatePropagation();choose(active);
+    }else if(event.key==='Enter'&&current===input){
+      event.preventDefault();event.stopImmediatePropagation();
+      if(active>=0||!button&&canComplete(input))choose(Math.max(active,0));
     }
   });
   // A stock model chosen with a shortcut is a completed choice too. Keep

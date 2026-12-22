@@ -121,8 +121,16 @@ async function check(width,height,restricted=false){
     await field(name).fill(value);
     assert.equal(await rows.count(),1);
     await field(name).press('Tab');
-    assert.equal(await field(name).inputValue(),value);
+    assert.equal(await field(name).inputValue(),name==='fault'?'Не нажимается левый стик':value);
   }
+  await field('fault').fill('дрифт');
+  assert.ok(await rows.count()>1);
+  await field('fault').press('Tab');
+  assert.equal(await field('fault').inputValue(),'дрифт');
+  await field('fault').fill('L3');
+  await field('fault').press('Escape');
+  await field('fault').press('Tab');
+  assert.equal(await field('fault').inputValue(),'L3');
   await field('fault').fill('lhban');
   await field('fault').press('ArrowDown');
   await field('fault').press('Enter');

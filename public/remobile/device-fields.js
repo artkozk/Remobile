@@ -18,12 +18,13 @@ export function orderDeviceFields(order,prefix,{type=order?.deviceType||'Сма�
   const {brand,model}=deviceInputValues(order?.brand,order?.deviceModel||order?.device,type);
   const examples=deviceExamples(type);
   const types=deviceTypes.includes(type)?deviceTypes:type?[...deviceTypes,type]:[['','Не указан'],...deviceTypes];
-  return field('Тип устройства',`<select name="deviceType" id="${prefix}-device-type">${options(types,type)}</select>`)
-    +field('Серийный номер / IMEI',input('serial',order?.serial,'text','maxlength="100"'))
+  const saved=order?.id?' data-device-order="'+e(order.id)+'"':'';
+  return field('Серийный номер / IMEI',input('serial',order?.serial,'text','maxlength="100"'))
+    +field('Тип устройства',`<select name="deviceType" id="${prefix}-device-type"${saved}>${options(types,type)}</select>`)
     +field('Марка',deviceField(prefix+'-brand',brand,examples[0],{name:'brand',label:'Марка',kind:'brand'}))
     +field('Модель',deviceField(prefix+'-device',model,examples[1],{label:'Модель'}))
-    +intakeLookup(prefix,'fault','Неисправность',order?.fault,'maxlength="1000" placeholder="Со слов клиента"')
-    +intakeLookup(prefix,'appearance','Внешний вид',order?.appearance??order?.condition??appearanceDefault,'maxlength="400" placeholder="Например, скол на рамке"')
     +intakeLookup(prefix,'color','Цвет',order?.color,'maxlength="60" placeholder="Выберите или введите"')
-    +intakeLookup(prefix,'advertisingSource','Рекламный источник',order?.advertisingSource,'maxlength="80" placeholder="Выберите или введите"');
+    +intakeLookup(prefix,'advertisingSource','Рекламный источник',order?.advertisingSource,'maxlength="80" placeholder="Выберите или введите"')
+    +intakeLookup(prefix,'appearance','Внешний вид',order?.appearance??order?.condition??appearanceDefault,'maxlength="400" placeholder="Например, скол на рамке"')
+    +intakeLookup(prefix,'fault','Неисправность',order?.fault,'maxlength="1000" placeholder="Со слов клиента"');
 }

@@ -233,6 +233,39 @@ await testPreview(async origin=>{
     assert.equal(after.orders.find(o=>o.id===ordered.lines[0].orderId).parts[0].status,'reserved');
     console.log('E05: two 950 purchases linked to distinct repairs. One item received and reserved, replay unchanged.');
   }
+  // Ц09. Replay each money/stock command to model a lost response.
+  {
+    const {state,ticket}=await fresh(),front=await connect('manager'),tech=await connect('technician');
+    const parts=await send('/api/suppliers?q=Samsung+A34&supplier=smart48&component=backGlass',front);
+    const part=parts.offers.find(row=>row.sku==='TEST-94003');
+    assert.equal(part.price,58000);
+    const create=packet('order.intakeWithPart',{
+      order:{device:'Samsung A34',master:order(state).master,customer:'Учебный пример',pricingMode:'included',deposit:50000,account:'cash',
+        serviceId:'other',workName:'Замена заднего стекла',repairTotalKopeks:250000},
+      selection:{source:'supplier',supplierId:part.supplierId,partId:part.id,query:part.query,serviceId:'other',component:'backGlass',
+        expectedPriceKopeks:part.price,saleKopeks:part.price,repairTotalKopeks:250000},
+    });
+    const first=await send(paths,front,create),id=first.resultId;
+    assert.ok((await send(paths,front,create)).replayed);
+    const current=s=>s.orders.find(row=>row.id===id);
+    assert.deepEqual([total(current(first.state)),paid(first.state,id),dueFor(first.state,current(first.state))],[250000,50000,200000]);
+    assert.equal(first.state.purchases.length,state.purchases.length+1);
+    assert.equal(first.state.stock.length,state.stock.length);
+    const receive=packet('order.receiveSelectedPart',{orderId:id,lineId:current(first.state).parts[0].id,unitCost:58000},2);
+    await send(paths,front,receive);
+    assert.ok((await send(paths,front,receive)).replayed);
+    await send(paths,tech,packet('order.status',{orderId:id,status:'ready'},3));
+    const issue=packet('order.issue',{orderId:id,expectedStatus:'ready',expectedDueKopeks:200000,
+      paymentMethod:'bank',payments:[{account:'bank',amount:200000}]},4);
+    await send(paths,front,issue);
+    assert.ok((await send(paths,front,issue)).replayed);
+    await send(paths,front,{...issue,revision:5,requestId:randomUUID()},400);
+    const after=await work(ticket);
+    assert.equal(dueFor(after,current(after)),0);
+    assert.deepEqual([balance(after,'cash')-balance(state,'cash'),balance(after,'bank')-balance(state,'bank')],[50000,200000]);
+    assert.equal(after.movements.filter(row=>row.sku===part.sku).length,2);
+    console.log('Ц09: 500 cash advance + 2000 bank, intake, receipt and issue replayed, no duplicate.');
+  }
   // New intake, own repair, ready, settlement through the real role gates.
   {
     const {state}=await fresh(),front=await connect('manager'),tech=await connect('technician');

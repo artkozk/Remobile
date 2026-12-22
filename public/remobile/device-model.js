@@ -146,7 +146,9 @@ export function matchesSamsungVariant(device,model,name){
 function oneEdit(a,b){if(Math.abs(a.length-b.length)>1)return false;if(a===b)return true;for(let i=0;i<Math.max(a.length,b.length);i++){if(a[i]===b[i])continue;return a.slice(i+1)===b.slice(i+1)||a.slice(i+1)===b.slice(i)||a.slice(i)===b.slice(i+1)||(a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2));}return true;}
 export function normalizeDeviceBrandWord(word){
   const name=Object.hasOwn(alias,word)?alias[word]:word;
-  if(brands.includes(name))return name;
+  // Phone is part of real names such as Asus ROG Phone and Nothing Phone.
+  // A one-letter correction here would misroute parts searches to iPhone.
+  if(name==='phone'||brands.includes(name))return name;
   if(name.length<4)return word;
   const matches=brands.filter(brand=>oneEdit(name,brand));
   return matches.length===1?matches[0]:word;

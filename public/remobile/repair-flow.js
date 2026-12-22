@@ -1,14 +1,17 @@
-import {partSummary,partReference,partLabel,comparisonNote,partGroup,compareParts,matchesGrade,readingOffers} from './part-comparison.js';
-import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
+import {partSummary,partReference,partLabel,comparisonNote,compareParts,readingOffers} from './part-comparison.js';
+import {workMaterialPlan} from './work-materials.js';
+import {canonicalDevice} from './device-model.js';
 import {inferPartDeviceType,serviceOptions} from './device-types.js';
-import {estimateRepair,partFrame,GRADE_LABELS} from './pricing.js';
+import {partFrame,GRADE_LABELS} from './pricing.js';
+import {serviceQuote,sourceGroup,sourceGrade,sourceQuality} from './service-quote.js';
+import {componentOptions,componentLabels,componentMatches,matchesServiceModel,partComponent} from './service-components.js';
 import {frame} from './forms.js';
 import {intakeFields} from './intake.js';
 import {SERVICE_TYPES,addedWorkAmount,partService,fitsModel,partsAmount,total,workAmount,paid,isClosed,available,rub} from './shared.js';
 import {adaptiveScore} from './adaptive-search.js';
 import {e,btn,field,input,options,notice,empty,date} from './ui-utils.js';
 
-function fits(part,device){return matchesSamsungVariant(device,part.model,part.name)??(fitsModel(part,device)||Boolean(device&&adaptiveScore(device,part.model||part.name,{protectModel:true})));}
+function fits(part,device){return matchesServiceModel(device,part)??(fitsModel(part,device)||Boolean(device&&adaptiveScore(device,part.model||part.name,{protectModel:true})));}
 function matchesDetail(part,q){
   return adaptiveScore(q,[part.name,part.model,part.sku,part.productCode,part.supplierProductId,part.color,part.quality,part.supplier].join(' '),{protectModel:true});
 }
@@ -17,7 +20,7 @@ function isCompatible(part,order){
   return (!order.deviceType||order.deviceType==='Другое'||!type||type===order.deviceType)&&fits(part,order.device);
 }
 export function matchingParts(s,o,component='',query=''){
-  const accepts=p=>(!component||partService(p)===component)&&isCompatible(p,o)&&matchesDetail(p,query);
+  const accepts=p=>componentMatches(p,component)&&isCompatible(p,o)&&matchesDetail(p,query);
   // A reserved item or a zero in a CSV file is still a match. Its action is
   // disabled in the row, independently of eligibility checks on the server.
   return {stock:s.stock.filter(accepts),offers:s.catalog.filter(p=>p.source!=='public-live'&&accepts(p))};
@@ -117,49 +120,73 @@ function alreadyInOrder(order,part,source){
     source==='stock'?line.stockId===part.id||Boolean(line.stockId&&part.sku&&line.sku===part.sku):line.offerId===part.id
   )).reduce((sum,line)=>sum+line.quantity,0);
 }
+function materialActions(order,plan,quote,attrs,label){
+  const amount=total(order),extra=quote.repairKopeks==null?null:quote.repairKopeks-quote.otherPartsKopeks-quote.otherWorkKopeks;
+  const possible=plan.choices.filter(item=>!item.reason);
+  const actions=possible.map(({line})=>{
+    const text=plan.automatic?label:possible.length===1?'Включить без доплаты':'В работу № '+(order.workLines.indexOf(line)+1);
+    return btn('quote-select',text,attrs+' data-work-line="'+e(line.id)+'" data-total="'+amount+'"','sm action-link');
+  });
+  if(extra!=null&&extra>=quote.partKopeks)actions.push(btn('quote-separate','Отдельно +'+rub(extra),
+    attrs+' data-work-line="separate" data-total="'+(amount+extra)+'"','sm ghost'));
+  const details=plan.choices.map(({line,reason})=>{
+    const number=plan.choices.length>1?'№ '+(order.workLines.indexOf(line)+1)+' · ':'';
+    const split=reason||('деталь '+rub(quote.partKopeks)+' + работа '+rub(line.price-quote.partKopeks));
+    return number+'«'+line.name+'» · '+split;
+  });
+  const detail=details.join(' · ');
+  const heading=possible.length?rub(amount)+' без доплаты':extra!=null?rub(amount+extra):'Проверьте цену';
+  return `<td class="money" title="${e(detail)}"><strong>${heading}</strong><small class="quote-breakdown">${e(detail)}</small></td>
+    <td><div class="quote-work-actions">${actions.join('')}</div></td>`;
+}
 export function modelCatalog(s,device,q='',config={}){
   let model;try{model=canonicalDevice(config.modelQuery||device);}catch{return empty('Укажите модель устройства','Введите марку и модель для поиска цены и совместимых запчастей.');}
   if(!model)return empty('Укажите модель устройства','');
   const component=config.component||'',o=config.order||{id:'',parts:[],device:model,priceConfirmed:false},found=matchingParts(s,{...o,device:model},component,q);
   const live=(config.publicResult?.offers||[]).filter(p=>isCompatible(p,{...o,device:model})&&matchesDetail(p,q));
   const entries=[...found.stock.map(part=>({part,source:'stock'})),...found.offers.map(part=>({part,source:'catalog'})),...live.map(part=>({part,source:'supplier'}))];
-  const filtered=entries.filter(({part})=>(!component||partService(part)===component)&&(!config.grade||matchesGrade(part,config.grade))&&(!config.frame||partFrame(part)===config.frame));
+  const filtered=entries.filter(({part})=>componentMatches(part,component)&&(!config.grade||sourceGrade(part,config.grade))&&(!config.frame||partFrame(part)===config.frame));
   const withParts={orders:s.orders.filter(order=>order.parts?.length)};
   const visible=filtered.filter(entry=>!config.catalogSource||sourceKey(entry)===config.catalogSource).map(({part:p,source})=>{
     const own=source==='stock';
     const quantity=own?available(withParts,p):p.stock;
     const unavailable=source==='supplier'?p.availability!=='in_stock'||quantity===0:!(quantity>0);
     const price=own?(p.saleKopeks??p.unitCost):p.price;
-    const quote=Number.isSafeInteger(price)&&price>=0?estimateRepair({
+    const quote=Number.isSafeInteger(price)&&price>=0?serviceQuote({
       device:model,part:p,source,defaultLaborKopeks:s.settings.defaultLabor,manualLaborKopeks:config.quoteLaborKopeks??null,
       otherPartsKopeks:partsAmount(o),otherWorkKopeks:addedWorkAmount(o),
     }):null;
+    const plan=quote&&workMaterialPlan(o,p,quote.partKopeks);
     const stale=source==='supplier'&&(p.stale||p.expiresAt&&Date.parse(p.expiresAt)<=Date.now());
-    const blocked=!quote?'Нет цены':quote.blocked?'Не устанавливаем на iPhone':unavailable?(own?'Нет свободных':'Недоступно'):stale?'Обновите цену':'';
+    const blocked=!quote?'Нет цены':quote.blocked?'Не устанавливаем на iPhone':unavailable?(own?'Нет свободных':'Недоступно'):stale?'Обновите цену':
+      quote.repairKopeks==null&&!plan?.choices.some(choice=>!choice.reason)?'Укажите цену работы':'';
     const service=partService(p);
-    return {part:p,source,own,service,quantity,unavailable,summary:partSummary(p),quote,blocked,
-      group:partGroup(p),price:quote?.repairKopeks??-1};
+    return {part:p,source,own,service,quantity,unavailable,summary:partSummary(p),quote,blocked,plan,
+      group:sourceGroup(p),price:quote?.repairKopeks??-1};
   });
   const priority=['display','battery','housing','charging','camera','speaker','glass','joystick','other'];
   visible.sort((a,b)=>Number(a.unavailable)-Number(b.unavailable)||
     Number(!!a.blocked)-Number(!!b.blocked)||
     priority.indexOf(a.service)-priority.indexOf(b.service)||compareParts(a,b));
   let selectable=0;
-  const rows=visible.map(({part:p,source,own,service,quantity,unavailable,summary,quote,blocked})=>{
+  const rows=visible.map(({part:p,source,own,service,quantity,unavailable,summary,quote,blocked,plan})=>{
     if(!blocked)selectable++;
     const inOrder=alreadyInOrder(o,p,source);
     const label=blocked||(inOrder?'Добавить ещё':config.order?(own?'В резерв':'В заказ и корзину'):'Выбрать вариант');
     const availability=availabilityText(p,source,quantity);
-    const detail=[partReference(p)||'Без артикула',SERVICE_TYPES[service]].join(' · ');
+    const detail=[partReference(p)||'Без артикула',componentLabels[partComponent(p)]||SERVICE_TYPES[service],sourceQuality(p)].filter(Boolean).join(' · ');
     const when=p.checkedAt||p.updatedAt||p.importedAt;
     const purchaseInfo=own?p.location:[source==='catalog'?'Из файла':p.snapshot?'Сохранённая цена':'',
       p.priceScope,when?(source==='catalog'&&!p.updatedAt?'Загружен ':'')+date(when,true)+' мск':''].filter(Boolean).join(' · ');
     const breakdown=quote?[['Деталь',quote.partKopeks],[Number.isInteger(config.quoteLaborKopeks)?'работа вручную':'работа',quote.laborKopeks],['доставка',quote.deliveryKopeks],
       ['детали в заказе',quote.otherPartsKopeks],['работы в заказе',quote.otherWorkKopeks],['округление',quote.roundingKopeks]]:[];
-    const breakdownText=breakdown.filter(([,price],index)=>index<2||price).map(([title,price])=>`${title} ${rub(price)}`).join(' + ');
-    const choice=`data-id="${e(p.id)}" data-source="${source}" data-order="${e(o.id)}" data-service="${service}"
-      data-total="${quote?.repairKopeks??''}" data-part-price="${quote?.partKopeks??''}" data-supplier="${e(p.supplierId)}"
+    const breakdownText=quote?.repairKopeks==null?quote?.basis||'':(quote.tariff?'Прайс сайта · ':'')+breakdown.filter(([,price],index)=>index<2||price).map(([title,price])=>`${title} ${rub(price)}`).join(' + ');
+    const choice=`data-id="${e(p.id)}" data-source="${source}" data-order="${e(o.id)}" data-service="${service}" data-component="${e(partComponent(p))}"
+      data-part-price="${quote?.partKopeks??''}" data-supplier="${e(p.supplierId)}"
       data-query="${e(p.query||model)}" ${blocked?'disabled':''}`;
+    const allocation=plan&&!blocked?materialActions(o,plan,quote,choice,label):`
+      <td class="money" title="${e(breakdownText)}">${quote?.repairKopeks==null?e(breakdownText||"—"):`<strong>${rub(quote.repairKopeks)}</strong><small class="quote-breakdown">${e(breakdownText)}</small>`}</td>
+      <td>${btn('quote-select',label,choice+' data-total="'+(quote?.repairKopeks??'')+'"',blocked?'sm':'sm action-link')}</td>`;
     const key=JSON.stringify([source,p.supplierId,p.id]);
     return `<tr data-offer="${e(key)}" class="quote-row ${quote?.blocked?'excluded':''}">
       <td class="quote-name"><span class="cell-title">${partLabel(p,summary)}</span><small class="cell-sub">${e(detail)}</small>
@@ -168,21 +195,20 @@ export function modelCatalog(s,device,q='',config={}){
       ${purchaseInfo?`<small class="cell-sub">${e(purchaseInfo)}</small>`:''}</td>
       <td class="quote-availability ${unavailable?'quote-missing':''}">${e(availability)}${p.region?`<small class="cell-sub">${e(p.region)}</small>`:''}</td>
       <td class="money">${quote?rub(quote.partKopeks):'Нет цены'}</td>
-      <td class="money" title="${e(breakdownText)}">${quote?`<strong>${rub(quote.repairKopeks)}</strong><small class="quote-breakdown">${e(breakdownText)}</small>`:'—'}</td>
-      <td>${btn('quote-select',label,choice,blocked?'sm':'sm action-link')}</td></tr>`;
+      ${allocation}</tr>`;
   }).join('');
   const table=rows?`<div class="table-scroll quotes-scroll"><table><thead><tr><th scope="col">Запчасть</th><th scope="col">Поставщик</th>
     <th scope="col">Наличие</th><th scope="col" class="money">Цена детали</th><th scope="col" class="money">${config.order?'После добавления':'Ремонт'}</th>
     <th scope="col"><span class="sr-only">Действия</span></th></tr></thead><tbody>${rows}</tbody></table></div>`:'';
   const catalog=JSON.stringify([model,q,o.id,component,config.grade,config.frame,config.catalogSource]);
   const results=`<div id="repair-results" class="spaced" data-catalog="${e(catalog)}" aria-busy="${!!config.publicLoading}">
-    ${config.order?`<div class="quote-current">${o.priceConfirmed===false?'Цена пока не согласована':`Сейчас <strong>${rub(total(o))}</strong>`}. Основная работа${workAmount(o)>addedWorkAmount(o)?' ('+rub(workAmount(o)-addedWorkAmount(o))+')':''} пересчитается.</div>`:''}
+    ${config.order?`<div class="quote-current">${o.priceConfirmed===false?'Цена пока не согласована':`Сейчас <strong>${rub(total(o))}</strong>`}. ${visible.some(row=>row.plan)?'Включите деталь в работу без доплаты или выберите отдельную услугу.':`Основная работа${workAmount(o)>addedWorkAmount(o)?' ('+rub(workAmount(o)-addedWorkAmount(o))+')':''} пересчитается.`}</div>`:''}
     ${resultHeader(filtered,visible.length,selectable,o,model,q,config)}
     ${table?table+comparisonNote(visible):(!config.publicLoading?empty('Нет совпадений','Проверьте модель, выбранный источник и фильтры.'):'' )}</div>`;
   if(config.resultsOnly)return results;
   const displayModel=String(device).trim().toLowerCase()===model?String(device).trim():model;
   const detected=config.order?'':'<p class="model-detected">Модель <b>'+e(displayModel)+'</b></p>';
-  return detected+'<div class="catalog-filters form-grid">'+field('Вид ремонта','<select id="picker-component">'+options([['','Все детали'],...serviceOptions(o.deviceType)],component)+'</select>')+field('Уточнить',input('query',q,'text','id="picker-search" placeholder="Цвет, код, артикул, название"'))+'</div><details class="intake-more"><summary>Дополнительные фильтры</summary><div class="form-grid">'+field('Качество','<select id="picker-grade">'+options([['','Все варианты'],...Object.entries(GRADE_LABELS)],config.grade||'')+'</select>')+field('Рамка','<select id="picker-frame">'+options([['','Любая'],['with','С рамкой'],['without','Без рамки']],config.frame||'')+'</select>')+field('Цена работы, ₽',input('quoteLaborKopeks',config.quoteLaborKopeks===undefined?'':config.quoteLaborKopeks/100,'number','id="quote-labor" min="0" step="0.01" placeholder="Автоматически"'))+'</div></details>'+results;
+  return detected+'<div class="catalog-filters form-grid">'+field('Вид ремонта','<select id="picker-component">'+options([['','Все детали'],...serviceOptions(o.deviceType),...componentOptions(o.deviceType)],component)+'</select>')+field('Уточнить',input('query',q,'text','id="picker-search" placeholder="Цвет, код, артикул, название"'))+'</div><details class="intake-more"><summary>Дополнительные фильтры</summary><div class="form-grid">'+field('Качество','<select id="picker-grade">'+options([['','Все варианты'],...Object.entries(GRADE_LABELS)],config.grade||'')+'</select>')+field('Рамка','<select id="picker-frame">'+options([['','Любая'],['with','С рамкой'],['without','Без рамки']],config.frame||'')+'</select>')+field('Цена работы, ₽',input('quoteLaborKopeks',config.quoteLaborKopeks===undefined?'':config.quoteLaborKopeks/100,'number','id="quote-labor" min="0" step="0.01" placeholder="Автоматически"'))+'</div></details>'+results;
 }
 
 // При обновлении прайса последние строки временно исчезают. Браузер
@@ -282,7 +308,7 @@ export function supplierPriceInfo(part){
 }
 
 function attachmentPrice(s,o,part,source,quote,price){
-  const next=estimateRepair({
+  const next=serviceQuote({
     device:o?.device||part.model,part,source,defaultLaborKopeks:s.settings.defaultLabor,
     manualLaborKopeks:quote?.manualLaborKopeks??null,otherPartsKopeks:o?partsAmount(o):0,otherWorkKopeks:o?addedWorkAmount(o):0,
   });
@@ -298,10 +324,33 @@ export function refreshAttachment(drawer,s,open,amount,orderChanged=false){
   const submit=drawer.querySelector('[form=attach-form][type=submit]');
   if(!order){submit.disabled=true;return false;}
   const allocation=form.elements.saleKopeks,repair=form.elements.repairTotalKopeks;
+  const actual=open.source==='stock'?open.part.saleKopeks??open.part.unitCost:open.part.price;
+  const plan=workMaterialPlan(order,open.part,actual);
+  const chooser=form.querySelector('[data-material-allocation]');
+  const key=plan?JSON.stringify([order.id,actual,plan.choices.map(({line,reason})=>[line.id,reason])]):'';
+  const changed=chooser.dataset.key!==key;
+  if(changed){
+    chooser.dataset.key=key;
+    chooser.hidden=!plan;
+    chooser.innerHTML=!plan?'':`<legend>Как учесть деталь</legend>${plan.choices.map(({line,reason})=>
+      `<label class="check-line"><input type="radio" name="workLineId" required value="${e(line.id)}" ${reason?'disabled':plan.automatic===line?'checked':''}>
+        <span>№ ${order.workLines.indexOf(line)+1} · ${e(line.name)} · ${rub(line.price)} · ${e(reason||'без доплаты')}</span></label>`).join('')}
+      <label class="check-line"><input type="radio" name="workLineId" required value="separate">Отдельная услуга с доплатой</label>`;
+    if(plan)allocation.value=actual/100;
+  }
+  allocation.readOnly=!!plan;
+  form.elements.serviceId.closest('label').hidden=!!plan;
   const price=amount(allocation.value);
   const quote=attachmentPrice(s,order,open.part,open.source,open.quote,price);
-  if(orderChanged)repair.value=quote.full/100;
-  const full=amount(repair.value),parts=partsAmount(order)+price,work=addedWorkAmount(order);
+  const link=chooser.querySelector('input:checked')?.value||'';
+  const linked=link&&link!=='separate';
+  repair.readOnly=!!plan&&link!=='separate';
+  if(plan&&(changed||chooser.dataset.choice!==link)){
+    const extra=quote.repairKopeks==null?null:quote.repairKopeks-quote.otherPartsKopeks-quote.otherWorkKopeks;
+    repair.value=link==='separate'?extra==null?'':(total(order)+extra)/100:total(order)/100;
+  }else if(!plan&&orderChanged)repair.value=quote.full/100;
+  chooser.dataset.choice=link;
+  const full=amount(repair.value),parts=partsAmount(order)+price,work=addedWorkAmount(order)-(linked?price:0);
   const labor=full-parts-work,received=paid(s,order.id);
   const box=form.querySelector('#repair-split');
   const units=alreadyInOrder(order,open.part,open.source);
@@ -314,7 +363,9 @@ export function refreshAttachment(drawer,s,open,amount,orderChanged=false){
   const details=[quote.deliveryKopeks?'доставка '+rub(quote.deliveryKopeks):'',quote.roundingKopeks?'округление '+rub(quote.roundingKopeks):''].filter(Boolean);
   box.querySelector('[data-split=details]').textContent=full===quote.repairKopeks&&price===quote.partKopeks&&details.length?
     'Работа '+rub(quote.laborKopeks)+' + '+details.join(' + '):'';
-  const error=!allocation.validity.valid||!repair.validity.valid?'Введите обе суммы в рублях с точностью до копейки.':
+  const error=plan&&!link?'Выберите работу, в которую входит деталь, или отдельную услугу.':
+    !allocation.validity.valid||!repair.validity.valid?'Введите обе суммы в рублях с точностью до копейки.':
+    link==='separate'&&full<total(order)+price?'Итог отдельной услуги должен включать стоимость детали сверх согласованного заказа.':
     labor<0?'Укажите не меньше '+rub(parts+work)+'. Это сумма всех деталей'+(work?' и дополнительных работ':'')+'.':
     full<received?'Итог ниже уже внесённых '+rub(received)+'. Проверьте сумму ремонта.':'';
   box.classList.toggle('negative',!!error);
@@ -334,6 +385,7 @@ export function attachForm(s,part,source,orderId='',quote={}){
   const subtitle=partLabel(part)+(caption?'<span class="part-origin">'+e(caption)+'</span>':'');
   return frame('Добавить запчасть',subtitle,`<div class="form-grid">${field('Ремонт',`<select name="orderId" required>${options(orders.map(item=>[item.id,`#${item.number} · ${item.device} · ${item.customer}`]),o?.id)}</select>`,true)}${field('Работа заполняется автоматически',`<select name="serviceId">${options(Object.entries(SERVICE_TYPES),service)}</select>`,true)}${field('Стоимость ремонта целиком, ₽',input('repairTotalKopeks',full/100,'number','required min="0" step="0.01" aria-describedby="attachment-problem"'))}${field('Запчасть в составе ремонта, ₽',input('saleKopeks',price/100,'number','required min="0" step="0.01" aria-describedby="attachment-problem"'))}</div>
     <p id="attachment-current" class="small muted"></p>
+    <fieldset data-material-allocation hidden></fieldset>
     <div class="cost-box" id="repair-split">
       <div class="summary-row"><span>После добавления</span><strong data-split="total">${rub(full)}</strong></div>
       <div class="summary-row"><span>Все запчасти</span><strong data-split="parts">${rub(price+(o?partsAmount(o):0))}</strong></div>

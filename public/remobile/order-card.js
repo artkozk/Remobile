@@ -30,11 +30,19 @@ function orderDocuments(o){
 function orderHistory(s,o){
   const events=s.activity.filter(item=>item.entityId===o.id).slice(0,25);
   const log=events.length?events:[{at:o.createdAt,message:'Заказ создан'}];
-  return `<aside class="order-history"><h3>${icon('clock')}История</h3><ol class="order-events">${log.map(event=>
-    `<li><time datetime="${e(event.at)}">${orderDate(event.at)}</time><p>${e(event.message)}</p></li>`).join('')}</ol></aside>`;
+  let day='';
+  return `<aside class="order-history"><h3>${icon('clock')}История</h3><ol class="order-events">${log.map(event=>{
+    const formatted=event.at&&Number.isFinite(Date.parse(event.at))?eventDate.format(new Date(event.at)):'—';
+    const [date,clock]=formatted.split(', ');
+    const group=date===day?'':`<time class="order-event-day" datetime="${e(event.at)}">${e(formatted.replace(', ',' - '))}</time>`;
+    day=date;
+    const marker=/работа|работу|ремонт/i.test(event.message)?'wrench':/оплат|платёж|аванс/i.test(event.message)?'wallet':'clock';
+    return `<li>${group}<div class="order-event-body">${icon(marker,'sm')}<time datetime="${e(event.at)}" title="${e(formatted)}">${e(clock)}</time><p>${e(event.message)}</p></div></li>`;
+  }).join('')}</ol></aside>`;
 }
 
 const historyDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Moscow'});
+const eventDate=new Intl.DateTimeFormat('ru-RU',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Moscow'});
 const orderDate=value=>value&&Number.isFinite(Date.parse(value))?historyDate.format(new Date(value)):'—';
 const itemsAttrs=(o,line)=>`${dataId(o.id)} data-line="${e(line.id)}"`;
 
@@ -51,15 +59,19 @@ function orderItems(s,o,open){
   const editable=open&&o.status!=='ready',parts=o.parts.filter(part=>part.status!=='released');
   const work=orderWorkItems(o),attrs=dataId(o.id),master=o.master||'Не назначен';
   const masters=[...new Set([master,'Не назначен',...s.settings.employees])];
-  const masterField=canEditOrder(o)?`<select id="order-card-master" aria-label="Мастер" ${attrs}>${options(masters,master)}</select>`:`<span>${e(master)}</span>`;
-  const add=editable?(parts.length?`<details class="order-add-menu"><summary class="btn">Добавить запчасть${icon('down','sm')}</summary>
-      <div class="order-doc-items">${btn('order-parts','Выбрать со склада или у поставщика',dataId(o.id))}${btn('order-stock-receipt','Принять новую запчасть на склад',dataId(o.id))}</div>
-    </details>`:btn('order-parts','Добавить запчасть',attrs,'action-link')):'';
+  const masterField=canEditOrder(o)?`<select id="order-card-master" aria-label="Мастер" ${attrs}>${options(masters.map(name=>name==='Не назначен'?[name,'Мастер не назначен']:name),master)}</select>`:`<span>${e(master)}</span>`;
+  const add=editable?(parts.length?`<details class="order-add-menu"><summary class="btn">Запчасти / Работы${icon('down','sm')}</summary>
+      <div class="order-doc-items">${btn('order-parts','Выбрать со склада или у поставщика',dataId(o.id))}${btn('order-stock-receipt','Принять новую запчасть на склад',dataId(o.id))}
+        <button class="btn" type="button" data-work-shortcut>Выполненная работа</button></div>
+    </details>`:btn('order-parts','Запчасть'+icon('box','sm'),attrs+' aria-label="Добавить запчасть"','action-link')):'';
   return `<section class="order-items-panel" id="order-items" role="tabpanel" aria-labelledby="order-tab-items">
-    <div class="order-items-toolbar"><label class="order-master-field"><span>Мастер</span>${masterField}</label>
-      <div class="order-items-actions">${open?btn('order-work','Добавить работу',attrs,'action-link'):''}${add}</div></div>
+    <div class="order-items-toolbar"><label class="order-master-field"><span class="sr-only">Мастер</span>${masterField}</label>
+      ${open?`<div class="order-items-actions">${btn('order-work','Выполненную работу'+icon('plus','sm'),attrs+' aria-label="Добавить работу"','action-link')}
+        ${add?`<span class="order-add-or">или</span><div class="order-add-choice"><span>Добавить</span>${add}</div>`:''}</div>`:''}</div>
     <div class="table-scroll"><table class="order-items-table"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Гарантия</th><th class="money">Цена, ₽</th><th class="money">Сумма, ₽</th></tr></thead>
-    <tbody>${work.map(line=>`<tr><td><span class="order-line-kind">Работа</span>${e(line.name)}${open&&line.id?`<div class="order-row-actions">${btn('order-work','Изменить',itemsAttrs(o,line),'sm ghost')}${btn('order-work-remove','Удалить',itemsAttrs(o,line),'sm danger')}</div>`:''}</td>
+    <tbody>${work.map(line=>`<tr><td class="order-work-cell"><span class="sr-only">Работа</span>${icon('wrench','sm')}${e(line.name)}
+      ${line.materialId?`<small>С деталью · ${rub(line.price+(parts.find(part=>part.id===line.materialId)?.saleKopeks||0))}</small>`:''}
+      <div class="order-row-actions">${master==='Не назначен'?'':`<small title="Мастер заказа">${e(master)}</small>`}${open&&line.id?btn('order-work','Изменить',itemsAttrs(o,line),'sm ghost')+(line.materialId?'':btn('order-work-remove','Удалить',itemsAttrs(o,line),'sm danger')):''}</div></td>
       <td>${line.quantity}</td><td>${e(line.warranty||'—')}</td><td class="money">${rub(line.price)}</td><td class="money">${rub(line.price*line.quantity)}</td></tr>`).join('')}
       ${parts.map(part=>partRow(o,part,open)).join('')}
       ${work.length||parts.length?'':'<tr><td colspan="5" class="muted">Работы и запчасти пока не добавлены</td></tr>'}</tbody></table></div>
@@ -98,12 +110,17 @@ function orderInformation(o){
   </section>`;
 }
 
-export function orderWorkForm(o,lineId='',state){
+export function orderWorkForm(o,lineId=''){
   const line=o.workLines?.find(item=>item.id===lineId);
-  const subtitle=['Заказ № '+o.number,o.deviceType,o.device].filter(Boolean).map(e).join(' · ');
-  if(lineId&&!line)return frame('Работа не найдена',subtitle,'Вернитесь в заказ и проверьте список работ.',{back:o.id});
-  return frame(line?'Изменить работу':'Добавить работу',subtitle,workPicker(o,line,state),
-    {form:'order-work-form',submit:'Сохранить работу',back:o.id});
+  if(lineId&&!line)return '';
+  return `<form id="order-work-form" data-line="${e(lineId)}" aria-label="${line?'Изменить работу':'Добавить работу'}">
+    ${workPicker(o,line)}
+    <div class="work-actions">
+      <div class="form-error" role="alert"></div>
+      ${btn('order-work-cancel','Отмена','','ghost')}
+      <button type="submit" class="btn primary" form="order-work-form">Сохранить работу</button>
+    </div>
+  </form>`;
 }
 
 export function orderDetail(s,o,tab='items',editingDevice=false){

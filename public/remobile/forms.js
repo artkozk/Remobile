@@ -4,8 +4,8 @@ import {stockLookup} from './stock-picker.js';
 import {clientGroups,clientDate,clientProgress} from './views.js';
 import {documentLinks} from './report-links.js';
 const attr=id=>`data-id="${e(id)}"`;
-export function frame(title,subtitle,body,{form='',submit='',submitDisabled=false,submitPrimary=true,footer='',back='',wide=false}={}){
-  return `<header class="drawer-header">${back?`<button class="link-button" data-action="order" data-id="${e(back)}" aria-label="Назад к ремонту">${icon('back')}</button>`:''}<div><h2>${title}</h2>${subtitle?`<p>${subtitle}</p>`:''}</div><button class="icon-button" data-action="close" aria-label="Закрыть карточку">${icon('close','sm')}</button></header><div class="drawer-content">${form?`<form id="${form}">${body}</form>`:body}</div><footer class="drawer-footer"><div class="form-error" role="alert"></div>${footer}${form?btn('close','Отмена')+`<button class="btn${submitPrimary?' primary':''}" type="submit" form="${form}"${submitDisabled?' disabled':''}>${icon('check')}${submit||'Сохранить'}</button>`:btn('close','Закрыть')}</footer>`;
+export function frame(title,subtitle,body,{form='',submit='',submitDisabled=false,submitPrimary=true,footer='',cancelText='Отмена',back='',wide=false}={}){
+  return `<header class="drawer-header">${back?`<button class="link-button" data-action="order" data-id="${e(back)}" aria-label="Назад к ремонту">${icon('back')}</button>`:''}<div><h2>${title}</h2>${subtitle?`<p>${subtitle}</p>`:''}</div><button class="icon-button" data-action="close" aria-label="Закрыть карточку">${icon('close','sm')}</button></header><div class="drawer-content">${form?`<form id="${form}">${body}</form>`:body}</div><footer class="drawer-footer"><div class="form-error" role="alert"></div>${footer}${form?btn('close',cancelText)+`<button class="btn${submitPrimary?' primary':''}" type="submit" form="${form}"${submitDisabled?' disabled':''}>${icon('check')}${submit||'Сохранить'}</button>`:btn('close','Закрыть')}</footer>`;
 }
 export function paymentForm(s,o,kind){
   if(!o)return frame('Заказ не найден','','');

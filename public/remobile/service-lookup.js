@@ -3,7 +3,8 @@ import {keyboardVariants} from './model-codes.js';
 import {describeDevice} from './device-types.js';
 
 export const gaming=type=>type==='Игровая приставка'||type==='Геймпад';
-const key=value=>value.normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[\s-]+/g,'');
+const key=value=>value.normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[\s-]+/g,'')
+  .replace(/^(?:pс|пs|пc|рs)(?=\d|$)/u,'ps');
 const variants=value=>[...new Set(keyboardVariants(value).map(key))].filter(Boolean);
 const names=serviceBrands.map(({type,brand,aliases})=>({type,brand,keys:[brand,...aliases].map(key)}));
 const catalog=serviceDevices.map(({brand,model,type,aliases})=>{
@@ -94,7 +95,8 @@ export function serviceChoices(value,{kind='model',brand='',type=''}={}){
   if(kind==='brand'&&!exact){
     const labels=[...makers].map(label=>({label,service:true,brandOnly:true}));
     if(!entered)return labels;
-    if(typedMaker&&key(entered)===key(typedMaker))return gameType(entered)?list:labels.concat(list);
+    if(typedMaker&&gameType(entered))return list;
+    if(typedMaker&&key(entered)===key(typedMaker))return labels.concat(list);
     if(labels.length&&!gameQuery&&!games)return labels;
     if(!queries.some(q=>/^(?:пс|ps|playstation|плейстейшн|плойка)$/.test(q)))return labels.concat(list);
   }

@@ -111,3 +111,115 @@
     clip-path: inset(50%);
   }
 }
+
+/* Short desktop displays keep all essentials in view, including the
+   cash account that appears after entering an advance. */
+#drawer:has(.intake-compact) .drawer-header {
+  background:white; box-shadow:0 2px 6px #1224481a; position:relative; z-index:1;
+}
+#drawer:has(.intake-compact) .drawer-header h2 { font:500 24px/30px var(--font); letter-spacing:0; }
+/* Keep the outer dialog out of scrollIntoView's scroll chain. An
+   absolutely positioned native select may otherwise displace the footer. */
+#drawer:has(.intake-compact) { overflow:clip; scrollbar-gutter:auto; }
+#drawer:has(.intake-compact) .drawer-content {
+  position:relative; scroll-padding-block:8px; padding-block:14px;
+}
+#drawer .intake-compact .intake-section h3,
+#drawer .intake-compact .intake-order-type .field > span:first-child {
+  font:500 14px/18px var(--font); color:#195dc9; text-transform:uppercase; letter-spacing:0;
+}
+#drawer .intake-compact .intake-order-type .field { grid-template-columns:minmax(0,218px); gap:6px; }
+#drawer .intake-compact .intake-order-type { align-items:end; }
+#drawer .intake-urgent {
+  position:relative; min-height:33px; cursor:pointer; font-size:14px; color:var(--text-secondary);
+}
+#drawer .intake-urgent input {
+  appearance:none; width:54px; height:24px; border-radius:12px; margin:0;
+  background:#e2e6ed; border:0; cursor:pointer;
+}
+#drawer .intake-urgent input:focus-visible { outline:2px solid var(--link); outline-offset:2px; }
+#drawer .intake-urgent input:checked { background:var(--accent); }
+#drawer .intake-urgent span {
+  position:absolute; right:0; width:54px; height:24px; display:flex; align-items:center;
+  gap:4px; pointer-events:none; font:500 12px/16px var(--font);
+}
+#drawer .intake-urgent span::before { content:""; width:18px; height:18px; background:white; border-radius:50%; margin-left:3px; }
+#drawer .intake-urgent span::after { content:"Нет"; }
+#drawer .intake-urgent input:checked + span { flex-direction:row-reverse; gap:7px; }
+#drawer .intake-urgent input:checked + span::before { margin:0 3px 0 0; }
+#drawer .intake-urgent input:checked + span::after { content:"Да"; color:white; }
+#drawer .intake-compact .field :is(.choice-chevron,.device-chevron) { color:#707d91; }
+#drawer .intake-compact .field:focus-within>span:first-child { color:var(--link); }
+#drawer .intake-wrench .field > span:first-child {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+#drawer .intake-compact .intake-part-recommendations { padding:0; background:white; margin-block:0; }
+#drawer .intake-compact .intake-part-recommendations :is(.linked-stock,#intake-tariff,#intake-supplier-status):not([hidden]) {
+  margin:8px 0 0; padding:0;
+}
+#drawer .intake-compact .linked-stock > h3 {
+  font:500 14px/20px var(--font); margin:0; background:var(--table-head); padding:5px 8px;
+}
+#drawer .intake-stock-row:has([aria-pressed=true]) { background:#edf5ff; }
+#drawer .intake-stock-row [aria-pressed=true], #drawer #intake-tariff [aria-pressed=true] {
+  background:var(--accent); color:white; border-color:var(--accent);
+}
+#drawer #intake-tariff > span { display:block; margin-bottom:4px; }
+#drawer #intake-tariff .btn { margin:2px 4px 2px 0; }
+#drawer:has(#intake-form) .drawer-footer {
+  position:relative; display:flex; flex-wrap:wrap; align-items:center;
+  gap:8px; box-shadow:0 -2px 6px #12244814;
+}
+#drawer:has(#intake-form) .drawer-footer .form-error:not(:empty) { flex:1 0 100%; }
+#drawer:has(#intake-form) .drawer-footer .btn { margin:0; min-height:34px; padding:5px 14px; }
+#drawer:has(#intake-form) .drawer-footer .btn:not(.primary) { background:#f4f5f7; border-color:#cdd2db; color:var(--text); }
+#drawer:has(#intake-form) .drawer-footer .btn:not(.primary):hover { background:var(--hover); border-color:#92bafa; }
+#drawer:has(#intake-form) .drawer-footer .primary .icon { display:none; }
+#drawer .intake-print { margin-inline-start:auto; }
+#drawer .intake-print summary { list-style:none; cursor:pointer; }
+#drawer .intake-print summary::-webkit-details-marker { display:none; }
+#drawer .intake-print fieldset {
+  position:absolute; right:var(--panel-edge); bottom:calc(100% - 3px);
+  width:min(278px,100% - 2 * var(--panel-edge)); min-width:0;
+  padding:6px; margin:0; background:white; border:1px solid var(--border);
+  border-radius:var(--radius); box-shadow:var(--floating-shadow);
+  max-height:calc(100dvh - 146px); overflow:auto;
+}
+#drawer .intake-print:not([open]) fieldset { display:none; }
+#drawer .intake-print legend { float:left; width:100%; padding:6px 8px; font:500 13px/18px var(--font); }
+#drawer .intake-print label { clear:both; display:flex; align-items:center; gap:8px; padding:7px 8px; cursor:pointer; }
+#drawer .intake-print label:is(:hover,:focus-within) { background:var(--hover); }
+#drawer .intake-print input { margin:0; accent-color:var(--accent); }
+@media (min-width:681px) and (max-height:780px) and (pointer:fine) {
+  #drawer:has(.intake-compact) .drawer-content { padding-block:6px; }
+  #drawer .intake-compact .intake-order-type .field { grid-template-columns:max-content minmax(0,190px); gap:12px; }
+  #drawer .intake-compact .intake-section h3 { margin-bottom:4px; }
+  #drawer .intake-compact > .intake-section { margin-top:7px; }
+}
+@media (max-width:680px), (pointer:coarse) {
+  #drawer:has(#intake-form) .drawer-footer .btn, #drawer .intake-print label { min-height:44px; }
+  #drawer:has(#intake-form) .drawer-footer .btn { padding-inline:8px; font-size:13px; }
+  #drawer:has(.intake-compact) .drawer-header h2 { font-size:21px; }
+}
+@media (max-width:380px) {
+  #drawer:has(#intake-form) .drawer-footer { gap:4px; }
+  #drawer:has(#intake-form) .drawer-footer .btn { padding-inline:6px; }
+  #drawer .intake-print .icon { display:none; }
+}
+
+/* Narrow columns keep the native, editable value. Never clip a remove button. */
+#drawer .source-entry:has(#intake-appearance) { container-type:inline-size; }
+#drawer .appearance-marks { display:none; }
+@container (min-width:226px) {
+  #drawer .source-entry:has(.appearance-marks) #intake-appearance:not(:focus) { color:transparent; }
+  #drawer #intake-appearance:not(:focus) ~ .appearance-marks {
+    display:flex; gap:4px; position:absolute; inset:0 auto 0 6px; align-items:center;
+    font:400 12px/16px var(--font); color:var(--text); pointer-events:none;
+  }
+  #drawer .appearance-marks > span { display:flex; padding-left:6px; border-radius:3px; align-items:center; background:#edf1f7; }
+  #drawer .appearance-marks button {
+    display:grid; place-items:center; width:24px; height:24px; background:transparent; color:#4c5d74;
+    font:400 16px/1 var(--font); pointer-events:auto; border:0; cursor:pointer; padding:0;
+  }
+  #drawer .appearance-marks button:hover { color:var(--link); background:#dce9ff; }
+}

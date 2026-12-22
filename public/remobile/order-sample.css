@@ -60,9 +60,6 @@
 .desk-stage-popover .stage-menu-item .stage-label {
   font:500 12px/15px var(--font); min-block-size:22px; padding:3.5px 10px;
 }
-.order-desk .orders-table td[data-column=status] .order-deadline:has(.today,.overdue) {
-  background:none; padding:0; font-weight:400;
-}
 .order-desk .orders-table td[data-column=status] .order-deadline {
   margin-block-start:2px; line-height:15px;
 }

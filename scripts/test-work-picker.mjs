@@ -41,12 +41,18 @@ async function run(browser,width,height){
   let revision=1,state=emptyState();
   state.settings.defaultLabor=123456;
   state.orders.push(structuredClone(sample));
+  state.orders.push({...structuredClone(sample),id:'slim',number:1102,device:'Sony PlayStation 4 Slim',parts:[],
+    serviceId:'other',workName:'Чистка и замена термопасты',warranty:'1 месяц',agreedKopeks:150000,laborKopeks:150000});
   const order=()=>state.orders[0];
   const saved=[];
   await page.route('**/*',async route=>{
     try{
       const req=route.request(),url=new URL(req.url());
       assert.equal(url.origin,origin);
+      if(url.pathname==='/api/suppliers'){
+        assert.equal(req.method(),'GET');
+        return route.fulfill({json:{offers:[],suppliers:[{status:'ok',completeSearch:true}]}});
+      }
       if(url.pathname==='/api/workspace'){
         if(req.method()==='POST'){
           const {command}=req.postDataJSON();
@@ -77,7 +83,10 @@ async function run(browser,width,height){
     assert.equal(await active(),'work-price');
     await page.keyboard.type(value);
   };
-  const job=name=>click('[data-work-name="'+name+'"]');
+  const job=async name=>{
+    if(await page.locator('.work-offers').isVisible())await click('[data-work-expand]');
+    await click('[data-work-name="'+name+'"]');
+  };
   const save='button[form=order-work-form]';
   const edit='[data-action=order-work][data-line]';
   const add='[data-action=order-work]:not([data-line])';
@@ -89,24 +98,37 @@ async function run(browser,width,height){
   await click('[data-action=status-filter][data-status=all]');
   await click('.order-link[data-id=test-order]');
   await click('#order-tab-items');
-  await click(add);
+  const card=await page.locator('.order-card').elementHandle();
+  const shell=()=>page.locator('#drawer').evaluate(drawer=>[
+    drawer.getBoundingClientRect().width,drawer.querySelector('.order-card-footer').getBoundingClientRect().top,
+    drawer.querySelector('.order-card-footer').getBoundingClientRect().bottom
+  ]);
   await page.evaluate(()=>document.fonts.ready);
+  const before=await shell();
+  await click(add);
+  assert.ok(await card.evaluate(node=>node.isConnected&&node.contains(document.querySelector('#order-items #order-work-form'))));
+  assert.deepEqual(await shell(),before);
+  assert.ok(await page.locator('.order-items-table').isVisible());
   const dimensions=await page.locator('#order-work-form').evaluate(form=>{
     const content=form.closest('.drawer-content');
-    return [content.scrollWidth-content.clientWidth,content.scrollHeight-content.clientHeight,
+    const footer=form.closest('.order-card').querySelector('.order-card-footer');
+    return [content.scrollWidth-content.clientWidth,form.getBoundingClientRect().bottom-footer.getBoundingClientRect().top,
       Math.min(...[...form.querySelectorAll('button:not([hidden]),input:not([type=checkbox])')].map(button=>button.getBoundingClientRect().height))];
   });
   assert.equal(dimensions[0],0);
   assert.ok(dimensions[1]<=1,JSON.stringify({width,dimensions}));
   assert.ok(dimensions[2]>=(mobile?44:32),JSON.stringify({width,dimensions}));
   assert.equal(await valid(),false);
-  assert.equal(await field('warranty').inputValue(),'');
+  assert.equal(await field('warranty').inputValue(),'1 месяц');
   assert.equal(await field('price').getAttribute('inputmode'),'decimal');
   assert.equal(await field('quantity').inputValue(),'1');
   assert.equal(await page.locator('.work-keypad,[data-work-key],[data-work-preset]').count(),0);
   if(mobile)assert.notEqual(await active(),'work-title');
   else assert.equal(await active(),'work-title');
   await click('[data-work-expand]');
+  await job('Чистка с заменой термопасты');
+  assert.equal(await field('price').inputValue(),'','Base PS4 must not borrow a Slim price');
+  assert.match(await page.locator('#work-source').textContent(),/Цена не задана/);
   await job('Ремонт платы');
   assert.equal(await field('name').inputValue(),'Ремонт платы');
   await job('Диагностика');
@@ -140,15 +162,17 @@ async function run(browser,width,height){
   }
   assert.ok(await page.locator('[data-work-step="-1"]').isDisabled());
   await click('[data-work-step="1"]');
-  await click('[data-work-period="3 месяца"]');
+  await field('warranty').fill('3 месяца');
   await checkTotal(240070,590070);
   assert.equal(saved.length,0);
   await click(save);
+  await page.locator('#order-work-form').waitFor({state:'detached'});
   await page.locator(edit).waitFor();
   assert.equal(saved.length,1);
   assert.equal(order().workLines.length,1);
   const line=order().workLines[0];
-  assert.deepEqual(line,{id:line.id,name:'Замена разъёма HDMI',price:120035,quantity:2,warranty:'3 месяца'});
+  assert.deepEqual(line,{id:line.id,name:'Замена разъёма HDMI',price:120035,quantity:2,warranty:'3 месяца',
+    operationId:'named:Замена разъёма HDMI',component:'hdmi'});
   assert.equal(total(order()),590070);
   assert.equal(orderWorkItems(order())[0].price,250000);
 
@@ -191,8 +215,9 @@ async function run(browser,width,height){
   await click('[data-work-step="-1"]');
   await checkTotal(120035,470035);
   await click(save);
+  await page.locator('#order-work-form').waitFor({state:'detached'});
   await page.locator(edit).waitFor();
-  assert.deepEqual(order().workLines,[{...line,name:'Замена термопасты',quantity:1}]);
+  assert.deepEqual(order().workLines,[{...line,name:'Замена термопасты',quantity:1,operationId:'named:Замена термопасты',component:''}]);
   assert.equal(total(order()),470035);
   assert.equal(orderWorkItems(order())[0].price,250000);
   assert.deepEqual(order().parts,sample.parts);
@@ -221,8 +246,10 @@ async function run(browser,width,height){
   await field('price').fill('100000000');assert.equal(await valid(),false);
   await field('price').fill('29.99');assert.equal(await valid(),true);
   await click(save);
+  await page.locator('#order-work-form').waitFor({state:'detached'});
   await page.locator(edit).waitFor();
-  assert.deepEqual(order().workLines,[{...line,name:'Проверка канала <HDMI>',quantity:1,price:2999,warranty:'45 дней'}]);
+  assert.deepEqual(order().workLines,[{...line,name:'Проверка канала <HDMI>',quantity:1,price:2999,warranty:'45 дней',
+    operationId:'named:Проверка канала <HDMI>',component:''}]);
   assert.equal(total(order()),352999);
   await click(edit);
   assert.equal(await field('warranty').inputValue(),'45 дней');
@@ -230,12 +257,42 @@ async function run(browser,width,height){
   await click('[data-work-clear=warranty]');
   assert.equal(await field('warranty').inputValue(),'');
   const confirmations=[];
-  page.on('dialog',async dialog=>{confirmations.push(dialog.type());await dialog.accept();});
-  await click('.drawer-footer [data-action=close]');
+  page.on('dialog',async dialog=>{confirmations.push(dialog.type());if(confirmations.length===1)await dialog.dismiss();else await dialog.accept();});
+  await click('#order-tab-info');
+  assert.equal(await field('warranty').inputValue(),'');
+  await click('[data-action=order-work-cancel]');
   await page.locator('#order-work-form:visible').waitFor({state:'hidden'});
-  assert.deepEqual(confirmations,['confirm']);
+  assert.deepEqual(confirmations,['confirm','confirm']);
+  assert.ok(await page.locator('.order-items-table').isVisible());
   assert.equal(saved.length,3);
   assert.equal(order().workLines[0].warranty,'45 дней');
+  await click('.order-add-menu summary');
+  await click('[data-work-shortcut]');
+  assert.equal(await field('warranty').inputValue(),'1 месяц');
+  await click('[data-action=order-work-cancel]');
+  await click('.drawer-footer [data-action=close]');
+  await page.waitForFunction(()=>!history.state?.remobileDrawer);
+  await click('.order-link[data-id=slim]');
+  await click(add);
+  await job('Чистка с заменой термопасты');
+  assert.equal(await field('price').inputValue(),'1500');
+  assert.equal(await valid(),false,'The site alias must not duplicate the main work');
+  await job('Замена разъёма HDMI');
+  assert.equal(await field('price').inputValue(),'5000');
+  await job('Диагностика');
+  assert.equal(await field('price').inputValue(),'');
+  await field('price').fill('0');
+  await job('Ремонт блока питания');
+  assert.equal(await field('price').inputValue(),'0');
+  await checkTotal(0,150000);
+  await field('price').fill('1212,34');
+  await job('Замена разъёма HDMI');
+  assert.equal(await field('price').inputValue(),'1212,34');
+  await checkTotal(121234,271234);
+  await click(add);
+  assert.equal(await field('price').inputValue(),'1212,34','Repeat click must keep the draft');
+  await click('[data-action=order-work-cancel]');
+  assert.equal(saved.length,3);
   assert.deepEqual(errors,[]);
   console.log(width+'×'+height,'добавление, правка, ввод, отмена',dimensions);
   await page.close();

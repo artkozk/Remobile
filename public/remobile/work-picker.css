@@ -1,14 +1,38 @@
+@import url("./work-offers.css");
 /* Keep price, quantity and totals in place while the work list filters. */
-#drawer:has(#order-work-form) { inline-size:min(100%,680px); }
-#drawer:has(#order-work-form) .drawer-header p { overflow-wrap:anywhere; }
-#drawer:has(#order-work-form) .drawer-footer { background:var(--surface); }
-#drawer:has(#order-work-form) .drawer-footer .form-error:empty { display:none; }
+#repair-results .quotes-scroll .quote-work-actions { display:grid; gap:9px; }
+#repair-results .quotes-scroll .quote-work-actions .btn { white-space:normal; min-width:0; width:100%; line-height:17px; }
+#repair-results .quotes-scroll .quote-work-actions .ghost { color:var(--text-secondary); font-size:12px; }
+#order-work-form .work-picker[data-material] { grid-template-areas:"note note note" "name name name" "price quantity warranty" "source source source" "sum sum sum"; }
+#order-work-form .work-material { grid-area:note; margin:4px 0; overflow-wrap:anywhere; color:var(--text-secondary); }
+#order-work-form [data-material] :is(#work-options,[data-work-expand],[data-work-step]) { display:none; }
+#order-work-form [data-material] .work-step { grid-template-columns:1fr; }
+#order-work-form [data-material] input[readonly] { background:var(--canvas); }
+#drawer #attach-form [data-material-allocation] { padding:8px 12px; border:1px solid var(--rule); }
+#drawer #attach-form [data-material-allocation] label { min-block-size:40px; white-space:normal; overflow-wrap:anywhere; }
+@media (max-width:600px) {
+  #order-work-form .work-picker[data-material] { grid-template-areas:"note note" "name name" "price quantity" "source source" "warranty warranty" "sum sum"; }
+}
+#order-work-form {
+  margin-block:8px 12px; padding-block:4px 12px;
+  border-block:1px solid var(--rule);
+}
+#order-work-form .work-actions {
+  display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center;
+  gap:8px; margin-block-start:8px;
+}
+#order-work-form .work-actions .form-error:not(:empty) { flex:1 0 100%; color:var(--danger); }
+#order-work-form .work-actions .form-error:empty { display:none; }
+#order-work-form .work-actions .btn { min-height:36px; }
 #order-work-form .work-picker {
   display:grid;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  grid-template-areas:"name name" "price quantity" "warranty warranty" "sum sum";
-  gap:12px 24px;
+  grid-template-columns:minmax(0,1fr) minmax(140px,.8fr) minmax(150px,1fr);
+  grid-template-areas:"name name name" "price quantity warranty" "source source source" "sum sum sum";
+  gap:6px 16px;
   font:400 14px/20px var(--font); font-variant-numeric:tabular-nums;
+}
+#order-work-form #work-source {
+  grid-area:source; min-height:18px; font-size:13px; line-height:18px; color:var(--text-secondary);
 }
 #order-work-form :is(.work-picker > div,.work-edit,input) { min-width:0; }
 #order-work-form label {
@@ -17,12 +41,12 @@
 #order-work-form .work-name { grid-area:name; }
 #order-work-form .work-toolbar { display:flex; align-items:center; justify-content:space-between; min-height:36px; }
 #order-work-form .work-toolbar label { margin:0; }
-#order-work-form [data-work-expand] { background:transparent; color:var(--link); border:none; font-size:13px; }
+#order-work-form .work-picker [data-work-expand] { background:transparent; color:var(--link); border:none; font-size:13px; }
 #order-work-form .work-price { grid-area:price; }
 #order-work-form .work-quantity { grid-area:quantity; }
 #order-work-form .work-warranty { grid-area:warranty; }
 #order-work-form .work-edit { position:relative; }
-#order-work-form button {
+#order-work-form .work-picker button {
   font:500 14px/18px var(--font);
   cursor:pointer; padding:4px; background:var(--canvas); color:var(--text);
   border:1px solid var(--rule); border-radius:var(--radius);
@@ -33,7 +57,7 @@
 #order-work-form input:not([type=checkbox]) {
   width:100%; height:36px; font:400 14px/20px var(--font); font-variant-numeric:tabular-nums;
 }
-#order-work-form .work-edit input { padding-inline-end:40px; }
+#drawer #order-work-form .work-edit input { padding-inline-end:40px; }
 #order-work-form .work-edit button {
   position:absolute; inset-inline-end:0; top:0; height:100%; width:36px;
   color:var(--text-secondary); background:transparent; border:0;
@@ -42,7 +66,7 @@
 #work-options {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
   grid-auto-rows:minmax(36px,auto); align-content:start;
-  margin-top:8px; height:217px; overflow:auto; overscroll-behavior:contain;
+  margin-top:6px; height:109px; overflow:auto; overscroll-behavior:contain;
   scrollbar-gutter:stable; border-bottom:1px solid var(--rule);
 }
 #order-work-form #work-options button {
@@ -58,9 +82,6 @@
 #order-work-form #work-quantity { text-align:center; appearance:textfield; padding-inline:0; }
 #work-quantity::-webkit-inner-spin-button { appearance:none; }
 #order-work-form .work-step button { font-size:18px; }
-#order-work-form .work-periods {
-  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:8px;
-}
 #order-work-form #work-options button:is(:hover,:focus-visible,[aria-selected=true],[data-work-active]),
 #order-work-form .work-picker button:enabled:is(:hover,:focus-visible,[aria-pressed=true]) {
   color:var(--link); background:var(--hover);
@@ -78,7 +99,7 @@
 #order-work-form .work-picker button:enabled:active { background:var(--active-border); }
 #order-work-form .work-summary {
   grid-area:sum; display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:4px 24px; padding-top:12px; border-top:1px solid var(--rule);
+  gap:4px 24px; padding-top:6px; border-top:1px solid var(--rule);
   font-size:13px; color:var(--text-secondary);
 }
 #order-work-form .work-summary div { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; }
@@ -86,27 +107,140 @@
 #order-work-form [data-work-error] { grid-column:1/-1; margin:0; color:var(--danger); }
 #order-work-form [hidden] { display:none; }
 #order-work-form #work-options.work-expanded { height:auto; }
-@media (max-width:560px) {
-  #drawer:has(#order-work-form) .drawer-content { padding-block:12px; scrollbar-gutter:auto; }
-  #order-work-form .work-picker { column-gap:12px; }
-  #order-work-form button,#order-work-form input:not([type=checkbox]) { min-height:44px; font-size:16px; }
+@media (max-width:600px) {
+  #order-work-form .work-picker {
+    grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:12px;
+    grid-template-areas:"name name" "price quantity" "source source" "warranty warranty" "sum sum";
+  }
+  #order-work-form .work-warranty {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px}
+  #order-work-form .work-warranty label {margin:0}
+  #order-work-form .work-picker button,#order-work-form input:not([type=checkbox]) { min-height:44px; font-size:16px; }
+  #order-work-form .work-actions .btn { min-height:44px; flex:1 1 auto; }
   #order-work-form .work-toolbar { min-height:44px; }
   #order-work-form .work-picker input:not([type=checkbox]) { height:44px; font-size:16px; }
   #order-work-form .work-edit button { width:44px; }
-  #order-work-form .work-edit input { padding-inline-end:44px; }
-  #order-work-form #work-options { height:193px; grid-auto-rows:minmax(48px,auto); scrollbar-gutter:auto; }
+  #drawer #order-work-form .work-edit input { padding-inline-end:44px; }
+  #order-work-form #work-options { height:97px; grid-auto-rows:minmax(48px,auto); scrollbar-gutter:auto; }
   #order-work-form #work-options button { font-size:14px; padding:4px; }
-  #order-work-form .work-periods button { font-size:13px; padding-inline:0; }
   #order-work-form .work-summary { column-gap:12px; }
   #order-work-form .work-summary div { flex-direction:column; align-items:start; gap:0; }
   #order-work-form .work-summary strong { font-size:15px; }
-  #drawer:has(#order-work-form) .drawer-footer .btn { min-height:44px; }
 }
 @media (max-width:360px) {
   #order-work-form .work-picker { column-gap:8px; }
   #order-work-form .work-step { gap:4px; }
-  #order-work-form .work-periods { grid-template-columns:1fr 1fr; gap:4px; }
   #order-work-form #work-options { grid-template-columns:1fr; }
   #order-work-form .work-summary { grid-template-columns:1fr; }
   #order-work-form .work-summary div { flex-direction:row; }
+}
+
+/* Same left edge and width for the assignee and work. */
+#drawer .order-card .order-items-toolbar {
+  --work-field:min(310px,47.7%);
+  display:grid; grid-template-columns:minmax(0,1fr); gap:10px; margin-block-end:0;
+}
+#drawer .order-card .order-master-field { width:var(--work-field); min-width:0; gap:0; }
+#drawer .order-card .order-master-field .choice-trigger {
+  max-inline-size:100%; min-block-size:30px; border-radius:4px;
+  font:500 13px/18px var(--font); padding-block:4px;
+}
+#drawer .order-card .order-items-actions {
+  display:grid; grid-template-columns:var(--work-field) minmax(30px,13.4%) minmax(0,200px);
+  align-items:end; gap:0;
+}
+#drawer .order-add-or { align-self:center; justify-self:center; font-size:13px; }
+#drawer .order-add-choice { position:relative; min-width:0; }
+#drawer .order-add-choice > span {
+  position:absolute; inset:auto auto calc(100% + 6px) 15px;
+  font:500 12px/16px var(--font); color:var(--text-muted);
+}
+#drawer .order-card .order-items-actions :is([data-action=order-work],.order-add-menu summary,.order-add-choice > [data-action=order-parts]) {
+  display:flex; align-items:center; justify-content:space-between;
+  min-width:0; width:100%; min-block-size:30px;
+  font:400 13px/18px var(--font); padding:4px 10px; border-radius:4px;
+  text-align:left; white-space:normal;
+}
+#drawer .order-card .order-items-actions [data-action=order-work] { color:var(--text-secondary); }
+#drawer .order-items-actions [data-action=order-work] .icon { color:var(--heading); width:14px; height:14px; }
+#drawer .order-card .order-items-actions .order-add-choice :is(summary,.action-link) {
+  color:white; background:var(--accent); border-color:var(--accent);
+  font-weight:500; padding-inline:15px;
+}
+#drawer .order-card .order-items-actions .order-add-choice :is(summary,.action-link):hover { filter:brightness(.93); }
+#drawer .order-items-table .order-work-cell { position:relative; }
+#drawer .order-items-table .order-work-cell > .icon { color:var(--text-secondary); margin-inline-end:8px; }
+#drawer .order-items-table .order-work-cell small { margin:0; color:var(--text-muted); overflow-wrap:anywhere; }
+#drawer .order-items-panel:has(#order-work-form) .table-scroll:has(td[colspan]) { display:none; }
+#drawer .order-items-panel:has(#order-work-form):has(td[colspan]) .order-amounts:has(> div:only-child) { display:none; }
+
+#drawer .order-history .order-events { padding:15px 15px 0 20px; }
+#drawer .order-history .order-events li { border-inline-start:1px solid var(--active-border); padding:0 0 20px; }
+#drawer .order-history .order-events li::before,
+#drawer .order-history .order-events li::after { display:none; }
+#drawer .order-history .order-events .order-event-day {
+  text-align:center; font:500 14px/20px var(--font); padding:10px 0 16px; color:var(--heading);
+}
+#drawer .order-history .order-event-body { position:relative; padding-inline-start:22px; min-height:26px; }
+#drawer .order-history .order-event-body > .icon {
+  position:absolute; inset-block-start:-2px; inset-inline-start:-13px;
+  width:25px; height:25px; padding:5px; border-radius:50%;
+  background:var(--accent); color:white;
+}
+#drawer .order-history .order-event-body time { float:right; margin:0 0 0 8px; color:var(--heading); }
+#drawer .order-history .order-event-body p { font:500 13px/18px var(--font); overflow-wrap:anywhere; }
+
+/* The desktop sample scales to a 700 px panel and a 320 px event log. */
+@media (width >= 1060px) {
+  #drawer:has(.order-card) { inline-size:1020px; border-inline-start:0; --panel-edge:25px; }
+  #drawer .order-card .order-card-main .drawer-content { padding-inline-end:15px; }
+  #drawer .order-card .order-card-head,#drawer .order-card .order-history h3 {
+    min-block-size:45px; padding:4px 15px; border:0;
+    box-shadow:0 2px 6px rgb(34 51 84 / .12);
+  }
+  #drawer .order-card .order-card-head h2,#drawer .order-card .order-history h3 {
+    color:var(--heading); font:500 28px/34px var(--font);
+  }
+  #drawer .order-card .order-heading h2 { white-space:nowrap; }
+  #drawer .order-card .order-heading p { max-inline-size:360px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #drawer .order-card .order-card-tabs { padding-top:15px; }
+  #drawer .order-card .order-card-tabs button {
+    inline-size:min(50%,225px); min-block-size:30px;
+    font:400 13px/18px var(--font);
+  }
+  #drawer .order-card .order-stage-row { padding-block:4px 6px; }
+  #drawer .order-card .order-stage :is(.choice-trigger,.order-status) { min-block-size:24px; }
+  #drawer .order-card .order-items-table th { color:var(--panel-label); font:400 13px/18px var(--font); }
+  #drawer .order-card .order-items-table :is(th,td):first-child { padding-inline-start:40px; }
+  #drawer .order-card .order-items-table td.order-work-cell > .icon { position:absolute; top:12px; left:12px; width:18px; height:18px; }
+  #drawer .order-card .order-items-table tbody td { vertical-align:middle; padding-block:5px; font-size:13px; }
+  #drawer .order-card .order-items-table td.money { white-space:nowrap; }
+  #drawer .order-card .order-amounts { font:500 13px/18px var(--font); }
+  #drawer .order-card .order-card-footer { padding-block:12px; box-shadow:0 -2px 6px rgb(34 51 84 / .09); }
+  #drawer .order-card .order-card-footer .order-footer-actions .order-card-actions:not(:empty) {
+    order:0; flex:0 1 auto; inline-size:auto; flex-wrap:wrap;
+  }
+  #drawer .order-card .order-card-footer .order-footer-actions :is(.btn,summary):not(.order-doc-items *) {
+    min-block-size:32px; font-size:13px; padding-inline:8px;
+  }
+}
+@media (width >= 1060px) and (height > 590px) {
+  #drawer .order-card .order-amounts { inline-size:min(100%,220px); }
+}
+@media (width <= 680px), (pointer:coarse) {
+  #drawer .order-card .order-items-toolbar { --work-field:100%; gap:4px; }
+  #drawer .order-card .order-items-actions { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  #drawer .order-card .order-add-or,#drawer .order-card .order-add-choice > span { display:none; }
+  #drawer .order-card .order-items-actions :is([data-action=order-work],.order-add-menu summary,.order-add-choice > [data-action=order-parts]),
+  #drawer .order-card .order-master-field .choice-trigger { min-block-size:44px; padding-inline:8px; }
+  #drawer .order-card .order-add-choice .order-doc-items { width:min(280px,calc(100vw - 32px)); }
+  #drawer .order-card .order-add-choice .order-doc-items .btn { white-space:normal; }
+  /* At 360 × 800 a separate row for each of total, payment and due leaves
+     the debt under the sticky actions. Wrap whole figures, never digits. */
+  #drawer .order-card .order-amounts:has(> div:nth-child(3)) {
+    display:flex; flex-wrap:wrap; justify-content:space-between;
+    gap:4px 8px; width:100%; margin-top:4px; padding-top:0;
+  }
+  #drawer .order-card .order-amounts:has(> div:nth-child(3)) > div {
+    display:grid; gap:0; border:0; padding:0; margin:0;
+  }
 }

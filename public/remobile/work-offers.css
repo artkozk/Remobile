@@ -1,0 +1,38 @@
+/* This replaces the existing suggestion list, preserving its exact height. */
+#order-work-form .work-offers:not([hidden]) {
+  display:grid; grid-template-rows:36px minmax(0,1fr); height:109px;
+  min-width:0; margin-top:6px; border-bottom:1px solid var(--rule);
+}
+#order-work-form .work-offer-head {
+  display:flex; align-items:center; justify-content:space-between;
+  min-width:0; gap:4px; border-top:1px solid var(--rule);
+}
+#order-work-form .work-offer-head strong {font-size:13px;font-weight:500;}
+#order-work-form .work-offer-head [data-work-choose] {
+  border:none; background:none; color:var(--link);
+  padding:0 4px; min-height:36px; font-size:14px; white-space:normal;
+}
+#order-work-form .work-offer-list {
+  overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable;
+  min-width:0; overflow-wrap:anywhere; font-size:13px; line-height:17px;
+}
+#order-work-form .work-offer-list:focus-visible {outline:2px solid var(--focus); outline-offset:-2px;}
+#order-work-form .work-offer-row {
+  display:grid; grid-template-columns:minmax(0,1fr) max-content;
+  gap:1px 8px; padding:4px 4px 4px 0; border-top:1px solid var(--rule);
+}
+#order-work-form .work-offer-row b {font-weight:500; white-space:nowrap;}
+#order-work-form .work-offer-list small {
+  display:block; grid-column:1/-1; color:var(--text-secondary);
+  font-size:12px; line-height:16px;
+}
+@media (max-width:600px) {
+  #order-work-form .work-offers:not([hidden]) {height:97px;grid-template-rows:44px minmax(0,1fr);}
+  #order-work-form .work-offer-head [data-work-choose] {min-height:44px;}
+  #order-work-form .work-offer-row {padding-block:1px;line-height:16px;}
+  #order-work-form .work-offer-list small {line-height:15px;}
+}
+@media (max-width:390px) {
+  #order-work-form .work-offer-head strong {display:none;}
+  #order-work-form .work-offer-head [data-work-choose] {width:100%; text-align:start;}
+}
