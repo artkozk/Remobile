@@ -234,7 +234,7 @@
   #drawer [data-view=picker] .catalog-filters :is(.choice-trigger,input),
   .quote-workspace .catalog-filters :is(.choice-trigger,input) { min-block-size:44px; }
   #workspace-view :is(.inventory-page,.quote-workspace) > .table-toolbar input:not([type=checkbox]) { font-size:16px; }
-  #workspace-view .inventory-page > .table-toolbar { gap:2px 12px; margin-block-end:5px; }
+  #workspace-view .inventory-page > .table-toolbar { gap:8px 12px; margin-block-end:8px; }
   #workspace-view .inventory-page > .table-toolbar .tabs { gap:8px; }
   #workspace-view .inventory-page > .table-toolbar .check-line { flex-basis:auto; }
   #workspace-view .inventory-page .stock-scroll,
@@ -276,6 +276,20 @@
 }
 @media (500px <= width < 760px) {
   #workspace-view .inventory-page > .table-toolbar .search-field { flex:1 1 270px; }
+}
+@container workspace-table (300px <= width < 440px) {
+  /* The action shares the two-line identity block. Keep all six tracks for
+     counts and prices. Below 300px the full width is needed for the name. */
+  .inventory-page .stock-balance .adaptive-table tbody td:first-child { grid-column:1/5; }
+  .inventory-page .stock-balance .adaptive-table tbody td:nth-child(2) {
+    grid-column:1/-1;
+    color:var(--text-secondary);
+    font-size:12px;
+  }
+  .inventory-page .stock-balance .adaptive-table tbody td:last-child {
+    grid-row:1;
+    align-self:start;
+  }
 }
 @container workspace-table (440px <= width < 600px) {
   .inventory-page .stock-balance .adaptive-table tbody td:first-child { grid-column:1/5; }

@@ -149,6 +149,35 @@ async function desktop(browser){
   assert.equal(await id.inputValue(),'b');
   assert.equal(await price.inputValue(),'1500');
   assert.equal(await form.locator('#sale-total').textContent(),rub(150000));
+  // Neither excess tender nor a discount equal to the subtotal is a valid payment.
+  await field('cash').fill('1000');
+  await field('bank').fill('500.01');
+  assert.equal(await form.locator('#sale-remainder-label').textContent(),'Уменьшите оплату на');
+  assert.equal(await form.locator('#sale-remainder').textContent(),rub(1));
+  assert.equal(await field('bank').evaluate(el=>el.validity.customError),true);
+  assert(await submit.isDisabled());
+  await form.evaluate(f=>f.requestSubmit());
+  assert.deepEqual(db.commands,[]);
+  await field('bank').fill('500');
+  assert(await submit.isEnabled());
+  assert(await form.evaluate(f=>f.checkValidity()));
+  await form.locator('.intake-more summary').click();
+  await field('discount').fill('1500');
+  assert(await submit.isDisabled());
+  assert.equal(await field('discount').evaluate(el=>el.validity.customError),true);
+  assert.equal(await form.locator('#sale-remainder-label').textContent(),'Уменьшите скидку');
+  await field('discount').fill('20.19');
+  await field('bank').fill('479.81');
+  assert.equal(await form.locator('#sale-total').textContent(),rub(147981));
+  assert(await form.evaluate(f=>f.checkValidity()));
+  await form.locator('.intake-more summary').click();
+  assert.equal(await form.locator('#sale-discount').textContent(),' · '+rub(2019));
+  await form.locator('[data-action=sale-line-add][data-kind=service]').click();
+  assert(await field('discount').isVisible());
+  await form.locator('[data-action=sale-line-remove][data-index="1"]').click();
+  assert.equal(await field('discount').inputValue(),'20.19');
+  await field('discount').fill('0');
+  await field('bank').fill('0');
 
   // A manual price and exact payment must not make an edited label sell the old SKU.
   await stock.fill('неизвестный товар');

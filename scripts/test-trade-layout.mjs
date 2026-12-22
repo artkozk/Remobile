@@ -108,6 +108,8 @@ try{
   }
   const stock=results.find(r=>r.key==='stock'&&r.viewport===1280);
   assert.ok(Math.abs(stock.height-51)<=1,JSON.stringify(stock));
+  const phoneStock=results.find(r=>r.key==='stock'&&r.viewport===390);
+  assert.ok(phoneStock.height<=190&&phoneStock.visible>=3,JSON.stringify(phoneStock));
   await page.setViewportSize({width:1280,height:720});
   for(const movements of [true,false]){
     await nav('stock');
@@ -191,6 +193,27 @@ try{
     console.log(width,'9 clicks OK');
   }
   history=null;
+  const purchase=structuredClone(state.purchases[0]);
+  // The receiving queue must point to the repair that still needs a part.
+  const batch=state.purchases[0];
+  batch.status='partial';
+  batch.lines[0].received=batch.lines[0].quantity;
+  batch.lines.push({...batch.lines[0],name:'Аккумулятор Samsung',sku:'LATE-001',received:0,
+    orderId:'o1',quantity:1,unitCost:100025});
+  state.transactions.push({kind:'purchase',purchaseId:batch.id,amount:750000});
+  await page.reload();await nav('purchases');
+  const partial=page.locator('tr[data-action=purchase-detail][data-id=p0]');
+  assert.match(await partial.innerText(),/Аккумулятор Samsung[\s\S]*Заказ №12559 · Ожидаем[\s\S]*Получено 2 из 3 шт. · Ожидаем 1 шт./);
+  await partial.locator('button[data-action=purchase-detail]').click();
+  assert.match(stripMoney(await drawerBody.innerText()),/Осталосьоплатить1000,25₽/);
+  if(shots)await page.screenshot({path:join(shots,'partial-purchase-320.png')});
+  await close();
+  await page.fill('#main-search','TEST-001');
+  await page.waitForFunction(()=>document.querySelector('tr[data-action=purchase-detail][data-id=p0]')?.innerText.includes('Заказ №12560 · Получено'));
+  assert.match(await partial.innerText(),/Дисплей[\s\S]*Заказ №12560 · Получено/);
+  state.transactions.pop();
+  state.purchases[0]=purchase;
+  console.log('Partial delivery, pending repair, received SKU and remaining amount passed');
   const long='Маркировка'+('1234567890'.repeat(7));
   Object.assign(state.stock[0],{name:long,sku:long,location:long,saleKopeks:9876543219,unitCost:9765432198});
   Object.assign(state.purchases[0],{supplier:long,reference:long,status:'partial'});

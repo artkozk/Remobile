@@ -64,10 +64,10 @@ export function saleForm(s,draft=null){
       ${field('Наличные, ₽',input('cash',draft?.cash??'','number','min="0" step="0.01"'))}
       ${field('Карта / счёт, ₽',input('bank',draft?.bank??0,'number','min="0" step="0.01"'))}
     </div>
-    <details class="intake-more"><summary>Скидка</summary>${field('Скидка на продажу, ₽',input('discount',draft?.discount||0,'number','min="0" step="0.01"'))}</details>
-    <div class="cost-box spaced">
+    <details class="intake-more" ${Number(draft?.discount)>0?'open':''}><summary>Скидка<span id="sale-discount"></span></summary>${field('Скидка на продажу, ₽',input('discount',draft?.discount||0,'number','min="0" step="0.01"'))}</details>
+    <div class="cost-box spaced" role="status" aria-atomic="true">
       <div class="summary-row total"><span>К оплате</span><strong id="sale-total">—</strong></div>
-      <div class="summary-row"><span>Осталось внести</span><strong id="sale-remainder">—</strong></div>
+      <div class="summary-row"><span id="sale-remainder-label">Осталось внести</span><strong id="sale-remainder">—</strong></div>
     </div>
     ${notice('Сохранение проводит оплату в кассу и списывает материал. Печатный документ — внутренний; онлайн-касса пока не подключена.')}`,
     {form:'sale-form',submit:'Оплатить и списать'});
@@ -91,7 +91,34 @@ export function salePayload(form){
       kind,stockId,customerMaterial,name,unitPriceKopeks:amount(price),quantity:Number(quantity),
     }))};
 }
-export function refreshSaleTotals(form){if(!form)return;const d=salePayload(form),total=d.lines.reduce((n,l)=>n+l.quantity*l.unitPriceKopeks,0)-d.discountKopeks;form.querySelector('#sale-total').textContent=rub(total);form.querySelector('#sale-remainder').textContent=rub(total-d.cashKopeks-d.bankKopeks);}
+export function refreshSaleTotals(form){
+  if(!form)return;
+  const d=salePayload(form);
+  const subtotal=d.lines.reduce((n,l)=>n+l.quantity*l.unitPriceKopeks,0);
+  const total=subtotal-d.discountKopeks;
+  const remaining=total-d.cashKopeks-d.bankKopeks;
+  const badDiscount=d.discountKopeks>0&&total<=0;
+  const label=badDiscount?'Уменьшите скидку':remaining<0?'Уменьшите оплату на':'Осталось внести';
+  const difference=badDiscount?'—':rub(Math.abs(remaining));
+  form.querySelector('#sale-discount').textContent=d.discountKopeks>0?' · '+rub(d.discountKopeks):'';
+  form.querySelector('#sale-total').textContent=badDiscount?'—':rub(total);
+  form.querySelector('#sale-remainder-label').textContent=label;
+  form.querySelector('#sale-remainder').textContent=difference;
+  form.querySelector('.cost-box').classList.toggle('negative',badDiscount||remaining<0);
+  // Keep the correction next to an editable field. The server independently
+  // checks the discount and the exact sum of both tenders in kopeks.
+  form.elements.discount.setCustomValidity(badDiscount?'Скидка должна быть меньше суммы продажи.':'');
+  const target=d.bankKopeks>0?'bank':'cash';
+  for(const name of ['bank','cash']){
+    const invalid=!badDiscount&&remaining!==0&&target===name;
+    form.elements[name].setCustomValidity(invalid?label+' '+difference:'');
+  }
+  const submit=form.ownerDocument.querySelector('button[form="sale-form"][type="submit"]');
+  if(submit){
+    submit.disabled=badDiscount||remaining!==0||submit.getAttribute('aria-busy')==='true';
+    submit.setAttribute('aria-describedby','sale-total sale-remainder-label sale-remainder');
+  }
+}
 export function saleDetail(s,sale){if(!sale)return frame('Продажа не найдена','','');return frame('Продажа П-'+sale.number,date(sale.at,true),`<p>${e(sale.customer||'Розничный покупатель')}</p>${sale.lines.map(l=>`<div class="summary-row"><span>${e(l.name)} × ${l.quantity}${l.returned?' · возвращено '+l.returned:''}</span><strong>${rub(l.netKopeks)}</strong></div>`).join('')}<div class="cost-box spaced"><div class="summary-row"><span>Скидка</span><strong>${rub(sale.discountKopeks)}</strong></div><div class="summary-row total"><span>Итого</span><strong>${rub(sale.totalKopeks)}</strong></div><div class="summary-row"><span>Возвращено покупателю</span><strong>${rub(sale.refundedKopeks)}</strong></div></div><div class="row-actions spaced">${btn('sale-print','Печатный документ',`data-id="${e(sale.id)}"`,'primary')}${sale.refundedKopeks<sale.totalKopeks?btn('sale-refund','Оформить возврат',`data-id="${e(sale.id)}"`):''}</div>${sale.refunds.map(r=>`<p class="small muted spaced">Возврат ${date(r.at,true)} · ${rub(r.amountKopeks)} · ${e(r.reason)}</p>`).join('')}`);}
 export function saleRefundForm(s,sale){
   if(!sale)return frame('Продажа не найдена','','');
