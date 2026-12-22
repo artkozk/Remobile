@@ -1,3 +1,4 @@
+import {partGroup} from './part-comparison.js';
 import {deviceSearchVariants,keyboardVariants} from './device-model.js';
 import {norm,rub} from './shared.js';
 import {groupedClients,phoneKey} from './transfer-data.js';
@@ -27,9 +28,13 @@ function stockIndex(state){
     const {id,name,sku,model,location}=part;
     const keys=[sku,name,model,location].map(norm);
     const aliases=[...new Set([name,model].filter(Boolean).flatMap(value=>deviceSearchVariants(value)).map(norm))];
-    stock.set(id,{id,name,sku,model,location,free,price,keys,aliases});
+    stock.set(id,{id,name,sku,model,location,free,price,keys,aliases,group:partGroup(part)});
   }
-  return index.stock=stock;
+  // Partition once, before the per-search limit. Exact SKU and match rank
+  // still win, even if a different original matches a word in the query.
+  const sorted=new Map();
+  for(const group of [0,1])for(const [id,item] of stock)if(item.group===group)sorted.set(id,item);
+  return index.stock=sorted;
 }
 
 function customers(state){

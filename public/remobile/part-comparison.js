@@ -44,24 +44,33 @@ function screenFeatures(part,text){
 }
 const markings={servicepack:'Service Pack',original:'оригинал',reglass:'переклейка',ref:'восстановленный',copy:'копия'};
 const offerText=part=>normalized([part.name,part.quality].filter(Boolean).join(' ')).trim();
-// A supplier's claim is not a guarantee. A contradictory name must never
-// promote a copy even if the imported grade says "original".
-function marking(part,text){
-  if(/(?:^|[^\p{L}])(?:не|non|not|no)[\s-]*(?:ориг|orig|service\s*pack)|как\s+ориг/u.test(text))return '';
-  if(part.grade==='copy'||/\bcopy\b|копи[яию]|реплика|аналог(?!\p{L})/u.test(text))return 'copy';
+// Use a single conservative interpretation for the label, priority and
+// original filters. This does not change labour tariffs or certify a part.
+export function partMarking(part,text=offerText(part)){
+  const grade=normalized(part.grade).trim();
+  if(/(?:^|[^\p{L}])(?:не|non|not|no|без|как|под|для|аналог|замена)[\s-]*(?:ориг|orig|genuine|service[\s-]*pack|сервисн\p{L}*\s*пак|100\s*%\s*or)|(?:original|orig)\s+quality\b|качество\s+ориг/u.test(text))return '';
+  if(grade==='copy'||/\b(?:copy|replica|aftermarket)\b|копи[яию]|реплик[аи]|аналог(?!\p{L})/u.test(text))return 'copy';
   if(/перекле/u.test(text))return 'reglass';
-  if(part.grade==='ref'||/\bref(?:urb)?\b|восстановлен|заменено стекло|\bchange\s+glass\b/u.test(text))return 'ref';
-  const grade=partGrade(part);
-  return grade==='servicepack'||grade==='original'?grade:'';
+  if(grade==='ref'||/\bref(?:urb(?:ished)?)?\b|восстановлен|заменено стекло|\bchange\s+glass\b/u.test(text))return 'ref';
+  if(grade==='servicepack'||/\bservice[\s-]*pack\b|сервисн.{0,10}пак|\bor\s+sp\b/u.test(text))return 'servicepack';
+  if(grade==='original'||/(?:^|[^\p{L}])(?:ориг(?:инал(?:ьн(?:ый|ая|ое|ые|ого|ой|ых))?)?|orig(?:inal)?|genuine)(?!\p{L})|\b100\s*%\s*or\b/u.test(text))return 'original';
+  return '';
 }
-export function displayGroup(part){
-  const type=marking(part,offerText(part));
+export function partGroup(part){
+  const type=partMarking(part);
   return type==='original'||type==='servicepack'?0:1;
 }
-// Both lists use the final, rounded customer amount. Equal totals keep
-// the incoming order and never use the purchase cost as a tie breaker.
-export function compareDisplays(a,b){
-  return a.group-b.group||b.price-a.price;
+export function matchesGrade(part,grade){
+  const type=partMarking(part);
+  if(grade==='original'||grade==='servicepack')return type===grade;
+  if((grade==='copy'&&type==='copy')||(grade==='ref'&&(type==='reglass'||type==='ref')))return true;
+  return partGrade(part)===grade;
+}
+// Availability and compatibility are resolved by the caller. Original parts
+// come first within a repair type, own stock breaks ties before price.
+export function compareParts(a,b){
+  return a.group-b.group||Number(b.source==='stock')-Number(a.source==='stock')||
+    (a.service==='display'?b.price-a.price:a.price-b.price);
 }
 // A late supplier response must not put a different part under a pointer
 // or move a row already reached by keyboard or scrolling.
@@ -77,7 +86,7 @@ export function partSummary(part){
     const capacity=text.match(/(?:^|\D)(\d{3,5})\s*(?:mah|ма[·⋅* ]?ч)/u)?.[1];
     if(capacity)features.push(capacity+' мА·ч');
   }
-  const label=markings[marking(part,text)];
+  const label=markings[partMarking(part,text)];
   features.push(partColor(part),label?'по прайсу «'+label+'»':'');
   return features.filter(Boolean).join(' · ');
 }

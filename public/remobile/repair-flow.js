@@ -1,7 +1,7 @@
-import {partSummary,partReference,partLabel,comparisonNote,displayGroup,compareDisplays,readingOffers} from './part-comparison.js';
+import {partSummary,partReference,partLabel,comparisonNote,partGroup,compareParts,matchesGrade,readingOffers} from './part-comparison.js';
 import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
 import {inferPartDeviceType,serviceOptions} from './device-types.js';
-import {estimateRepair,partGrade,partFrame,GRADE_LABELS} from './pricing.js';
+import {estimateRepair,partFrame,GRADE_LABELS} from './pricing.js';
 import {frame} from './forms.js';
 import {intakeFields} from './intake.js';
 import {SERVICE_TYPES,addedWorkAmount,partService,fitsModel,partsAmount,total,workAmount,paid,isClosed,available,rub} from './shared.js';
@@ -123,7 +123,7 @@ export function modelCatalog(s,device,q='',config={}){
   const component=config.component||'',o=config.order||{id:'',parts:[],device:model,priceConfirmed:false},found=matchingParts(s,{...o,device:model},component,q);
   const live=(config.publicResult?.offers||[]).filter(p=>isCompatible(p,{...o,device:model})&&matchesDetail(p,q));
   const entries=[...found.stock.map(part=>({part,source:'stock'})),...found.offers.map(part=>({part,source:'catalog'})),...live.map(part=>({part,source:'supplier'}))];
-  const filtered=entries.filter(({part})=>(!component||partService(part)===component)&&(!config.grade||partGrade(part)===config.grade)&&(!config.frame||partFrame(part)===config.frame));
+  const filtered=entries.filter(({part})=>(!component||partService(part)===component)&&(!config.grade||matchesGrade(part,config.grade))&&(!config.frame||partFrame(part)===config.frame));
   const withParts={orders:s.orders.filter(order=>order.parts?.length)};
   const visible=filtered.filter(entry=>!config.catalogSource||sourceKey(entry)===config.catalogSource).map(({part:p,source})=>{
     const own=source==='stock';
@@ -138,13 +138,12 @@ export function modelCatalog(s,device,q='',config={}){
     const blocked=!quote?'Нет цены':quote.blocked?'Не устанавливаем на iPhone':unavailable?(own?'Нет свободных':'Недоступно'):stale?'Обновите цену':'';
     const service=partService(p);
     return {part:p,source,own,service,quantity,unavailable,summary:partSummary(p),quote,blocked,
-      group:service==='display'?displayGroup(p):null,price:quote?.repairKopeks??-1};
+      group:partGroup(p),price:quote?.repairKopeks??-1};
   });
   const priority=['display','battery','housing','charging','camera','speaker','glass','joystick','other'];
-  visible.sort((a,b)=>Number(a.unavailable)-Number(b.unavailable)||Number(b.own)-Number(a.own)||
-    priority.indexOf(a.service)-priority.indexOf(b.service)||
-    (a.service==='display'?Number(!!a.blocked)-Number(!!b.blocked)||compareDisplays(a,b):
-      (a.part.price??a.part.saleKopeks??a.part.unitCost)-(b.part.price??b.part.saleKopeks??b.part.unitCost)));
+  visible.sort((a,b)=>Number(a.unavailable)-Number(b.unavailable)||
+    Number(!!a.blocked)-Number(!!b.blocked)||
+    priority.indexOf(a.service)-priority.indexOf(b.service)||compareParts(a,b));
   let selectable=0;
   const rows=visible.map(({part:p,source,own,service,quantity,unavailable,summary,quote,blocked})=>{
     if(!blocked)selectable++;
@@ -243,7 +242,7 @@ export function updateCatalogResults(target,html){
   }
   const pending=new Map([...after.rows].map(row=>[row.dataset.offer,row]));
   const reading=readingOffers(before);
-  const displayOrder=!reading&&after.querySelector('[data-service="display"]')?[...pending.keys()]:null;
+  const sortedKeys=reading?null:[...pending.keys()];
   const restoreBottom=keepVisibleBottom(before,after,reading);
   for(const row of [...before.rows]){
     const match=pending.get(row.dataset.offer);
@@ -261,9 +260,9 @@ export function updateCatalogResults(target,html){
   }
   before.append(...pending.values());
   restoreBottom?.();
-  if(displayOrder){
+  if(sortedKeys){
     const saved=new Map([...before.rows].map(row=>[row.dataset.offer,row]));
-    displayOrder.forEach((key,i)=>{
+    sortedKeys.forEach((key,i)=>{
       const row=saved.get(key);
       if(before.rows[i]!==row)before.insertBefore(row,before.rows[i]||null);
     });

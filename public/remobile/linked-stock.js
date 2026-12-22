@@ -1,4 +1,4 @@
-import {partSummary,partReference,partLabel,comparisonNote,displayGroup,compareDisplays,readingOffers} from './part-comparison.js';
+import {partSummary,partReference,partLabel,comparisonNote,partGroup,compareParts,readingOffers} from './part-comparison.js';
 import {apiFetch} from './http-client.js';
 import {adaptiveScore} from './adaptive-search.js';
 import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
@@ -62,7 +62,7 @@ export function matchingAvailableParts(state,device,service='',deviceType=''){
     if(!score)continue;
     result.push({part,free,score});
   }
-  return result.sort((a,b)=>b.score-a.score||b.free-a.free||a.part.name.localeCompare(b.part.name,'ru'));
+  return result.sort((a,b)=>b.score-a.score||partGroup(a.part)-partGroup(b.part)||b.free-a.free||a.part.name.localeCompare(b.part.name,'ru'));
 }
 
 export function stopIntakeRecommendations(){
@@ -89,8 +89,10 @@ export function refreshIntakeStock(form,state,order=null,real=false){
     const basePrice=fields.namedItem('repairTotalKopeks').defaultValue;
     const sameRepair=order&&(order.deviceType||'Смартфон')===type&&(order.serviceId||'')===service
       &&deviceInputValues(order.brand,order.deviceModel||order.device).device===device;
-    const keepSavedPrice=sameRepair&&(Number(basePrice)>0||order.status==='ready');
-    recommendations={form,key,controller,offers:[],checked:[],pending:search?2:0,errors:[],selection:null,basePrice,keepSavedPrice};
+    // A confirmed free repair has a saved price too. Looking up parts while
+    // opening an order must not turn it into a paid repair.
+    const keepSavedPrice=sameRepair&&(basePrice!==''||order.status==='ready');
+    recommendations={form,key,controller,offers:[],checked:[],more:[],partial:false,pending:search?2:0,errors:[],selection:null,basePrice,keepSavedPrice};
     if(search){
       const request=recommendations;
       request.timer=setTimeout(()=>void fetchIntakeOffers(request,device,service),220);
@@ -100,17 +102,27 @@ export function refreshIntakeStock(form,state,order=null,real=false){
   renderIntakeParts(recommendations);
 }
 
-async function fetchIntakeOffers(request,device,component){
+async function fetchIntakeOffers(request,device,component,more=null){
+  const sources=more||[['smart48','Smart48'],['liberti','Liberty Parts']];
   const signal=AbortSignal.any([request.controller.signal,AbortSignal.timeout(17000)]);
-  await Promise.all([['smart48','Smart48'],['liberti','Liberty Parts']].map(async ([supplier,label])=>{
+  await Promise.all(sources.map(async ([supplier,label])=>{
     try{
-      const query=new URLSearchParams({q:device,supplier,component,preview:'1'});
+      const query=new URLSearchParams({q:device,supplier,component,preview:more?'0':'1'});
       const response=await apiFetch('/api/suppliers?'+query,{signal,cache:'no-store'});
       if(!response.ok)throw Error('Не удалось загрузить предложения');
       const data=await response.json();
-      request.offers.push(...data.offers);
+      if(request!==recommendations||!request.form.isConnected)return;
+      if(data.suppliers.some(item=>item.status==='error'))throw Error('Источник недоступен');
+      const partial=data.suppliers.some(item=>item.status==='partial'||item.completeSearch===false);
+      if(!more&&data.suppliers.some(item=>item.totalPages>item.fetchedPages))request.more.push([supplier,label]);
+      else if(partial)request.partial=true;
+      // Preserve the exact row already chosen. Repricing and stock checks
+      // for that selection still happen on the server before any mutation.
+      const current=new Set(request.offers.map(item=>item.id));
+      for(const item of data.offers)if(!current.has(item.id)){
+        request.offers.push(item);current.add(item.id);
+      }
       for(const item of data.suppliers)if(item.status!=='error'&&item.checkedAt)request.checked.push(item.checkedAt);
-      if(data.suppliers.some(item=>item.status==='error'))request.errors.push(label);
     }catch{
       if(!request.controller.signal.aborted)request.errors.push(label);
     }
@@ -123,15 +135,9 @@ function renderRecommendations(form,id,rows,selection){
   const section=form.querySelector('#'+id+'-results'),list=form.querySelector('#'+id+'-choices');
   section.hidden=!rows.length;
   const offers=rows.map(row=>({...row,summary:partSummary(row.part)}));
-  // Keep the automatic quote and the actual selection independent from
-  // presentation. The cheapest compatible estimate is still the default.
-  if(offers.length&&partService(offers[0].part)==='display'){
-    for(const offer of offers)offer.group=displayGroup(offer.part);
-    offers.sort(compareDisplays);
-    if(list.childElementCount&&readingOffers(list)){
-      const current=new Map([...list.querySelectorAll('button[data-id]')].map((button,i)=>[button.dataset.id,i]));
-      offers.sort((a,b)=>(current.get(a.key)??current.size)-(current.get(b.key)??current.size));
-    }
+  if(list.childElementCount&&readingOffers(list)){
+    const current=new Map([...list.querySelectorAll('button[data-id]')].map((button,i)=>[button.dataset.id,i]));
+    offers.sort((a,b)=>(current.get(a.key)??current.size)-(current.get(b.key)??current.size));
   }
   const row=({part,key,note,price,source,summary})=>{
     const selected=selection===key,own=source==='stock';
@@ -168,19 +174,28 @@ function renderIntakeParts(request){
   const canReserve=!order||order.status!=='ready';
   const stock=eligible&&canReserve?matchingAvailableParts(state,device,service,type)
     .filter(({part})=>!order?.parts.some(line=>line.stockId===part.id&&line.status==='reserved'))
-    .map(({part,free,score})=>({part,key:'stock:'+part.id,source:'stock',note:free+' шт.',price:estimateRepair({...quoteOptions,part,source:'stock'}).repairKopeks,score}))
-    .sort((left,right)=>right.score-left.score||left.price-right.price):[];
+    .map(({part,free,score})=>({part,service,group:partGroup(part),key:'stock:'+part.id,source:'stock',note:free+' шт.',price:estimateRepair({...quoteOptions,part,source:'stock'}).repairKopeks,score}))
+    .sort((left,right)=>right.score-left.score||compareParts(left,right)):[];
   const catalog=eligible?state.catalog.filter(part=>part.source!=='public-live'&&part.stock>0&&partService(part)===service
     &&(matchesSamsungVariant(device,part.model,part.name)??(fitsModel(part,device)||adaptiveScore(device,part.model||part.name,{protectModel:true})))):[];
-  const suppliers=eligible&&canReserve?[...request.offers.filter(part=>part.availability==='in_stock'&&part.stock!==0&&!part.stale),...catalog]
+  const suppliers=eligible&&canReserve?[...request.offers.filter(part=>part.availability==='in_stock'&&part.stock!==0&&!part.stale&&!(part.expiresAt&&Date.parse(part.expiresAt)<=Date.now())),...catalog]
     .filter(part=>partService(part)===service&&Number.isSafeInteger(part.price)&&part.price>=0&&!blockedPart(part,device))
-    .map(part=>({part,key:'supplier:'+part.id,source:'supplier',note:[part.region,part.priceScope,part.stock>0?part.stock+' шт.':'В наличии, количество неизвестно',part.checkedAt?date(part.checkedAt,true):''].filter(Boolean).join(' · '),price:estimateRepair({...quoteOptions,part}).repairKopeks}))
-    .sort((left,right)=>left.price-right.price):[];
+    .map(part=>({part,service,group:partGroup(part),key:'supplier:'+part.id,source:'supplier',note:[part.region,part.priceScope,part.stock>0?part.stock+' шт.':'В наличии, количество неизвестно',part.checkedAt?date(part.checkedAt,true):''].filter(Boolean).join(' · '),price:estimateRepair({...quoteOptions,part}).repairKopeks}))
+    .sort(compareParts):[];
   request.rows=new Map([...stock,...suppliers].map(row=>[row.key,row]));
   const selected=request.rows.get(request.selection);
   form.elements.namedItem('partId').value=selected?.source==='stock'?selected.part.id:'';
+  // Match the quote to the leading eligible offer. This only suggests a
+  // price. A reservation or purchase requires an explicit part selection.
+  const supplierFirst=suppliers.length&&(!stock.length||compareParts(suppliers[0],stock[0])<0);
+  const preferred=supplierFirst?suppliers[0]:stock[0];
+  const container=form.querySelector('.intake-part-recommendations');
+  const first=form.querySelector(supplierFirst?'#intake-supplier-results':'#intake-stock-results');
+  const previous=container.firstElementChild;
+  if(first!==previous&&(previous.hidden||!readingOffers(container)))container.prepend(first);
+  const automatic=!selected&&!request.keepSavedPrice&&priceField.dataset.manual!=='true';
   if(priceField.dataset.manual!=='true'){
-    const quote=selected||(request.keepSavedPrice?null:stock[0]||suppliers[0]);
+    const quote=selected||(automatic?preferred:null);
     priceField.value=quote?quote.price/100:request.basePrice;
   }
   renderRecommendations(form,'intake-stock',stock,request.selection);
@@ -188,7 +203,25 @@ function renderIntakeParts(request){
   const status=form.querySelector('#intake-supplier-status');
   const checked=request.checked.reduce((first,at)=>!first||at<first?at:first,'');
   const message=request.pending?'Проверяем наличие и цены у поставщиков…':request.errors.length?'Не удалось проверить '+request.errors.join(', ')+'.':checked?'Цены и остатки проверены '+date(checked,true):'';
-  status.hidden=!message;status.textContent=message;
+  const incomplete=!request.pending&&(request.more.length||request.partial);
+  const note=incomplete?'Показана часть предложений.':'';
+  status.textContent=[message,note].filter(Boolean).join(' ');
+  status.hidden=!status.textContent;
+  if(!request.pending&&request.more.length){
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='btn sm action-link';
+    button.textContent='Загрузить ещё';
+    button.onclick=()=>{
+      if(request!==recommendations||request.pending)return;
+      const more=request.more.splice(0);
+      if(!more.length)return;
+      request.pending=more.length;
+      renderIntakeParts(request);
+      void fetchIntakeOffers(request,device,service,more);
+    };
+    status.append(' ',button);
+  }
 }
 
 export function chooseIntakePart(form,key){

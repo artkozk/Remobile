@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
 import {modelCatalog} from '../public/remobile/repair-flow.js';
-import {displayGroup,partSummary} from '../public/remobile/part-comparison.js';
+import {partGroup,partSummary} from '../public/remobile/part-comparison.js';
 
 const model='Samsung Galaxy A52';
 function screen(id,name,price,options={}){
@@ -21,18 +21,18 @@ assert.deepEqual(ids(modelCatalog(state,model,'',{quoteLaborKopeks:0})),['orig',
 assert.deepEqual(ids(modelCatalog(state,model,'',{grade:'copy'})),['copy']);
 for(const name of ['Не оригинал','неоригинал','non-original','Копия оригинала','ORIG REF','Аналог Service Pack']){
   const part=screen('ambiguous',name,900000,{grade:'original'});
-  assert.equal(displayGroup(part),1,name);
+  assert.equal(partGroup(part),1,name);
   assert.doesNotMatch(partSummary(part),/«оригинал»|«Service Pack»/);
 }
-assert.equal(displayGroup(screen('unknown','',123000,{grade:'unknown'})),1);
-assert.equal(displayGroup(screen('declared','',123000,{grade:'original'})),0);
+assert.equal(partGroup(screen('unknown','',123000,{grade:'unknown'})),1);
+assert.equal(partGroup(screen('declared','',123000,{grade:'original'})),0);
 const unavailable=screen('transit','Оригинал',600000,{availability:'in_transit'});
 const stale=screen('expired','Оригинал',800000,{stale:true});
 const stock=[screen('own','Копия',null,{quantity:1,saleKopeks:10000,unitCost:999999}),
   screen('reserved','Оригинал',null,{quantity:1,saleKopeks:800000})];
 const mixed=modelCatalog({...state,stock,orders:[{parts:[{stockId:'reserved',status:'reserved',quantity:1}]}]},
   model,'',{publicResult:{offers:[unavailable,stale],suppliers:[]}});
-assert.deepEqual(ids(mixed),['own',...ranked,'expired','reserved','transit']);
+assert.deepEqual(ids(mixed),['orig','sp','own',...ranked.slice(2),'expired','reserved','transit']);
 for(const id of ['transit','reserved','expired'])assert.match(mixed,new RegExp('data-id="'+id+'"[^>]+disabled'));
 const local=offers.map((offer,i)=>({...offer,quantity:1,saleKopeks:offer.price,unitCost:999999-i,price:undefined}));
 assert.deepEqual(ids(modelCatalog({...state,stock:local,catalog:[]},model)),ranked);
@@ -87,7 +87,7 @@ try{
     }
     return {visible,automatic,retained,selected,manual:price.value,merged:merge(false),locked:merge(true)};
   },{state,model});
-  assert.deepEqual(result,{visible:ranked,automatic:'2500',retained:true,selected:['4500','','catalog'],manual:'7540',
+  assert.deepEqual(result,{visible:ranked,automatic:'4500',retained:true,selected:['4500','','catalog'],manual:'7540',
     merged:ranked,locked:['copy','plain','orig','sp','oled','ref']});
   console.log('Display order OK: intake, list, customer prices, sources, availability, manual price, late replies and focused row.');
 }finally{await browser.close();}

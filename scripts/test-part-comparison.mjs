@@ -103,7 +103,14 @@ async function check(browser,width){
   assert.equal(await page.locator('#intake-form [name=partId]').inputValue(),'','Supplier offer must not become stock');
   assert(await quick.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
 
+  let discarded=false;
+  page.once('dialog',async dialog=>{
+    discarded=dialog.type()==='confirm'&&dialog.message().includes('несохранённые');
+    await dialog.accept();
+  });
   await page.locator('#drawer .drawer-header [data-action=close]').click();
+  assert.ok(discarded);
+  await page.locator('#drawer').waitFor({state:'hidden'});
   if(width<600)await page.locator('[data-action=mobile]:visible').first().click();
   await page.locator('nav [data-page=parts]:visible').first().click();
   await page.locator('#main-search').fill(model);
