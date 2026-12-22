@@ -28,7 +28,8 @@ import {reportDetail} from './report-links.js';
 import {periodFor} from './report-data.js';
 import {payrollForm,payrollPaymentForm,payrollPayload,payrollPaymentPayload,readPayrollDraft,refreshPayrollEditor,refreshPayrollPayment} from './payroll.js';
 import {archiveDetail,fetchArchive,importBundle} from './legacy-ui.js';
-import {printDocument,printMarkup,printTitles,issuePrintKinds,matchesPrintCustomer} from './print.js';
+import {updateOpeningPreview,openingPayload} from './launch.js';
+import {printDocument,printHtml,printMarkup,printTitles,issuePrintKinds,matchesPrintCustomer,printRevision} from './print.js';
 import {cabinetAddress} from './print-values.js';
 import {setupSuggestions} from './order-suggest.js';
 import {applyColumnControl} from './order-columns.js';
@@ -289,7 +290,7 @@ async function prepareOrderPrint(id,kind,immediate=false){
   const order=state.orders.find(item=>item.id===id);
   if(!order||!Object.hasOwn(printTitles,kind))return;
   const operator=canManagePortal(ui.session,mode)&&!order.deletedAt;
-  const preview={type:'print-preview',id,kind,documents:[...issuePrintKinds],options:{},loading:operator,
+  const preview={type:'print-preview',id,kind,documents:[...issuePrintKinds],options:{current:printRevision(state,order,kind)?.current===true},loading:operator,
     revision,operator:ui.preferenceKey};
   if(!immediate)show(preview);
   if(operator){
@@ -303,7 +304,7 @@ async function prepareOrderPrint(id,kind,immediate=false){
     }else{
       try{
         const customerId=await ensurePrintCustomer(order,controller.signal);
-        preview.options={customerId,portalOrigin};
+        preview.options={...preview.options,customerId,portalOrigin};
       }catch(error){
         if(controller.signal.aborted||error.status===401)return;
         if(error.status===409){
@@ -325,11 +326,13 @@ async function prepareOrderPrint(id,kind,immediate=false){
 function printPreview(o,preview){
   if(!previewStillCurrent(preview))preview.blocked='Данные изменились. Откройте документ заново.';
   const {kind,documents,options,warning,blocked,loading}=preview;
+  const variant=printRevision(state,o,kind);
+  const versions=variant?`<label class="check-line print-version"><input type="checkbox" name="current" ${options.current?'checked':''}>${variant.label}</label>`:'';
   const choice=kind==='package'?issuePrintKinds.map(key=>
     `<label class="check-line"><input type="checkbox" name="document" value="${key}" ${documents.includes(key)?'checked':''}>${printTitles[key]}</label>`).join(''):'';
   const body=loading?'<p role="status">Проверяем ID клиента…</p>':blocked?`<p class="negative" role="alert">${e(blocked)}</p>`:
     `${warning?`<p class="print-warning" role="status">${e(warning)}</p>`:''}
-      <div class="print-options" role="group" aria-label="Настройки печати">${choice}
+      <div class="print-options" role="group" aria-label="Настройки печати">${choice}${versions}
         <label class="check-line"><input type="checkbox" name="twoCopies" ${options.twoCopies?'checked':''}>Два экземпляра</label>
       </div><div class="print-preview">${printMarkup(state,o,kind,mode,documents,options)}</div>`;
   return frame(printTitles[kind],'Предпросмотр печати',body,{back:o.id,
@@ -349,6 +352,7 @@ drawer.addEventListener('change',event=>{
   const order=state.orders.find(o=>o.id===open.id);
   open.documents=[...controls.querySelectorAll('input[name=document]:checked')].map(element=>element.value);
   open.options.twoCopies=controls.querySelector('input[name=twoCopies]').checked;
+  open.options.current=!!controls.querySelector('input[name=current]:checked');
   const html=printMarkup(state,order,open.kind,mode,open.documents,open.options);
   drawer.querySelector('.print-preview').innerHTML=html||'<p role="status">Выберите хотя бы один документ.</p>';
   drawer.querySelector('[data-action=print-execute]').disabled=!html;
@@ -507,10 +511,11 @@ async function mutate(type,payload,success){
     return d;
   }catch(error){
     if(error instanceof TypeError&&/fetch|network/i.test(error.message)){
-      error=new Error('Нет связи. Сохранение не подтверждено. Проверьте историю заказа перед повтором.');
+      error=new Error('Нет связи. Сохранение не подтверждено. '+(type==='finance.opening'?
+        'Обновите страницу и проверьте остаток выбранной кассы перед повтором.':'Проверьте историю заказа перед повтором.'));
     }
     if(open?.reviewRevision!==undefined&&open.reviewRevision!==revision)renderDrawer();
-    showMutationError(error);return null;
+    showMutationError(error,type);return null;
   }finally{
     busy=false;
     for(const button of submitters){button.disabled=false;button.removeAttribute('aria-busy');}
@@ -548,9 +553,11 @@ function toggleDeviceEditor(editing){
   drawer.querySelector(editing?'#device-edit-device':'[data-action="order-device-edit"]')?.focus();
 }
 
-function showMutationError(error){
-  const box=dialog.open?dialog.querySelector('.form-error'):document.querySelector('.form-error');
+function showMutationError(error,type){
+  const box=type==='finance.opening'?root.querySelector('#settings-panel-launch:not([hidden]) #opening-error')
+    :dialog.open?dialog.querySelector('.form-error'):[...root.querySelectorAll('.form-error')].find(el=>!el.closest('[hidden]'));
   if(!box){toast(error.message,true);return;}box.textContent=error.message;
+  if(type==='finance.opening')box.scrollIntoView({block:'nearest'});
   if(error.code==='price_changed'&&error.latestOffer&&['intake','edit'].includes(open?.type)
     &&updateSelectedIntakeOffer(drawer.querySelector('#intake-form,#edit-order-form'),error.latestOffer)){
     box.textContent='Поставщик обновил закупочную цену. Проверь итог и сохрани заказ ещё раз.';
@@ -676,7 +683,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
     render();window.scrollTo(0,0);
     const form=root.querySelector('#opening-balance-form'),source=form?.elements.namedItem('account');
     if(source){
-      source.value=account;refreshChoice(source);
+      source.value=account;refreshChoice(source);updateOpeningPreview(form);
       form.elements.namedItem('amount').focus();
     }
   }
@@ -771,7 +778,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='sale-detail')show({type:'sale-detail',id});
   else if(a==='sale-refund')show({type:'sale-refund',id});
   else if(a==='sale-line-add'||a==='sale-line-remove'){const draft=readSaleDraft(drawer.querySelector('#sale-form'));if(a==='sale-line-remove')draft.lines.splice(Number(el.dataset.index),1);else{const kind=el.dataset.kind;draft.lines.push({kind:kind==='assembly'?'service':kind,quantity:'1',price:kind==='glass'?'500':kind==='assembly'?'1500':'',name:kind==='assembly'?'Разбор и сбор':'',stockId:''});}open.draft=draft;renderDrawer();}
-  else if(a==='sale-print'){const sale=(state.sales||[]).find(x=>x.id===id);if(sale){document.getElementById('print-area').innerHTML=saleReceipt(state,sale,mode);window.print();}}
+  else if(a==='sale-print'){const sale=(state.sales||[]).find(x=>x.id===id);if(sale)printHtml(saleReceipt(state,sale,mode));}
   else if(a==='order-payroll')show({type:'payroll',id});
   else if(a==='payroll-pay')show({type:'payroll-pay',employee:el.dataset.employee||''});
   else if(a==='payroll-add-line'){const draft=readPayrollDraft(drawer.querySelector('#payroll-form'));if(draft.length>=30){toast('Можно добавить до 30 работ.',true);return;}draft.push({id:'',employee:'',workName:'',method:'percent',rate:'',baseKopeks:'',amountKopeks:''});open.draft=draft;renderDrawer();}
@@ -1021,7 +1028,10 @@ async function submit(form){
   else if(form.id==='purchase-receive-form'){const b=state.purchases.find(b=>b.id===id);const lines=b.lines.filter(l=>l.received<l.quantity).map(l=>({id:l.id,quantity:Number(d['qty-'+l.id]),unitCost:amount(d['cost-'+l.id])}));result=await mutate('purchase.receive',{purchaseId:id,lines},'Поступление учтено. Детали зарезервированы под ремонты.');if(result)close();}
   else if(form.id==='purchase-pay-form'){result=await mutate('purchase.pay',{purchaseId:id,amount:amount(d.amount),account:d.account},'Оплата поставщику учтена');if(result)close();}
   else if(form.id==='finance-reverse-form'){result=await mutate('finance.reverse',{transactionId:id,reason:d.reason},'Операция отменена. Сторно сохранено в журнале.');if(result)close();}
-  else if(form.id==='opening-balance-form')await mutate('finance.opening',{account:d.account,amount:amount(d.amount),reason:d.reason},'Начальный остаток сохранён');
+  else if(form.id==='opening-balance-form'){
+    const payload=openingPayload(form);
+    if(payload)await mutate('finance.opening',payload,'Остаток кассы сверён');
+  }
   else if(['finance-expense-form','finance-contribution-form','finance-transfer-form'].includes(form.id)){const kind=form.id.replace('-form','').replace('finance-','finance.');result=await mutate(kind,{...d,amount:amount(d.amount)},'Финансовая операция сохранена');if(result)close();}
   else if(form.id==='catalog-import-form'){
     if(!previewFile(form.querySelector('#catalog-csv'),state.catalog))return;
@@ -1030,6 +1040,9 @@ async function submit(form){
   }
   else if(form.id==='settings-form')await mutate('settings.save',{...d,defaultLabor:amount(d.defaultLabor)},'Настройки сохранены');
 }
+for(const event of ['input','change'])root.addEventListener(event,({target})=>{
+  if(target.form?.id==='opening-balance-form'&&['account','amount'].includes(target.name))updateOpeningPreview(target.form);
+});
 installTransfer({mode:()=>mode,refresh:load,toast});
 void load();
 

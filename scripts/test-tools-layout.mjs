@@ -128,6 +128,14 @@ try{
   await focused('.sample-expand');
   await page.setViewportSize({width:390,height:844});
   await click('.sample-mobile');
+  for(const kind of ['settlement','refusal']){
+    await click('#settings-sample [data-sample='+kind+']');
+    const text=(await page.locator('#settings-sample .order-print-'+kind).innerText()).replace(/\s/g,'');
+    assert.match(text,/Остатоккоплате:0₽/);
+    if(kind==='refusal')assert.match(text,/Возвращено·Наличные:500₽.*Оплаченозавычетомвозвратов:200₽/);
+    else assert.match(text,/Получено·Счёт\/карта:/);
+    assert.ok(await page.locator('#settings-sample').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
   await click('#settings-sample [data-sample=warranty]');
   await page.waitForSelector('#settings-sample .order-print-warranty');
   await click('#settings-sample [data-close-sample]');

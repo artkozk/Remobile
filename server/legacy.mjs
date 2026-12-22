@@ -4,12 +4,24 @@ import {total} from '../public/remobile/shared.js';
 
 const intakeFieldNames={
   orderType:'Тип заказа',deviceType:'Тип устройства',brand:'Марка',deviceModel:'Модель',
-  color:'Цвет',kit:'Комплектация',appearance:'Внешний вид',comment:'Комментарий приемщика',
+  color:'Цвет',kit:'Комплектация',appearance:'Внешний вид',
   advertisingSource:'Источник рекламы заказа',
 };
 
 function orderIntakeDetails(order,fields){
   const result={};
+  // Keep the original estimate, including ranges. Employee comments and
+  // unstructured source fields must stay out of public receipts.
+  const privateNote=fields?.['Комментарий приемщика'];
+  // Older builds materialised the employee's note as a customer comment.
+  // Hide only the identical text, leaving separate public notes untouched.
+  if(typeof privateNote==='string'&&privateNote.trim()&&typeof order.comment==='string'&&order.comment.trim()===privateNote.trim())result.comment='';
+  const raw=fields?.['Ориентировочная цена'];
+  const estimate=(typeof raw==='string'||typeof raw==='number')?String(raw).trim():'';
+  const amounts=estimate.replace(/\s*(?:₽|руб\.?)$/iu,'').split(/\s*[-–—+]\s*/u);
+  if(estimate.length<=64&&amounts.length<=2&&amounts.every(v=>/^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d{1,2})?$/.test(v))){
+    result.intakeEstimate=estimate;
+  }
   for(const [name,heading] of Object.entries(intakeFieldNames)){
     if(order[name]===undefined&&typeof fields?.[heading]==='string'&&fields[heading].trim())result[name]=fields[heading].trim();
   }
@@ -26,6 +38,19 @@ function workingOrder(row){
   return order;
 }
 
+// The fast initial load can omit the source row of a closed order. A compact
+// mutation reply also has no archive to merge. Project only the changed rows.
+export async function projectImportedReceipts(db,orders){
+  const imported=new Map(orders.filter(o=>o.importSource==='LiveSklad').map(o=>[o.id,o]));
+  if(!imported.size)return;
+  const rows=await db.prepare("SELECT id,data FROM remobile_legacy WHERE kind='orders' AND id IN (SELECT value FROM json_each(?)) AND run_id IN (SELECT id FROM remobile_imports WHERE completed=1)")
+    .bind(JSON.stringify([...imported.keys()])).all();
+  for(const row of rows.results){
+    const live=imported.get(row.id);
+    Object.assign(live,orderIntakeDetails(live,JSON.parse(row.data).sourceFields));
+  }
+}
+
 export async function hydrateLegacy(db,workspace,{activeOnly=false}={}){
   const filter=activeOnly?" AND json_extract(data,'$.status') IN ('new','diagnostics','approval','waiting','repair','ready')":'';
   const rows=await db.prepare("SELECT data,location FROM remobile_legacy WHERE kind='orders' AND run_id IN (SELECT id FROM remobile_imports WHERE completed=1)"+filter+' ORDER BY sort_at DESC').all();
@@ -40,6 +65,7 @@ export async function hydrateLegacy(db,workspace,{activeOnly=false}={}){
     }
     else if(!deleted.has(order.id))workspace.state.orders.push({...order,...orderIntakeDetails(order,sourceFields)});
   }
+  if(activeOnly)await projectImportedReceipts(db,[...current.values()]);
   const counts=await db.prepare('SELECT kind,COUNT(*) AS n FROM remobile_legacy WHERE run_id IN (SELECT id FROM remobile_imports WHERE completed=1) GROUP BY kind').all();
   workspace.state.legacyCounts=Object.fromEntries(counts.results.map(r=>[r.kind,r.n]));
   return workspace;

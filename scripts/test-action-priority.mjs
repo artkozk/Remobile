@@ -140,7 +140,13 @@ async function check(browser,origin,width,height){
     await priority('[data-transfer=preview]');
     for(const [tab,selector] of [['staff','[data-staff=invite]'],['service','#settings-form [type=submit]'],
       ['integrations','#smart48-status button:enabled'],['launch','#opening-balance-form [type=submit]']]){
-      await first('[data-settings-tab='+tab+']').click();await priority(selector);
+      await first('[data-settings-tab='+tab+']').click();
+      if(tab==='launch'){
+        assert.equal(await first(selector).isDisabled(),true);
+        await page.selectOption('#opening-balance-form [name=account]','cash',{force:true});
+        await page.fill('#opening-balance-form [name=amount]','1000000');
+      }
+      await priority(selector);
     }
     assert.deepEqual(faults,[]);
     console.log(width+'px',steps,'states, hover, pressed, keyboard focus, row actions and contrast passed');

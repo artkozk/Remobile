@@ -4,20 +4,42 @@ export class LaunchError extends Error {
 const fail=message=>{throw new LaunchError(message);};
 const accounts={cash:'Наличные',bank:'Расчётный счёт / карта'};
 
-// This is an opening amount entered by a person. Imported historical payments
-// and the current transaction sum are deliberately not used to infer it.
+// The counted balance is independent of the ledger. Only include real
+// Remobile movements. A transfer has one leg here and a reversal is another
+// signed entry, so neither the original nor its correction may be dropped.
+function reconcileOpening(transactions,account,currentAmount,amount){
+  if(!Number.isSafeInteger(currentAmount)||currentAmount<0)fail('Укажите фактическую сумму в копейках.');
+  let net=0;
+  for(const entry of transactions){
+    if(entry.account!==account||entry.legacy||entry.kind==='opening')continue;
+    if(!['in','out'].includes(entry.direction)||!Number.isSafeInteger(entry.amount)||entry.amount<0){
+      fail('Проверьте движения выбранной кассы. Расчёт недоступен.');
+    }
+    net+=entry.direction==='in'?entry.amount:-entry.amount;
+    if(!Number.isSafeInteger(net))fail('Сумма движений выходит за пределы точного расчёта.');
+  }
+  const expected=currentAmount-net;
+  if(expected<0)fail('Начальный остаток получился отрицательным. Сверьте фактическую сумму и операции кассы.');
+  if(expected!==amount)throw new LaunchError('Сумма не совпадает с движениями кассы. Обновите данные и повторите сверку.','opening_mismatch');
+}
+
 export function applyOpeningBalance(original,payload,now=new Date().toISOString(),actor='Сотрудник'){
-  if(!payload||typeof payload!=='object'||Array.isArray(payload)||!Object.hasOwn(accounts,payload.account))fail('Выберите кассу для начального остатка.');
+  if(!payload||typeof payload!=='object'||Array.isArray(payload)||typeof payload.account!=='string'||!Object.hasOwn(accounts,payload.account))fail('Выберите кассу для начального остатка.');
   const {account,amount}=payload;
-  if(typeof amount!=='number'||!Number.isSafeInteger(amount)||amount<0||amount>10000000000)fail('Начальный остаток должен быть неотрицательной суммой в копейках.');
   if(!Array.isArray(original?.transactions)||!Array.isArray(original?.activity))fail('База не подготовлена к сохранению остатка.');
   if(Object.hasOwn(original.openingBalances||{},account)||original.transactions.some(t=>t.kind==='opening'&&t.account===account))throw new LaunchError('Начальный остаток этой кассы уже сохранён. Повторное внесение недоступно.','already_initialized');
+  // Old clients submit the opening itself, without a counted balance.
+  const counted=Object.hasOwn(payload,'currentAmount');
+  if(counted)reconcileOpening(original.transactions,account,payload.currentAmount,amount);
+  if(!Number.isSafeInteger(amount)||amount<0)fail('Начальный остаток должен быть неотрицательной суммой в копейках.');
+  if(amount>10000000000)fail('Начальный остаток превышает 100 000 000 ₽. Сверьте сумму и операции.');
   if(payload.reason!==undefined&&(typeof payload.reason!=='string'||payload.reason.length>300))fail('Примечание к остатку должно содержать не более 300 символов.');
   if(typeof actor!=='string'||actor.length>200||!actor.trim())fail('Не удалось определить сотрудника.');
   if(typeof now!=='string'||!Number.isFinite(Date.parse(now)))fail('Некорректное время сохранения остатка.');
   const at=new Date(now).toISOString(),reason=payload.reason?.trim()||'Остаток на начало работы в Remobile',state=structuredClone(original);
   const transactionId=amount>0?`tx_${crypto.randomUUID()}`:null;
-  state.openingBalances={...state.openingBalances,[account]:{account,amount,at,reason,actor:actor.trim(),transactionId}};
+  state.openingBalances={...state.openingBalances,[account]:{account,amount,at,reason,actor:actor.trim(),transactionId,
+    ...(counted?{currentAmount:payload.currentAmount}:{})}};
   if(transactionId)state.transactions.unshift({id:transactionId,kind:'opening',direction:'in',account,amount,at,category:'Начальный остаток',description:reason,actor:actor.trim()});
   state.activity.unshift({id:`ev_${crypto.randomUUID()}`,entityId:'finance',message:`Сохранён начальный остаток кассы «${accounts[account]}»`,actor:actor.trim(),at});
   return state;

@@ -1,0 +1,115 @@
+// Real migrations, archive projection and domain commands, all in memory.
+import assert from 'node:assert/strict';
+import {openDatabase} from '../server/self-host/database.mjs';
+import {loadWorkspace,mutateWorkspace} from '../server/workspace.mjs';
+import {workspaceResponse} from '../server/self-host/access.mjs';
+import {hydrateLegacy} from '../server/legacy.mjs';
+import {emptyState,executeCommand} from '../server/domain.mjs';
+import {printMarkup,printRevision,matchesPrintCustomer} from '../public/remobile/print.js';
+
+const at='2026-03-10T09:00:00Z';
+const text=html=>html.replace(/<[^>]*>/g,'').replace(/\s/g,'');
+const db=openDatabase(':memory:');
+try{
+  const examples=[[1500,'1500₽'],['1 200,50 — 2 300 ₽','1200,50—2300₽'],['500+300','500+300₽'],[0,'0₽'],
+    [null,null],['=IMPORT(12345)',null],['1200-1500 2000',null],['<i>123</i>',null]];
+  db.sqlite.prepare('INSERT INTO remobile_imports VALUES (?,?,?,?,?)').run('run','orders',examples.length,1,at);
+  const insert=db.sqlite.prepare('INSERT INTO remobile_legacy VALUES (?,?,?,?,?,?,?,?)');
+  for(const [i,[estimate]] of examples.entries()){
+    const id='old-'+i;
+    const data={id,legacy:true,number:'A'+i,createdAt:at,status:'issued',issuedAt:at,customer:'Пример',device:'Телефон',
+      workName:'Стоимость по архиву',agreedKopeks:987654,paidKopeks:987654,parts:[],sourceFields:{
+        'Ориентировочная цена':estimate,'Комментарий приемщика':'PRIVATE','Пароль':'PRIVATE','Комплектация':'Чехол'}};
+    insert.run(id,'run','orders','Сервис',id,at,'тест',JSON.stringify(data));
+  }
+  const {state}=await hydrateLegacy(db,{state:emptyState()});
+  assert.equal(state.orders.length,examples.length);
+  for(const [i,[,expected]] of examples.entries()){
+    const o=state.orders.find(row=>row.id==='old-'+i);
+    const intake=text(printMarkup(state,o,'intake'));
+    assert.ok(intake.includes('Ориентировочнаястоимостьремонта:'+(expected||'Нетданныхввыгрузке')));
+    assert.match(intake,/Предоплата:Нетданныхввыгрузке/);
+    assert.match(intake,/Комплектация:Чехол/);
+    assert.doesNotMatch(intake,/PRIVATE|9876|IMPORT/);
+    const issue=text(printMarkup(state,o,'package'));
+    assert.match(issue,/Оплаченодопереноса:9876,54₽/);
+    assert.match(issue,/Остатоккоплате:0₽/);
+    assert.doesNotMatch(issue,/PRIVATE|Стоимостьпоархиву/);
+  }
+  assert.equal(state.transactions.length,0);
+  // This closed order can be in the local working copy even before the
+  // historical archive has loaded. Older copies had copied the staff note.
+  const stored=await loadWorkspace(db,'real',false);
+  stored.state.orders=['old-0','old-1'].map((id,i)=>({
+    ...state.orders.find(o=>o.id===id),legacy:false,importSource:'LiveSklad',notes:[],parts:[],
+    comment:i?'Принести чехол':'PRIVATE',intakeEstimate:undefined
+  }));
+  db.sqlite.prepare('UPDATE remobile_workspaces SET data=? WHERE id=?').run(JSON.stringify(stored.state),'real');
+  for(const scope of ['active',true]){
+    const projected=await loadWorkspace(db,'real',scope);
+    const live=projected.state.orders.find(o=>o.id==='old-0');
+    assert.equal(live.intakeEstimate,'1500');
+    assert.equal(projected.state.orders.find(o=>o.id==='old-1').comment,'Принести чехол');
+    assert.ok(!printMarkup(projected.state,live,'intake').includes('PRIVATE'));
+    const tech=workspaceResponse(projected,{role:'technician',scope:'all',masters:[]});
+    assert.ok(!JSON.stringify(tech.state).includes('PRIVATE'));
+  }
+  const compact=await mutateWorkspace(db,'real',{revision:0,requestId:'old-order-comment-01',
+    command:{type:'order.note',payload:{orderId:'old-0',text:'Заметка'}}},'Мастер',{compact:true});
+  const reply=compact.changes.collections.orders.upsert[0].row;
+  assert.equal(reply.intakeEstimate,'1500');
+  assert.equal(reply.comment,'');
+  assert.equal((await loadWorkspace(db,'real',false)).state.orders[0].comment,'PRIVATE');
+
+}finally{db.close();}
+
+let state=emptyState(),day=10;
+function command(type,payload){
+  const result=executeCommand(state,{type,payload},'Смена','2026-03-'+(day++)+'T09:00:00Z');
+  state=result.state;
+  return result.resultId;
+}
+const sample={customer:'Тестовый клиент',device:'Samsung A54',fault:'Дисплей',pricingMode:'included',account:'cash'};
+const orderId=command('order.create',{...sample,repairTotalKopeks:200000,deposit:100000});
+const order=()=>state.orders.find(row=>row.id===orderId);
+const print=(kind,options)=>printMarkup(state,order(),kind,'real',undefined,options);
+const intake=print('intake');
+assert.match(text(intake),/Предоплата:1000₽Ориентировочнаястоимостьремонта:2000₽/);
+command('order.issue',{orderId,finalTotalKopeks:250000,amount:50000,account:'cash',paymentDeferred:true});
+const original=print('package');
+assert.match(text(original),/Остатоккоплате:1000₽/);
+assert.equal(printRevision(state,order(),'settlement'),null);
+command('order.payment',{orderId,amount:100000,account:'bank'});
+assert.equal(printRevision(state,order(),'package').current,true);
+for(const transactions of [undefined,[],state.transactions.slice(0,1)]){
+  const partial={...state,transactions};
+  assert.equal(printRevision(partial,order(),'settlement'),null);
+  const fallback=text(printMarkup(partial,order(),'settlement','real',undefined,{current:true}));
+  assert.match(fallback,/Оплачено:1500₽Остатоккоплате:1000₽/);
+}
+assert.match(text(print('package',{current:true})),/Получено·Счёт\/карта:1000₽Оплачено:2500₽Остатоккоплате:0₽/);
+command('order.refund',{orderId,amount:25001,account:'bank'});
+const current=text(print('settlement',{current:true}));
+assert.match(current,/Возвращено·Счёт\/карта:250,01₽Оплаченозавычетомвозвратов:2249,99₽/);
+assert.match(current,/Стоимостьпослевозвратаповыданномузаказу:2249,99₽Остатоккоплате:0₽/);
+assert.match(text(print('settlement',{current:false})),/Остатоккоплате:1000₽/);
+assert.equal(print('package'),original);
+assert.equal(print('intake'),intake);
+for(const key of ['id','number','createdAt','customer','phone']){
+  const stale={...order(),[key]:'changed'};
+  for(const kind of ['intake','package']){
+    assert.equal(matchesPrintCustomer(stale,kind),false);
+    assert.ok(!printMarkup(state,stale,kind,'real',undefined,{portalOrigin:'https://test.example',customerId:'32107654',current:true}).includes('32107654'));
+  }
+}
+const refused=command('order.create',{...sample,repairTotalKopeks:100000,deposit:70000});
+command('order.returnUnrepaired',{orderId:refused,amount:50000,account:'cash',reason:'Без замены'});
+const refusal=options=>text(printMarkup(state,state.orders.find(row=>row.id===refused),'refusal','real',undefined,options));
+const initial=refusal();
+assert.match(initial,/Возвращено·Наличные:500₽Оплаченозавычетомвозвратов:200₽/);
+command('order.refund',{orderId:refused,amount:20000,account:'cash'});
+assert.match(refusal({current:true}),/Возвращено·Наличные:700₽Оплаченозавычетомвозвратов:0₽Остатоккоплате:0₽/);
+assert.equal(refusal(),initial);
+command('order.create',sample);
+assert.match(text(printMarkup(state,state.orders[0],'intake')),/Предоплата:0₽Ориентировочнаястоимостьремонта:Согласуемпоследиагностики/);
+console.log('Archive estimates, advance, deferred settlement, two types of refunds, identity changes and frozen copies verified.');

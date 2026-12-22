@@ -2,6 +2,7 @@
 // No listening sockets, real credentials, printer or database. The optional
 // REMOBILE_WARRANTY_PDF writes only the fictional example.
 import assert from 'node:assert/strict';
+import {join} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {chromium} from 'playwright-core';
@@ -26,17 +27,21 @@ const order={id:'mock',number:12560,createdAt:'2026-03-10T09:00:00Z',issuedAt:'2
   unlockCode:'DEVICE_SECRET',notes:[{text:'STAFF_ONLY'}],sourceFields:{'Выполненные работы':'RAW_ARCHIVE'}};
 state.orders=[order];
 state.transactions=[{orderId:order.id,kind:'payment',amount:80000,account:'cash',at:order.createdAt},
-  {orderId:order.id,kind:'payment',amount:540016,account:'bank',at:order.issuedAt}];
+  {orderId:order.id,kind:'payment',amount:540016,account:'bank',at:'2026-03-13T10:00:00Z'}];
 const digest=createHash('sha256').update(JSON.stringify([order.id,order.number,order.createdAt,order.customer,order.phone])).digest('hex');
-const returned={...order,issuedAt:null,returnedAt:'2026-03-13T10:00:00Z',status:'cancelled',returnReason:'Проверка возврата',parts:[]};
-const markup=(kind,options=account)=>printMarkup(state,kind==='refusal'?returned:order,kind,'real',undefined,options);
+const returned={...order,number:12561,issuedAt:null,returnedAt:'2026-03-13T10:00:00Z',status:'cancelled',returnReason:'Заказчик отказался от замены дисплея',parts:[],
+  workName:'Диагностика',workCode:'D-01',warranty:'',agreedKopeks:20000,laborKopeks:20000};
+const refusalState={...state,orders:[returned],transactions:[
+  {orderId:returned.id,kind:'payment',account:'cash',amount:70000,at:returned.createdAt},
+  {orderId:returned.id,kind:'refund',account:'cash',amount:50000,at:returned.returnedAt}]};
+const markup=(kind,options=account)=>printMarkup(kind==='refusal'?refusalState:state,kind==='refusal'?returned:order,kind,'real',undefined,options);
 const noSecrets=text=>assert.doesNotMatch(text,/AD_SOURCE_INTERNAL|DEVICE_SECRET|STAFF_ONLY|RAW_ARCHIVE|97654321|Только закупка|TEST_ACTIVATION|NOT_PRINTED/);
 const kinds=['intake',...issuePrintKinds,'refusal'];
 for(const kind of kinds){
   const html=markup(kind);
   assert.equal(html.split(customerId).length,2);
   assert.ok(html.includes('https://service.example.test/cabinet/'));
-  assert.ok(html.includes('№ 12560')&&html.includes('DEMO-120')&&html.includes('Чехол')&&html.includes('signatures'));
+  assert.ok(html.includes(kind==='refusal'?'№ 12561':'№ 12560')&&html.includes('DEMO-120')&&html.includes('Чехол')&&html.includes('signatures'));
   assert.ok(html.includes('от '+(kind==='intake'?'10':kind==='refusal'?'13':'12')+'.03.2026</h2>'));
   noSecrets(html);
   assert.ok(!printMarkup(state,order,kind,'demo',undefined,account).includes(customerId));
@@ -62,7 +67,7 @@ assert.doesNotMatch(markup('warranty'),/Победы, 106А/);
 assert.match(markup('act'),/Шесть тысяч двести рублей 16 копеек/);
 assert.match(markup('settlement'),/Скидка<\/th><td>200,00/);
 assert.match(markup('settlement'),/Остаток к оплате:<\/b> 0/);
-assert.match(markup('refusal'),/Проверка возврата/);
+assert.match(markup('refusal'),/Заказчик отказался от замены дисплея/);
 assert.match(markup('intake'),/receipt-barcode/);
 assert.equal(markup('package').split(customerId).length,4);
 for(const url of ['http://test.invalid','https://test.invalid/?key=NEVER','https://staff:pass@test.invalid','javascript:alert(1)',null]){
@@ -83,6 +88,8 @@ const page=await browser.newPage({locale:'ru-RU',serviceWorkers:'block',reducedM
 page.on('pageerror',error=>errors.push(error.message));
 page.setDefaultTimeout(4500);
 const active={...order,issuedAt:null,status:'repair',parts:[]};
+active.documents={intake:{order:{...active,serial:'OLD-123',agreedKopeks:80000},settings:state.settings,transactions:state.transactions.slice(0,1)}};
+order.documents={issue:{order:{...order},settings:state.settings,transactions:state.transactions.slice(0,1)}};
 const workspace={...state,orders:[active],transactions:state.transactions.map(t=>({...t,at:active.createdAt}))};
 let idCalls=0,result='ok',current=session,issued=false;
 const mime={html:'text/html',css:'text/css',js:'application/javascript',svg:'image/svg+xml',woff:'font/woff',json:'application/json'};
@@ -136,6 +143,11 @@ try{
   await page.waitForSelector('#portal-code');
   assert.equal(await page.textContent('.portal-customer-id b'),customerId);
   await preview('intake');
+  assert.match(await page.innerText('.print-preview'),/OLD-123/);
+  await page.check('[name=current]');
+  assert.match(await page.innerText('.print-preview'),/DEMO-120/);
+  assert.doesNotMatch(await page.innerText('.print-preview'),/OLD-123/);
+  assert.match(await page.innerText('.receipt-intake-details'),/800/);
   await page.click(execute);
   const printed=await page.evaluate(()=>window.printed);
   assert.ok(printed.includes(customerId));noSecrets(printed);
@@ -161,6 +173,13 @@ try{
   await page.waitForFunction(()=>window.printed.includes('order-print-warranty'));
   assert.ok((await page.evaluate(()=>window.printed)).includes(customerId));
   await preview('package');
+  assert.ok(await page.isChecked('[name=current]'));
+  const debt=()=>page.locator('.print-preview .receipt-settlement p').last().innerText().then(s=>s.replace(/\s/g,''));
+  assert.match(await debt(),/оплате:0₽/);
+  await page.uncheck('[name=current]');
+  assert.match(await debt(),/оплате:5400,16₽/);
+  await page.check('[name=current]');
+  assert.match(await debt(),/оплате:0₽/);
   assert.equal(await page.locator('.print-preview .receipt-cabinet').count(),3);
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:800});
@@ -204,8 +223,16 @@ try{
     });
   };
   const markWidths={intake:46,act:34,warranty:55,settlement:46,refusal:46};
+  // Demonstrate the default wording, separately from the custom terms tested above.
+  for(const settings of [state.settings,order.documents.issue.settings]){
+    Object.assign(settings,{intakeTerms:'',warrantyTerms:'',warrantyText:''});
+  }
   for(const kind of [...kinds,'package']){
-    await put(markup(kind));
+    const example=markup(kind,{...account,current:true});
+    await put(example);
+    if(process.env.PROOF_DIR){
+      await page.pdf({path:join(process.env.PROOF_DIR,kind+'.pdf'),format:'A4',preferCSSPageSize:true,printBackground:false});
+    }
     await checkMarks((kind==='package'?issuePrintKinds:[kind]).map(key=>markWidths[key]));
     assert.equal(await pages(),kind==='package'?3:1,kind);
     if(kind==='warranty'&&process.env.REMOBILE_NAMED_SAMPLE_PDF){
@@ -223,7 +250,7 @@ try{
   assert.ok(widths[2]>300&&widths[2]>6*widths[1]&&widths[5]>=85,JSON.stringify(widths));
   assert.deepEqual(await page.locator('#print-area :is(th,td,p)').evaluateAll(cells=>cells.filter(c=>c.scrollWidth>c.clientWidth+1).map(c=>c.tagName)),[]);
   if(process.env.REMOBILE_WARRANTY_PDF)await page.pdf({path:process.env.REMOBILE_WARRANTY_PDF,format:'A4',preferCSSPageSize:true,printBackground:true});
-  const many={...order,workLines:Array.from({length:85},(_,i)=>({name:'Длинная строка '+i+' '+('Я'.repeat(65)),quantity:1,price:200}))};
+  const many={...order,documents:undefined,workLines:Array.from({length:85},(_,i)=>({name:'Длинная строка '+i+' '+('Я'.repeat(65)),quantity:1,price:200}))};
   await put(printMarkup(state,many,'warranty','real',undefined,account));
   assert.ok((await pages())>=2);
   assert.ok((await page.textContent('#print-area')).includes('строка 84'));

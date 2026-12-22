@@ -1,6 +1,6 @@
 import { emptyState, executeCommand, DomainError } from './domain.mjs';
 import {dueFor,isClosed} from '../public/remobile/shared.js';
-import {editableLegacyOrder,hydrateLegacy} from './legacy.mjs';
+import {editableLegacyOrder,hydrateLegacy,projectImportedReceipts} from './legacy.mjs';
 import {resolvePublicOffer,SupplierError} from './suppliers/catalog.mjs';
 
 const importedOrderActions=new Set([
@@ -84,9 +84,15 @@ export async function mutateWorkspace(db,mode,body,actor,{compact=false,authoriz
     command={...command,payload:combined?{...command.payload,selection:resolvedPart}:resolvedPart};
   }
   const result=executeCommand(current.state,command,actor);result.state.requestIds=[body.requestId,...current.state.requestIds].slice(0,300);
+  const changes=compact?workspaceChanges(before,result.state):null;
+  const changed=changes?.collections.orders?.upsert;
+  if(changed){
+    for(const entry of changed)if(entry.row.importSource==='LiveSklad')entry.row={...entry.row};
+    await projectImportedReceipts(db,changed.map(entry=>entry.row));
+  }
   beforeCommit?.();
   const updated=await db.prepare('UPDATE remobile_workspaces SET data=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').bind(JSON.stringify(result.state),new Date().toISOString(),mode,current.revision).run();
   if(updated.meta.changes!==1)return {...await loadWorkspace(db,mode),conflict:true};
-  if(compact)return {revision:current.revision+1,resultId:result.resultId,changes:workspaceChanges(before,result.state)};
+  if(compact)return {revision:current.revision+1,resultId:result.resultId,changes};
   return {...await loadWorkspace(db,mode),resultId:result.resultId};
 }

@@ -38,7 +38,7 @@ const moneyCell=kopecks=>printAmount(kopecks/100);
 function itemsTable(o,lines){
   const tally=lines.length?lines.reduce((sum,line)=>sum+line.quantity*line.price,0):total(o);
   const difference=tally-total(o);
-  return `<table class="receipt-table"><thead><tr><th scope="col">№</th><th scope="col">Код</th><th scope="col">Наименование товаров и услуг</th><th scope="col">Гарантия</th><th scope="col">Кол-во</th><th scope="col">Цена, ₽</th><th scope="col">Сумма, ₽</th></tr></thead>
+  return `<table class="receipt-table${lines.some(line=>line.code)?' receipt-with-codes':''}"><thead><tr><th scope="col">№</th><th scope="col">Код</th><th scope="col">Наименование товаров и услуг</th><th scope="col">Гарантия</th><th scope="col">Кол-во</th><th scope="col">Цена, ₽</th><th scope="col">Сумма, ₽</th></tr></thead>
     <tbody>${lines.map((l,i)=>`<tr><td>${i+1}</td><td>${e(l.code||'—')}</td><td>${e(l.name)}</td><td>${e(l.warranty||'—')}</td><td>${e(l.quantity)} шт.</td><td>${moneyCell(l.price)}</td><td>${moneyCell(l.price*l.quantity)}</td></tr>`).join('')||'<tr><td colspan="7">Позиции отсутствуют</td></tr>'}</tbody>
     <tbody class="receipt-totals"><tr><td colspan="4"></td><th colspan="2">Сумма чека</th><td>${moneyCell(tally)}</td></tr>
     <tr><td colspan="4"></td><th colspan="2">${difference<0?'Корректировка':'Скидка'}</th><td>${moneyCell(Math.abs(difference))}</td></tr>
@@ -48,11 +48,28 @@ function itemsTable(o,lines){
 function settlement(s,o){
   const entries=s.transactions.filter(t=>t.orderId===o.id&&['payment','refund'].includes(t.kind));
   const cashMethods=[['cash','Наличные'],['bank','Счёт / карта']];
-  return `<section class="receipt-settlement">${o.importedPaidKopeks?amountRow('Оплачено до переноса',o.importedPaidKopeks):''}${cashMethods.map(([key,label])=>{
-    const items=entries.filter(t=>t.account===key);
-    const amount=items.reduce((n,t)=>n+(t.kind==='refund'?-t.amount:t.amount),0);
-    return items.length?amountRow(label,amount):'';
-  }).join('')}${amountRow('Оплачено',paid(s,o.id))}${amountRow('Остаток к оплате',Math.max(0,dueFor(s,o)))}${dueFor(s,o)<0?amountRow('Переплата',-dueFor(s,o)):''}</section>`;
+  const imported=o.legacy?o.paidKopeks:o.importedPaidKopeks;
+  const breakdown=cashMethods.map(([key,label])=>{
+    const sum=kind=>entries.filter(t=>t.account===key&&t.kind===kind).reduce((n,t)=>n+t.amount,0);
+    const received=sum('payment'),returned=sum('refund');
+    return (received?amountRow('Получено · '+label,received):'')+(returned?amountRow('Возвращено · '+label,returned):'');
+  }).join('');
+  const due=dueFor(s,o),after=o.refundedAfterIssue||0;
+  return `<section class="receipt-settlement">${imported?amountRow('Оплачено до переноса',imported):''}${breakdown}
+    ${amountRow(entries.some(t=>t.kind==='refund')?'Оплачено за вычетом возвратов':'Оплачено',paid(s,o.id))}
+    ${after?amountRow('Стоимость после возврата по выданному заказу',total(o)-after):''}
+    ${due<0?amountRow('Переплата',-due):amountRow('Остаток к оплате',due)}</section>`;
+}
+
+function intakeAmounts(s,o){
+  if(o.legacy||o.importSource){
+    const estimate=o.intakeEstimate;
+    const value=estimate?e(estimate)+(/(?:₽|руб\.?)$/iu.test(estimate)?'':' ₽'):'Нет данных в выгрузке';
+    return '<p><b>Предоплата:</b> Нет данных в выгрузке</p><p><b>Ориентировочная стоимость ремонта:</b> '+value+'</p>';
+  }
+  const advance=s.transactions.filter(t=>t.kind==='payment'&&t.orderId===o.id&&t.at===o.createdAt).reduce((n,t)=>n+t.amount,0);
+  return amountRow('Предоплата',advance)+'<p><b>Ориентировочная стоимость ремонта:</b> '+
+    (o.priceConfirmed===false?'Согласуем после диагностики':rub(total(o)))+'</p>';
 }
 
 function orderBarcode(number){
@@ -93,16 +110,15 @@ function documentHtml(s,o,kind,mode,options){
     `<div class="receipt-contacts"><p><b>Исполнитель:</b> <span>${e(st.name)}</span></p><p><b>Адрес:</b> <span>${e(address)}</span></p><p><b>Телефон:</b> <span>${e(st.phone)}</span></p></div>`;
   const row=(label,value)=>`<p><b>${label}:</b> <span>${e(value||'—')}</span></p>`;
   const client=`<div class="receipt-client">${intake?orderBarcode(o.number):''}
-    ${warranty?'':row('Заказ','№ '+o.number+(o.createdAt?' от '+russianDate(o.createdAt):''))}
+    ${warranty||intake?'':row('Заказ','№ '+o.number+(o.createdAt?' от '+russianDate(o.createdAt):''))}
     ${row('Заказчик',o.customer)}${warranty?'':row('Телефон',o.phone)}
     ${row(warranty?'Марка/модель':'Марка и модель',[o.device,o.color].filter(Boolean).join(', '))}
     ${o.serial||intake?row('Серийный № / IMEI',o.serial):''}
     ${o.kit||intake?row('Комплектация',o.kit):''}</div>`;
   const head=`${warranty?heading:''}<header class="receipt-head">${act?receiptLogo+company:company+receiptLogo}</header>${warranty?'':heading}${client}`;
-  const advance=s.transactions.filter(t=>t.kind==='payment'&&t.orderId===o.id&&t.at===o.createdAt).reduce((n,t)=>n+t.amount,0);
   const intakeDetails=`<div class="receipt-intake-details"><p><b>Внешний вид:</b> ${e(o.appearance||o.condition||'—')}</p><p><b>Причина ремонта со слов заказчика:</b> ${e(o.fault||'—')}</p>
-    ${amountRow('Предоплата',o.legacy||o.importSource?o.importedPaidKopeks??paid(s,o.id):advance)}
-    <p><b>Ориентировочная стоимость ремонта:</b> ${o.priceConfirmed===false?'Согласуем после диагностики':rub(total(o))}</p><p><b>Ориентировочная дата готовности:</b> ${o.dueAt?russianDate(o.dueAt):'—'}</p><p><b>Примечание:</b> ${e(o.comment||'—')}</p></div>${printTerms(st.intakeTerms,defaultIntakeTerms)}`;
+    ${intakeAmounts(s,o)}
+    <p><b>Ориентировочная дата готовности:</b> ${o.dueAt?russianDate(o.dueAt):'—'}</p><p><b>Примечание:</b> ${e(o.comment||'—')}</p></div>${printTerms(st.intakeTerms,defaultIntakeTerms)}`;
   const lines=orderLines(o);
   const table=intake?'':'<div class="receipt-lines" tabindex="0" role="region" aria-label="Товары и услуги">'+itemsTable(o,lines)+'</div>';
   const acts=`${table}<div class="receipt-statement"><p>Всего наименований ${lines.length}, на сумму ${moneyCell(total(o))} руб.</p><p><b>${amountInWords(total(o)/100)}</b></p><p>Вышеперечисленные услуги выполнены полностью и в срок. Заказчик претензий по объёму, качеству и срокам оказания услуг не имеет.</p></div>`;
@@ -110,9 +126,9 @@ function documentHtml(s,o,kind,mode,options){
   const warranties=`${table}${st.warrantyText?`<p><b>Срок гарантии:</b> ${e(st.warrantyText)}</p>`:''}${printTerms(st.warrantyTerms,warrantyTerms)}`;
   const refusal=kind==='refusal'?`${table}${o.returnReason?`<p class="receipt-statement"><b>Причина возврата:</b> ${e(o.returnReason)}</p>`:''}${settlement(s,o)}`:'';
   const body=kind==='settlement'?table+settlement(s,o):({intake:intakeDetails,act:acts,warranty:warranties,refusal})[kind];
-  return `<article class="receipt order-print order-print-${kind}">${head}${body}${!intake&&((day&&!warranty)||draft)?`<p class="receipt-date">${kind==='refusal'?'Дата возврата':'Дата выдачи'}: ${russianDate(day)}${draft?' · Предварительный экземпляр':''}</p>`:''}
+  return `<article class="receipt order-print order-print-${kind}">${head}${options?.note?`<p class="receipt-version">${e(options.note)}</p>`:''}${body}${draft?'<p class="receipt-date">Предварительный экземпляр. Дата не заполнена.</p>':''}
     ${cabinetDetails(mode,options)}
-    <div class="signatures"><span>Исполнитель: __________________${intake?'':' / '+e(o.master||'________')+' /'}</span><span>Заказчик: __________________ / ${e(o.customer)} /${intake||warranty?'<small>С условиями гарантии ознакомлен и согласен</small>':''}</span></div>
+    <div class="signatures"><span>Исполнитель: __________________${intake?'':' / '+e(o.master||'________')+' /'}</span><span>Заказчик: __________________ / ${e(o.customer)} /${intake?'<small>С условиями приёма ознакомлен и согласен</small>':warranty?'<small>С условиями гарантии ознакомлен и согласен</small>':''}</span></div>
     ${mode==='demo'?'<p class="print-muted">'+sampleText(mode)+'</p>':''}</article>`;
 }
 
@@ -121,20 +137,65 @@ const documentRecord=(o,kind)=>o.documents?.[kind==='intake'||kind==='refusal'?k
 export function matchesPrintCustomer(o,kind){
   // An old intake snapshot can belong to a previous customer of this order.
   const copy=documentRecord(o,kind)?.order;
-  return !copy||['id','customer','phone'].every(key=>copy[key]===o[key]);
+  return !copy||['id','number','createdAt','customer','phone'].every(key=>copy[key]===o[key]);
+}
+
+// Corrected intake copies use updated identifying fields, never a later final
+// price, a replacement deposit or different terms. No saved record is mutated.
+const intakeFields=['customer','phone','device','color','serial','kit','appearance','condition','fault','comment','dueAt'];
+export function printRevision(s,o,kind){
+  const record=documentRecord(o,kind);
+  if(!record||!['id','number','createdAt'].every(key=>record.order[key]===o[key]))return null;
+  if(kind==='intake'){
+    return intakeFields.some(key=>(record.order[key]??'')!==(o[key]??''))?
+      {current:false,label:'Уточнённые данные из карточки заказа'}:null;
+  }
+  if(!['package','settlement','refusal'].includes(kind)||!matchesPrintCustomer(o,kind))return null;
+  // A partial response must never turn a known payment into a debt.
+  if(!Array.isArray(s.transactions)||!Array.isArray(record.transactions))return null;
+  const available=s.transactions.filter(t=>t.orderId===o.id);
+  for(const entry of record.transactions){
+    const index=available.findIndex(t=>t.id===entry.id&&t.kind===entry.kind&&t.amount===entry.amount&&t.account===entry.account);
+    if(index===-1)return null;
+    available.splice(index,1);
+  }
+  const previous={orders:[record.order],transactions:record.transactions};
+  if(settlement(previous,record.order)===settlement(s,o)&&total(record.order)===total(o))return null;
+  return {current:true,label:'Учесть последующие платежи и возвраты'};
+}
+function printVersion(s,o,item,record,options){
+  const revision=printRevision(s,o,item);
+  const current=revision&&options?.current;
+  let order=record.order,transactions=record.transactions;
+  let note='';
+  if(current&&item==='intake'){
+    order={...order,...Object.fromEntries(intakeFields.map(key=>[key,o[key]]))};
+    note='Уточнённая копия. Суммы указаны на момент приёма.';
+  }else if(current){
+    order=o;
+    transactions=s.transactions.filter(t=>t.orderId===o.id&&['payment','refund'].includes(t.kind));
+    const last=transactions.map(t=>t.at).filter(Boolean).sort().at(-1);
+    note='Расчёт с учётом последующих операций'+(last?' по '+russianDate(last):'');
+  }else if(revision&&item!=='intake'&&options.current===false){
+    note=item==='refusal'?'Расчёт на момент возврата устройства':'Расчёт на момент выдачи';
+  }
+  return documentHtml({orders:[order],settings:record.settings,transactions},order,item,
+    options.mode,{...(matchesPrintCustomer(o,item)?options:{}),note});
 }
 export function printMarkup(s,o,kind='intake',mode='real',selected,options){
   if(!o||!Object.hasOwn(printTitles,kind))return '';
   const kinds=kind==='package'?issuePrintKinds.filter(value=>!selected||selected.includes(value)):[kind];
   const html=kinds.map(item=>{
     const record=documentRecord(o,item);
-    return record?documentHtml({orders:[record.order],settings:record.settings,transactions:record.transactions},record.order,item,mode,matchesPrintCustomer(o,item)?options:null)
+    return record?printVersion(s,o,item,record,{...options,mode})
       :documentHtml(s,o,item,mode,options);
   }).join('');
   return options?.twoCopies?html+html:html;
 }
 export function printDocument(s,o,kind='intake',mode='real',selected,options){
-  const html=printMarkup(s,o,kind,mode,selected,options);
+  printHtml(printMarkup(s,o,kind,mode,selected,options));
+}
+export function printHtml(html){
   if(!html)return;
   const area=document.getElementById('print-area');
   area.innerHTML=html;

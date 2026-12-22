@@ -164,11 +164,20 @@
 }
 @media print{
   html,body{background:#fff!important}
-  #print-area .order-print{padding:0;background:#fff;color:#161616;font:9pt/1.22 Arial,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  #print-area .order-print .receipt-head{display:grid;align-items:start;margin-bottom:3mm}
+  #print-area .order-print{padding:0;background:#fff;color:#111;font:10.5pt/1.26 Arial,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  #print-area .order-print .receipt-head{display:grid;align-items:start;margin-bottom:3mm;font:inherit}
+  #print-area .order-print :is(.receipt-contacts,.receipt-client) p{grid-template-columns:39mm minmax(0,1fr);gap:1mm;margin:.4mm 0}
+  #print-area .order-print :is(.receipt-contacts,.receipt-client) span{font-weight:700}
+  #print-area .order-print :is(.receipt-contacts,.receipt-client) b{font-weight:400}
+  #print-area .order-print .receipt-client{margin:0 0 2.5mm;line-height:inherit}
+  #print-area .order-print .receipt-intake-details p{display:grid;grid-template-columns:68mm minmax(0,1fr);gap:2mm;margin:1mm 0}
+  #print-area .order-print .receipt-intake-details b{font-weight:400}
+  #print-area .order-print .receipt-version{margin-block:2mm;font-style:italic}
+  #print-area .order-print :is(.signatures,.receipt-terms,.receipt-cabinet){font:9.5pt/1.3 Arial,sans-serif}
+  #print-area .order-print .signatures small{font-size:9pt}
   #print-area .receipt-logo{width:46mm;flex:none}
   #print-area .order-print-act .receipt-logo{width:34mm}
-  #print-area .order-print h2{margin:0 0 1.2mm}
+  #print-area .order-print h2{font-size:12pt;border-color:#111;padding-bottom:1mm;margin:0 0 3mm}
   #print-area .order-print-warranty h2{margin-bottom:4mm}
   #print-area .order-print p{margin:.25mm 0}
   #print-area .order-print .receipt-statement{margin:3mm 0}
@@ -177,29 +186,43 @@
   #print-area .order-print .receipt-table th:nth-child(2){width:auto}
   #print-area .order-print .receipt-client{min-height:11mm}
   #print-area .order-print-act .receipt-client{min-height:21mm}
-  #print-area .order-print .receipt-table th,#print-area .order-print .receipt-table td{box-sizing:border-box;padding:.65mm 1mm;font-size:8pt;white-space:normal;border-color:#444}
+  #print-area .order-print .receipt-table th,#print-area .order-print .receipt-table td{box-sizing:border-box;padding:.65mm 1mm;font-size:9.5pt;white-space:normal;border-color:#222}
   #print-area .order-print .receipt-totals td:first-child { border: 0; }
   #print-area .order-print .receipt-lines + p { margin-top: 2mm; }
   #print-area .order-print .receipt-cabinet { margin-top: 4mm; }
   #print-area .order-print .receipt-cabinet + .signatures { border-top: 0; padding-top: 0; }
   #print-area .order-print .signatures{margin-top:4mm}
   #print-area .order-print .receipt-totals{break-inside:avoid}
-  #print-area .order-print-warranty{font:10.5pt/1.26 Arial,sans-serif;color:#000}
-  #print-area .order-print-warranty h2{font-size:12pt;border-color:#111;padding-bottom:1mm;margin-bottom:3mm}
-  #print-area .order-print-warranty .receipt-head{font:inherit;margin-bottom:3mm}
   #print-area .order-print-warranty .receipt-logo{width:55mm}
-  #print-area .order-print-warranty :is(.receipt-contacts,.receipt-client) p{grid-template-columns:33mm minmax(0,1fr);gap:1mm;margin:.4mm 0}
-  #print-area .order-print-warranty :is(.receipt-contacts,.receipt-client) span{font-weight:700}
-  #print-area .order-print-warranty :is(.receipt-contacts,.receipt-client) b{font-weight:400}
-  #print-area .order-print-warranty .receipt-client{min-height:0;margin:0 0 2.5mm;line-height:inherit}
   #print-area .order-print-warranty .receipt-table :is(td,th){font:9.5pt/1.18 Arial,sans-serif;padding:.5mm .8mm;border-color:#111}
   #print-area .order-print-warranty .receipt-table thead th{font-weight:bold;width:13%}
   #print-area .order-print-warranty .receipt-table thead th:first-child{width:4%}
   #print-area .order-print-warranty .receipt-table thead th:nth-child(2){width:7%}
+  #print-area .order-print-warranty .receipt-with-codes thead th:nth-child(2){width:10%}
   #print-area .order-print-warranty .receipt-table thead th:nth-child(3){width:auto}
   #print-area .order-print-warranty .receipt-table thead th:nth-child(4){width:11%}
   #print-area .order-print-warranty .receipt-table thead th:nth-child(5){width:8%}
   #print-area .order-print-warranty .receipt-table .receipt-totals tr:last-child :is(td,th){font-weight:bold}
-  #print-area .order-print-warranty :is(.signatures,.receipt-terms){font:9.5pt/1.3 Arial,sans-serif}
-  #print-area .order-print-warranty .signatures small{font-size:9pt}
+  #print-area .order-print-warranty .receipt-table tbody:not(.receipt-totals) td:nth-child(2){font-size:8pt;padding-inline:.35mm}
+}
+
+@media print {
+  #print-area .sale-print { overflow-wrap:anywhere; font:10pt/1.26 Arial,sans-serif; }
+  #print-area .sale-print .receipt-head { font:inherit; align-items:flex-start; }
+  #print-area .sale-print .print-muted { font-size:9pt; }
+  #print-area .sale-print .receipt-table { table-layout:fixed; margin-block:3mm; }
+  #print-area .sale-print .receipt-table th:nth-child(2) { width:auto; }
+  #print-area .sale-print .sale-lines th:first-child { width:33%; }
+  #print-area .sale-print .sale-lines th:nth-child(2) { width:8%; }
+  #print-area .sale-print .sale-returns th:nth-child(3) { width:36%; }
+  #print-area .sale-print .receipt-table :is(td,th) {
+    font:9.5pt/1.2 Arial,sans-serif; text-align:right; white-space:normal;
+    border-color:#333; padding:.6mm .85mm;
+  }
+  #print-area .sale-print .receipt-table th { font-weight:700; }
+  #print-area .sale-print .sale-lines :is(th,td):first-child,
+  #print-area .sale-print .sale-returns :is(th,td):nth-child(-n+3) { text-align:left; }
+  #print-area .sale-print h2 { margin:2mm 0; font:700 12pt/1.22 Arial,sans-serif; break-after:avoid; }
+  #print-area .sale-print p { margin:.6mm 0; }
+  #print-area .sale-print .receipt-settlement { text-align:right; }
 }

@@ -189,7 +189,7 @@ function integrations(session,mode){
     </div></aside>`:''}`;
 }
 
-const sampleTitles={intake:'Квитанция',warranty:'Гарантия',act:'Акт'};
+const sampleTitles={intake:'Квитанция',warranty:'Гарантия',act:'Акт',settlement:'Расчёт',refusal:'Отказ'};
 function samplePicker(){
   return `<div class="sample-picker" role="group" aria-label="Вид образца">
     ${Object.entries(sampleTitles).map(([kind,label])=>`<button type="button" class="btn" data-sample="${kind}" aria-pressed="${kind==='intake'}">${label}</button>`).join('')}
@@ -265,7 +265,16 @@ function renderSample(form,kind,mode){
     createdAt:day,issuedAt:day,status:kind==='intake'?'new':'issued',workName:'Замена аккумулятора',
     laborKopeks,agreedKopeks:laborKopeks+170000,workLines:[],
     parts:[{name:'Аккумулятор',quantity:1,saleKopeks:170000,status:'consumed'}]};
-  return printMarkup({settings,orders:[order],transactions:[]},order,kind,mode);
+  const transactions=[];
+  if(kind==='refusal'){
+    Object.assign(order,{issuedAt:null,returnedAt:day,status:'cancelled',workName:'Диагностика',
+      returnReason:'Клиент отказался от замены аккумулятора',laborKopeks:20000,agreedKopeks:20000,parts:[]});
+    transactions.push({kind:'payment',account:'cash',amount:70000,orderId:order.id,at:day},
+      {kind:'refund',account:'cash',amount:50000,orderId:order.id,at:day});
+  }else if(kind==='settlement'){
+    transactions.push({kind:'payment',account:'bank',amount:order.agreedKopeks,orderId:order.id,at:day});
+  }
+  return printMarkup({settings,orders:[order],transactions},order,kind,mode);
 }
 
 function bindSamples(settings,mode){

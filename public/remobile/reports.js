@@ -240,12 +240,12 @@ function cashView(s,u){
     <dd id="balance-${key}">${rub(value)}</dd>
   </div>`;
   const selection=`data-account="${active}"`;
-  const setting=allowSetup?btn('cash-opening','Задать остаток'+icon('arrow'),selection,'ghost cash-link'):'';
+  const setting=allowSetup?btn('cash-opening','Сверить остаток'+icon('arrow'),selection,'ghost cash-link'):'';
   return `<section class="cash-workspace"><div class="cash-desk">
     ${pageHeading('Кассы','',btn('ledger-all','Все транзакции'+icon('arrow'),'','ghost cash-link'))}
     <div class="cash-board">
       <dl class="cash-balances">
-        <div class="cash-total"><dt>Всего в кассах</dt><dd>${rub(cash+bank)}</dd></div>
+        <div class="cash-total"><dt>${s.openingBalances?.cash&&s.openingBalances?.bank?'Всего в кассах':'Итого до сверки'}</dt><dd>${rub(cash+bank)}</dd></div>
         ${account('cash','Наличные',cash,'M2 5h20v14H2zM5 8h1m12 8h1M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0')}
         ${account('bank','Счёт и карта',bank,'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM2 10h20M6 15h4')}
       </dl>

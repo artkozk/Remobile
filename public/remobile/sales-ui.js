@@ -2,7 +2,8 @@ import {refundQuote,remainingUnits} from './sale-refund.js';
 import {searchText} from './adaptive-search.js';
 import {rub,balance,norm} from './shared.js';
 import {frame} from './forms.js';
-import {receiptLogo} from './print.js';
+import {printSettings,receiptLogo} from './print.js';
+import {printAmount,printDate} from './print-values.js';
 import {e,btn,icon,pageHeading,field,input,options,date,notice,empty,search} from './ui-utils.js';
 export function salesView(s,u){
   const query=String(u.q??'').trim().toLowerCase();
@@ -150,4 +151,56 @@ export function refreshSaleRefund(form,state,saleId,checkBalance=false){
   submit.setAttribute('aria-describedby','sale-refund-hint sale-refund-amount');
   return submit.disabled?null:{...payload,expectedAmountKopeks:quote.amountKopeks};
 }
-export function saleReceipt(s,sale,mode){return `<article class="receipt"><header class="receipt-head"><div>${e(s.settings.name)}<br>${e(s.settings.address||'')}<br>${e(s.settings.phone||'')}</div>${receiptLogo}</header><h2>Товарный документ П-${sale.number} от ${date(sale.at)}</h2><p>${e(sale.customer||'Розничный покупатель')}</p><table class="receipt-table"><thead><tr><th>Наименование</th><th>Кол-во</th><th>Сумма</th></tr></thead><tbody>${sale.lines.map(l=>`<tr><td>${e(l.name)}</td><td>${l.quantity}</td><td>${rub(l.netKopeks)}</td></tr>`).join('')}</tbody></table><p>Скидка ${rub(sale.discountKopeks)}. Итого ${rub(sale.totalKopeks)}.</p><p class="print-muted">${mode==='demo'?'УЧЕБНЫЙ ДОКУМЕНТ. ':''}Не является фискальным чеком.</p></article>`;}
+
+const receiptValue=kopeks=>Number.isSafeInteger(kopeks)?printAmount(kopeks/100):'—';
+const receiptAccount=key=>key==='cash'?'Наличные':key==='bank'?'Счёт / карта':'—';
+
+function salePayments(s,sale){
+  // Refunds are separate events. Including them here as well would deduct them twice.
+  const entries=(s.transactions||[]).filter(row=>sale.id&&row.saleId===sale.id&&row.kind==='sale');
+  if(!entries.length)return '<p>Способ оплаты не указан.</p>';
+  return entries.map(row=>`<p>Оплата · ${receiptAccount(row.account)} ${receiptValue(row.amount)} ₽</p>`).join('');
+}
+
+function saleReturns(sale){
+  const refunds=sale.refunds||[];
+  const refunded=sale.refundedKopeks??refunds.reduce((sum,row)=>sum+row.amountKopeks,0);
+  if(!refunded)return '';
+  // Each partial return has its own kopek allocation. Multiplying the quantity
+  // by a rounded unit price would change the last return on discounted lines.
+  const names=new Map(sale.lines.filter(line=>line.id).map(line=>[line.id,line.name]));
+  const rows=refunds.map(refund=>{
+    const lines=refund.lines?.length?refund.lines:[{amountKopeks:refund.amountKopeks}];
+    return lines.map(line=>`<tr><td>${printDate(refund.at)||'—'}</td><td>${receiptAccount(refund.account)}</td>
+      <td>${e(names.get(line.lineId)||'—')}</td><td>${e(line.quantity??'—')}</td><td>${receiptValue(line.amountKopeks)}</td></tr>`).join('');
+  }).join('');
+  return `${rows?`<table class="receipt-table sale-returns"><thead><tr><th scope="col">Дата возврата</th><th scope="col">Касса</th>
+    <th scope="col">Наименование</th><th scope="col">Кол-во</th><th scope="col">Возврат, ₽</th></tr></thead><tbody>${rows}</tbody></table>`:''}
+    <section class="receipt-settlement"><p>Возвращено покупателю ${receiptValue(refunded)} ₽</p>
+    <p><b>Итого с учётом возвратов ${receiptValue(sale.totalKopeks-refunded)} ₽</b></p></section>`;
+}
+
+export function saleReceipt(s,sale,mode){
+  const settings=printSettings(sale.receiptSettings||s.settings,mode);
+  const contacts=[settings.name,[settings.city,settings.address].filter(Boolean).join(', '),settings.phone];
+  const day=printDate(sale.at);
+  const subtotal=sale.subtotalKopeks??(sale.totalKopeks+sale.discountKopeks);
+  const rows=sale.lines.map(line=>`<tr><td>${e(line.name)}</td><td>${e(line.quantity)}</td>
+    <td>${receiptValue(line.unitPriceKopeks)}</td><td>${receiptValue(line.amountKopeks)}</td>
+    <td>${receiptValue(line.discountKopeks)}</td><td>${receiptValue(line.netKopeks)}</td></tr>`).join('');
+  return `<article class="receipt sale-print">
+    <header class="receipt-head"><div>${contacts.filter(Boolean).map(e).join('<br>')}</div>${receiptLogo}</header>
+    <h2>Товарный документ П-${e(sale.number)}${day?' от '+day:''}</h2>
+    <p>${sale.customer?'<b>Покупатель</b> · '+e(sale.customer):'Розничный покупатель'}</p>
+    <table class="receipt-table sale-lines"><thead><tr><th scope="col">Наименование</th><th scope="col">Кол-во</th>
+      <th scope="col">Цена, ₽</th><th scope="col">До скидки, ₽</th><th scope="col">Скидка, ₽</th><th scope="col">Итого, ₽</th>
+    </tr></thead><tbody>${rows}</tbody></table>
+    <section class="receipt-settlement">
+      <p>До скидки ${receiptValue(subtotal)} ₽ · Скидка ${receiptValue(sale.discountKopeks)} ₽</p>
+      <p><b>Итого при продаже ${receiptValue(sale.totalKopeks)} ₽</b></p>
+      ${salePayments(s,sale)}
+    </section>
+    ${saleReturns(sale)}
+    <p class="print-muted">${mode==='demo'?'УЧЕБНЫЙ ДОКУМЕНТ. ':''}${sale.receiptSettings?'':'Реквизиты сервиса на дату печати. '}Не является фискальным чеком.</p>
+  </article>`;
+}

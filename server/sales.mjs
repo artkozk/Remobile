@@ -26,7 +26,9 @@ export function applySale(s,type,p,{actor,now}={}){
     const subtotal=lines.reduce((n,l)=>n+l.amountKopeks,0),discount=integer(p.discountKopeks??0,'скидку');if(discount>=subtotal)fail('Скидка должна быть меньше суммы продажи.');
     const total=subtotal-discount,cash=integer(p.cashKopeks??0,'наличные'),bank=integer(p.bankKopeks??0,'безналичную оплату');if(cash+bank!==total)fail('Оплата должна совпадать с итогом продажи.');
     let distributed=0,cumulative=0;for(const line of lines){cumulative+=line.amountKopeks;const share=cumulativeShare(discount,cumulative,subtotal)-distributed;line.discountKopeks=share;line.netKopeks=line.amountKopeks-share;distributed+=share;}
-    const sale={id:uid('sale'),number:s.nextSale++,customer:label(p.customer),at:now,actor,lines,subtotalKopeks:subtotal,discountKopeks:discount,totalKopeks:total,refundedKopeks:0,costKopeks:lines.reduce((n,l)=>n+l.materials.reduce((m,p)=>m+p.unitCost*p.quantityPerUnit*l.quantity,0),0),costRestoredKopeks:0,refunds:[]};
+    // The seller and contact details belong to the day of sale, including on reprint.
+    const receiptSettings=Object.fromEntries(['name','city','address','phone'].map(key=>[key,s.settings?.[key]||'']));
+    const sale={id:uid('sale'),receiptSettings,number:s.nextSale++,customer:label(p.customer),at:now,actor,lines,subtotalKopeks:subtotal,discountKopeks:discount,totalKopeks:total,refundedKopeks:0,costKopeks:lines.reduce((n,l)=>n+l.materials.reduce((m,p)=>m+p.unitCost*p.quantityPerUnit*l.quantity,0),0),costRestoredKopeks:0,refunds:[]};
     for(const [stockId,count] of needs){const stock=s.stock.find(x=>x.id===stockId);stock.quantity-=count;move(s,stock,-count,'sale','Продажа №'+sale.number,now);}
     payment(s,sale.id,'sale',cash,'cash',now);payment(s,sale.id,'sale',bank,'bank',now);s.sales.unshift(sale);return sale.id;
   }

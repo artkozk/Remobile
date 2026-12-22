@@ -91,7 +91,7 @@
 .management-settings .settings-dirty:empty { display: none; }
 .management-settings .sample-aside { min-inline-size: 0; display: none; }
 .management-settings .sample-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
-.management-settings .sample-picker { display: flex; gap: 4px; }
+.management-settings .sample-picker { display: flex; flex-wrap: wrap; gap: 4px; }
 #workspace-view .management-settings .sample-controls .btn {
   border: 0; padding-inline: 12px; color: var(--tools-secondary); background: transparent;
 }
@@ -157,6 +157,24 @@
   .sample-paper .receipt-table td[data-caption]::before { content: attr(data-caption) " "; color: #444; }
 }
 #settings-panel-launch #opening-balance-form { margin-block-start: 16px; max-inline-size: 760px; }
+#opening-balance-form [data-opening-preview] dl {
+  display: grid; gap: 6px; margin: 16px 0 0;
+  font-variant-numeric: tabular-nums; font-size: 14px; line-height: 20px;
+}
+#opening-balance-form [data-opening-preview] dl > div {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; color: var(--tools-secondary);
+}
+#opening-balance-form [data-opening-preview] dd {
+  margin: 0 0 0 auto; color: var(--tools-text); overflow-wrap: anywhere;
+}
+#opening-balance-form [data-opening-preview] dl > div:last-child {
+  border-block-start: 1px solid var(--tools-rule); padding-block-start: 8px;
+  color: var(--tools-text); font-size: 16px; font-weight: 500;
+}
+#opening-balance-form #opening-error { margin-block-start: 10px; }
+#opening-balance-form .btn:disabled {
+  opacity: 1; background: #e9eef5; border-color: #e9eef5; color: #53647b; cursor: not-allowed;
+}
 #settings-panel-launch .summary-row { max-inline-size: 760px; margin-top: 12px; }
 #settings-panel-launch .btn { margin-block-start: 16px; }
 #settings-panel-launch .form-error:empty { display: none; }

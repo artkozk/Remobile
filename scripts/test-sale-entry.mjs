@@ -192,6 +192,11 @@ async function desktop(browser){
   assert.deepEqual(db.commands,[],'Finishing input must not submit an otherwise valid payment');
   await submit.click();
   await page.locator('[data-action=sale-print]').waitFor();
+  await page.evaluate(()=>{window.print=()=>{window.printed=document.querySelector('#print-area').innerHTML;
+    window.dispatchEvent(new Event('afterprint'));};});
+  await page.click('[data-action=sale-print]');
+  assert.match(await page.evaluate(()=>window.printed),/sale-print/);
+  assert.equal(await page.locator('#print-area').textContent(),'');
   assert.equal(db.commands.length,1);
   assert.equal(db.state.sales[0].customer,'Пестров Матвей');
   assert.deepEqual(db.state.movements.map(m=>[m.stockId,m.delta]),[['a',-2]]);

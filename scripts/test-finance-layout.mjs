@@ -25,7 +25,7 @@ const records=Array.from({length:87},(_,i)=>{
     signedKopeks:sign*[290000,290000,870000,380000,8808,500000][i%6]};
 });
 let state=emptyState(),revision=7,conflictOnce=false;
-const transfers=[];let rejectOnce=true;
+const transfers=[];let rejectOnce=true, offlineOnce=false;
 state.orders=Array.from({length:10},(_,i)=>({
   id:'order-'+i,number:10501+i,customer:'Учебный клиент',device:devices[i%4],workName:tasks[i%4],
   master:names[i%3],parts:[],workLines:[],notes:[],laborKopeks:200000,agreedKopeks:200000,priceConfirmed:true,
@@ -67,6 +67,7 @@ try {
         assert(['finance.transfer','finance.reverse','finance.expense','finance.contribution','finance.opening','order.payroll','payroll.pay'].includes(body.command.type));
         checkCommand(session,body.command);
         assert.equal(body.revision,revision);
+        if(offlineOnce){offlineOnce=false;return route.abort('failed');}
         if(conflictOnce){
           conflictOnce=false;
           revision++;
@@ -437,13 +438,27 @@ try {
   assert.equal((await page.locator('.payroll-summary .total strong').innerText()).replace(/\s+/g,''),'2600₽');
   await click(cashPage);
   assert.deepEqual(await balances(),['1700₽','0₽','1700₽']);
+  assert.equal(await page.locator('.cash-total dt').innerText(),'Итого до сверки');
   // Setting an opening once, including zero, does not alter historical movements.
-  for(const [key,value] of [['cash','0'],['bank','1234567.89']]){
+  for(const [key,value] of [['cash','0'],['bank','1236267.89']]){
     await click('.cash-select[data-account='+key+']');
     await click('[data-action=cash-opening]');
     const setup=page.locator('#settings-panel-launch #opening-balance-form');
     assert.equal(await setup.locator('[name=account]').inputValue(),key);
     assert.equal(await setup.locator('[name=amount]').inputValue(),'');
+    if(key==='cash'){
+      for(const [failure,expected] of [['reject',/Учебный отказ кассы/],['offline',/проверьте остаток выбранной кассы/i],['conflict',/Данные изменились у другого сотрудника/]]){
+        rejectOnce=failure==='reject';
+        offlineOnce=failure==='offline';
+        conflictOnce=failure==='conflict';
+        await setup.locator('[name=amount]').fill(value);
+        await setup.locator('[type=submit]').click();
+        await setup.locator('#opening-error').filter({hasText:expected}).waitFor({state:'visible'});
+        assert.ok(!state.openingBalances?.cash);
+      }
+      assert.equal(await setup.locator('[name=amount]').inputValue(),'');
+      await setup.locator('[name=account]').selectOption(key);
+    }
     await setup.locator('[name=amount]').fill(value);
     const saved=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/api/workspace');
     await setup.locator('[type=submit]').click();
@@ -451,10 +466,14 @@ try {
     await click(cashPage);
     await click('.cash-select[data-account='+key+']');
     assert.equal(await page.locator('[data-action=cash-opening]').count(),0);
-    assert.equal(state.openingBalances[key].amount,Math.round(Number(value)*100));
+    const recorded=(await saved).request().postDataJSON().command.payload;
+    assert.equal(recorded.currentAmount,Math.round(Number(value)*100));
+    assert.equal(recorded.amount,key==='cash'?0:123456789);
+    assert.equal(state.openingBalances[key].amount,recorded.amount);
     assert.equal(await page.locator('.cash-opening small').count(),1);
     assert.throws(()=>executeCommand(state,{type:'finance.opening',payload:{account:key,amount:0}}),/уже сохранён/);
   }
+  assert.equal(await page.locator('.cash-total dt').innerText(),'Всего в кассах');
   assert.deepEqual(await balances(),['1236267,89₽','0₽','1236267,89₽']);
   assert.deepEqual((await page.locator('.cash-check dd').allTextContents()).map(s=>s.replace(/\s+/g,'')),
     ['1234567,89₽','2835,25₽','1135,25₽']);
