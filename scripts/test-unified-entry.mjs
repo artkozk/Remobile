@@ -16,8 +16,9 @@ import {startServer} from '../server/self-host/index.mjs';
 import {startPortal} from '../server/portal/index.mjs';
 import {snapshot,restore} from './portal-backup.mjs';
 
+const temporaryRoot=tmpdir();
 process.env={REMOBILE_LOCAL_ONLY:'1'};
-const folder=mkdtempSync(join(tmpdir(),'unified-entry-'));
+const folder=mkdtempSync(join(temporaryRoot,'unified-entry-'));
 const dbPath=join(folder,'crm.sqlite'),portalDbPath=join(folder,'customer.sqlite');
 const origin='https://service.invalid',host='service.invalid',loop='127.0.0.1';
 const username='owner-'+randomUUID(),password=randomUUID(),clientPassword=randomUUID();

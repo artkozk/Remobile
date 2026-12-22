@@ -123,6 +123,18 @@ function checkingSession(busy){
   // already belong to a different customer in another tab.
   for(const button of root.querySelectorAll('.manage [type=submit]'))button.disabled=busy;
 }
+// The public header links to /cabinet/ for both roles. A browser binding
+// alone is not a session. Only an authenticated same-origin response can
+// resume work, never on a customer profile or an explicit account switch.
+async function resumeOffice(){
+  try{
+    const key='remobile.client',binding=localStorage.getItem(key);
+    if(!binding)return false;
+    const response=await fetch('/api/session',{method:'GET',mode:'same-origin',credentials:'same-origin',
+      cache:'no-store',redirect:'error',headers:{'x-remobile-client':binding},signal:AbortSignal.timeout(4500)});
+    return response.ok&&!!(await response.json()).session?.role&&localStorage.getItem(key)===binding;
+  }catch{return false;}
+}
 async function refresh(clear=false){
   if(sending||loginRequested())return;
   const run=++active;
@@ -134,6 +146,11 @@ async function refresh(clear=false){
   try{
     const reply=await customer('session');
     if(run!==active)return;
+    if(clear&&unified&&!currentUser&&!reply.user&&!location.hash){
+      const resume=await resumeOffice();
+      if(run!==active||sending)return;
+      if(resume&&!location.hash){location.replace('/office/');return;}
+    }
     // A customer can switch apps to fetch a code or password. Refresh the
     // repairs without copying fields or carrying them over to another account.
     if(currentUser?.login&&currentUser.login===reply.user?.login&&

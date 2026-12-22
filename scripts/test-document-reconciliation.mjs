@@ -76,6 +76,42 @@ const order=()=>state.orders.find(row=>row.id===orderId);
 const print=(kind,options)=>printMarkup(state,order(),kind,'real',undefined,options);
 const intake=print('intake');
 assert.match(text(intake),/Предоплата:1000,00Ориентировочнаястоимостьремонта:2000,00/);
+assert.equal(printRevision(state,order(),'intake'),null);
+// Direct print and preview both initialise the checkbox from printRevision.
+// Exercise the real edit command without changing the later issue scenario.
+{
+  const snapshot=structuredClone(order().documents.intake);
+  const revised=executeCommand(state,{type:'order.edit',payload:{orderId,device:'Samsung Galaxy A54',
+    repairTotalKopeks:250000}},'Смена','2026-03-10T10:00:00Z').state;
+  const edited=executeCommand(revised,{type:'order.payment',payload:{orderId,amount:90000,account:'bank'}},
+    'Смена','2026-03-10T10:30:00Z').state;
+  edited.settings.name='Обновлённое название';
+  edited.settings.intakeTerms='Новые условия';
+  const corrected=edited.orders[0];
+  const revision=o=>printRevision(edited,o,'intake');
+  const preview=(o,current=revision(o)?.current===true)=>printMarkup(edited,o,'intake','real',undefined,{current});
+  assert.equal(revision(corrected).current,true);
+  const updated=preview(corrected);
+  assert.match(updated,/Уточнённая копия/);
+  assert.match(updated,/Samsung Galaxy A54/);
+  assert.match(text(updated),/Предоплата:1000,00Ориентировочнаястоимостьремонта:2000,00/);
+  assert.doesNotMatch(updated,/Samsung A54|Обновлённое название|Новые условия/);
+  assert.equal(preview(corrected,false),intake);
+  assert.equal(printMarkup(edited,corrected,'intake'),intake);
+  for(const key of ['id','number','createdAt','customer','phone']){
+    const changed={...corrected,[key]:'changed'};
+    assert.equal(preview(changed),intake);
+    assert.doesNotMatch(printMarkup(edited,changed,'intake','real',undefined,{
+      current:true,portalOrigin:'https://test.example',customerId:'32107654'
+    }),/32107654/);
+  }
+  for(const change of [{serial:'DEMO-123'},{comment:'Перед выдачей позвонить'},{device:''}]){
+    const changed={...order(),...change};
+    assert.equal(revision(changed).current,false);
+    assert.equal(preview(changed),intake);
+  }
+  assert.deepEqual(corrected.documents.intake,snapshot);
+}
 command('order.issue',{orderId,finalTotalKopeks:250000,amount:50000,account:'cash',paymentDeferred:true});
 const original=print('package');
 assert.match(text(original),/Остатоккоплате:1000₽/);

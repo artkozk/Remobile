@@ -1,0 +1,112 @@
+/* Keep price, quantity and totals in place while the work list filters. */
+#drawer:has(#order-work-form) { inline-size:min(100%,680px); }
+#drawer:has(#order-work-form) .drawer-header p { overflow-wrap:anywhere; }
+#drawer:has(#order-work-form) .drawer-footer { background:var(--surface); }
+#drawer:has(#order-work-form) .drawer-footer .form-error:empty { display:none; }
+#order-work-form .work-picker {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-template-areas:"name name" "price quantity" "warranty warranty" "sum sum";
+  gap:12px 24px;
+  font:400 14px/20px var(--font); font-variant-numeric:tabular-nums;
+}
+#order-work-form :is(.work-picker > div,.work-edit,input) { min-width:0; }
+#order-work-form label {
+  display:block; font:500 13px/20px var(--font); color:var(--panel-label); margin-bottom:4px;
+}
+#order-work-form .work-name { grid-area:name; }
+#order-work-form .work-toolbar { display:flex; align-items:center; justify-content:space-between; min-height:36px; }
+#order-work-form .work-toolbar label { margin:0; }
+#order-work-form [data-work-expand] { background:transparent; color:var(--link); border:none; font-size:13px; }
+#order-work-form .work-price { grid-area:price; }
+#order-work-form .work-quantity { grid-area:quantity; }
+#order-work-form .work-warranty { grid-area:warranty; }
+#order-work-form .work-edit { position:relative; }
+#order-work-form button {
+  font:500 14px/18px var(--font);
+  cursor:pointer; padding:4px; background:var(--canvas); color:var(--text);
+  border:1px solid var(--rule); border-radius:var(--radius);
+  min-height:36px; min-width:0; touch-action:manipulation;
+}
+#order-work-form button:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
+#order-work-form button:disabled { color:var(--text-muted); opacity:.5; cursor:default; }
+#order-work-form input:not([type=checkbox]) {
+  width:100%; height:36px; font:400 14px/20px var(--font); font-variant-numeric:tabular-nums;
+}
+#order-work-form .work-edit input { padding-inline-end:40px; }
+#order-work-form .work-edit button {
+  position:absolute; inset-inline-end:0; top:0; height:100%; width:36px;
+  color:var(--text-secondary); background:transparent; border:0;
+}
+#order-work-form .work-edit .icon { display:block; margin-inline:auto; }
+#work-options {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-auto-rows:minmax(36px,auto); align-content:start;
+  margin-top:8px; height:217px; overflow:auto; overscroll-behavior:contain;
+  scrollbar-gutter:stable; border-bottom:1px solid var(--rule);
+}
+#order-work-form #work-options button {
+  font-weight:400; text-align:start; background:var(--surface); color:var(--link);
+  padding:0 8px; border:0; border-top:1px solid var(--rule); border-radius:0;
+}
+#work-options [data-work-empty] { grid-column:1/-1; margin:4px 0; color:var(--text-secondary); }
+#order-work-form .work-duplicate:not([hidden]) {
+  display:flex; align-items:center; gap:8px; cursor:pointer; margin:8px 0 0;
+}
+#order-work-form .work-duplicate input { width:18px; height:18px; flex:none; }
+#order-work-form .work-step { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:8px; }
+#order-work-form #work-quantity { text-align:center; appearance:textfield; padding-inline:0; }
+#work-quantity::-webkit-inner-spin-button { appearance:none; }
+#order-work-form .work-step button { font-size:18px; }
+#order-work-form .work-periods {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:8px;
+}
+#order-work-form #work-options button:is(:hover,:focus-visible,[aria-selected=true],[data-work-active]),
+#order-work-form .work-picker button:enabled:is(:hover,:focus-visible,[aria-pressed=true]) {
+  color:var(--link); background:var(--hover);
+}
+#order-work-form #work-options button[aria-selected=true],
+#order-work-form .work-picker button[aria-pressed=true] {
+  box-shadow:inset 3px 0 var(--accent); font-weight:500;
+}
+#order-work-form #work-options [data-work-active] {
+  outline:2px solid var(--focus); outline-offset:-2px;
+}
+#order-work-form .work-picker input:focus-visible {
+  outline:2px solid var(--focus); outline-offset:1px;
+}
+#order-work-form .work-picker button:enabled:active { background:var(--active-border); }
+#order-work-form .work-summary {
+  grid-area:sum; display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:4px 24px; padding-top:12px; border-top:1px solid var(--rule);
+  font-size:13px; color:var(--text-secondary);
+}
+#order-work-form .work-summary div { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; }
+#order-work-form .work-summary strong { font:500 16px/24px var(--font); color:var(--text); white-space:nowrap; }
+#order-work-form [data-work-error] { grid-column:1/-1; margin:0; color:var(--danger); }
+#order-work-form [hidden] { display:none; }
+#order-work-form #work-options.work-expanded { height:auto; }
+@media (max-width:560px) {
+  #drawer:has(#order-work-form) .drawer-content { padding-block:12px; scrollbar-gutter:auto; }
+  #order-work-form .work-picker { column-gap:12px; }
+  #order-work-form button,#order-work-form input:not([type=checkbox]) { min-height:44px; font-size:16px; }
+  #order-work-form .work-toolbar { min-height:44px; }
+  #order-work-form .work-picker input:not([type=checkbox]) { height:44px; font-size:16px; }
+  #order-work-form .work-edit button { width:44px; }
+  #order-work-form .work-edit input { padding-inline-end:44px; }
+  #order-work-form #work-options { height:193px; grid-auto-rows:minmax(48px,auto); scrollbar-gutter:auto; }
+  #order-work-form #work-options button { font-size:14px; padding:4px; }
+  #order-work-form .work-periods button { font-size:13px; padding-inline:0; }
+  #order-work-form .work-summary { column-gap:12px; }
+  #order-work-form .work-summary div { flex-direction:column; align-items:start; gap:0; }
+  #order-work-form .work-summary strong { font-size:15px; }
+  #drawer:has(#order-work-form) .drawer-footer .btn { min-height:44px; }
+}
+@media (max-width:360px) {
+  #order-work-form .work-picker { column-gap:8px; }
+  #order-work-form .work-step { gap:4px; }
+  #order-work-form .work-periods { grid-template-columns:1fr 1fr; gap:4px; }
+  #order-work-form #work-options { grid-template-columns:1fr; }
+  #order-work-form .work-summary { grid-template-columns:1fr; }
+  #order-work-form .work-summary div { flex-direction:row; }
+}

@@ -79,6 +79,22 @@ async function check(browser,credentials,isStaff){
         return [res.status,(await res.json()).session?.role];
       });
       assert.deepEqual(session,[200,'manager']);
+      // A regular visit from the public header resumes the existing shift.
+      await page.goto(origin+'/cabinet/');
+      await page.waitForURL(origin+'/office/');
+      await page.locator('#workspace-view').waitFor();
+      assert.deepEqual(posts,['/api/sign-in']);
+      // An explicit switch must remain available, even on a signed-in device.
+      await page.goto(origin+'/cabinet/#login');
+      await form.waitFor();
+      assert.equal(await form.locator('[name=login]').getAttribute('autocomplete'),'username');
+      assert.equal(await form.locator('[name=password]').getAttribute('autocomplete'),'current-password');
+      // Keep the browser binding alone. It cannot grant access after the cookie expires.
+      await page.context().clearCookies();
+      await page.goto(origin+'/cabinet/');
+      await form.waitFor();
+      assert.equal(page.url(),origin+'/cabinet/');
+      assert.deepEqual(calls.filter(([,,status])=>status===401),[['GET','/api/session',401]]);
       assert.equal(await page.evaluate(async()=>(await (await fetch('/api/customer/signed-in')).json()).signedIn),false);
     }else{
       await page.locator('#identity').waitFor();
@@ -94,7 +110,7 @@ async function check(browser,credentials,isStaff){
     assert.deepEqual(posts,['/api/sign-in']);
     assert(!calls.some(([,path])=>path==='/login'));
     assert(!calls.some(([,path,status])=>status>=400&&
-      (isStaff||status!==401||!['/api/session','/api/workspace'].includes(path))));
+      (status!==401||!(isStaff?['/api/session']:['/api/session','/api/workspace']).includes(path))));
     assert.deepEqual(faults,[]);
   }catch(error){
     // Report routes only, never headers, responses, form contents or credentials.

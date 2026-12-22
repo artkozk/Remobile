@@ -64,6 +64,10 @@ export function saleForm(s,draft=null){
       ${field('Наличные, ₽',input('cash',draft?.cash??'','number','min="0" step="0.01"'))}
       ${field('Карта / счёт, ₽',input('bank',draft?.bank??0,'number','min="0" step="0.01"'))}
     </div>
+    <div class="row-actions sale-payment-actions" role="group" aria-label="Заполнить оплату">
+      <button type="button" class="btn sm" data-sale-payment="cash" disabled>Всё наличными</button>
+      <button type="button" class="btn sm" data-sale-payment="bank" disabled>Всё картой</button>
+    </div>
     <details class="intake-more" ${Number(draft?.discount)>0?'open':''}><summary>Скидка<span id="sale-discount"></span></summary>${field('Скидка на продажу, ₽',input('discount',draft?.discount||0,'number','min="0" step="0.01"'))}</details>
     <div class="cost-box spaced" role="status" aria-atomic="true">
       <div class="summary-row total"><span>К оплате</span><strong id="sale-total">—</strong></div>
@@ -91,13 +95,47 @@ export function salePayload(form){
       kind,stockId,customerMaterial,name,unitPriceKopeks:amount(price),quantity:Number(quantity),
     }))};
 }
+function saleTotal(d){
+  return d.lines.reduce((n,l)=>n+l.quantity*l.unitPriceKopeks,0)-d.discountKopeks;
+}
+
+// Set a draft only on an explicit click. Never recalculate existing tenders
+// in the background when a price, line, quantity or discount changes.
+export function installSalePayment(drawer){
+  drawer.addEventListener('click',event=>{
+    const button=event.target.closest('button[data-sale-payment]');
+    if(!button||button.disabled||button.form?.id!=='sale-form')return;
+    const form=button.form,amounts=salePayload(form),total=saleTotal(amounts);
+    const account=button.dataset.salePayment;
+    const rest=total-amounts.cashKopeks-amounts.bankKopeks;
+    if(rest>0&&rest<total){
+      form.elements[account].value=(amounts[account+'Kopeks']+rest)/100;
+    }else{
+      form.elements.cash.value=account==='cash'?total/100:0;
+      form.elements.bank.value=account==='bank'?total/100:0;
+    }
+    form.elements[account].dispatchEvent(new Event('input',{bubbles:true}));
+  });
+}
 export function refreshSaleTotals(form){
   if(!form)return;
   const d=salePayload(form);
-  const subtotal=d.lines.reduce((n,l)=>n+l.quantity*l.unitPriceKopeks,0);
-  const total=subtotal-d.discountKopeks;
+  const total=saleTotal(d);
   const remaining=total-d.cashKopeks-d.bankKopeks;
   const badDiscount=d.discountKopeks>0&&total<=0;
+  form.elements.discount.setCustomValidity(badDiscount?'Скидка должна быть меньше суммы продажи.':'');
+  const partial=remaining>0&&remaining<total;
+  const canFill=Number.isSafeInteger(total)&&total>0&&
+    !form.querySelector('#sale-lines :invalid,[name=discount]:invalid')&&
+    ['cash','bank'].every(key=>{
+      const valid=form.elements[key].validity;
+      return !valid.badInput&&!valid.rangeUnderflow&&!valid.stepMismatch;
+    });
+  for(const button of form.querySelectorAll('button[data-sale-payment]')){
+    button.disabled=!canFill;
+    const text=(partial?'Остаток ':'Всё ')+(button.dataset.salePayment==='cash'?'наличными':'картой');
+    if(button.textContent!==text)button.textContent=text;
+  }
   const label=badDiscount?'Уменьшите скидку':remaining<0?'Уменьшите оплату на':'Осталось внести';
   const difference=badDiscount?'—':rub(Math.abs(remaining));
   form.querySelector('#sale-discount').textContent=d.discountKopeks>0?' · '+rub(d.discountKopeks):'';
@@ -107,7 +145,6 @@ export function refreshSaleTotals(form){
   form.querySelector('.cost-box').classList.toggle('negative',badDiscount||remaining<0);
   // Keep the correction next to an editable field. The server independently
   // checks the discount and the exact sum of both tenders in kopeks.
-  form.elements.discount.setCustomValidity(badDiscount?'Скидка должна быть меньше суммы продажи.':'');
   const target=d.bankKopeks>0?'bank':'cash';
   for(const name of ['bank','cash']){
     const invalid=!badDiscount&&remaining!==0&&target===name;

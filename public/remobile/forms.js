@@ -1,5 +1,6 @@
 import {total,paid,balance,available,reserved,purchaseTotal,purchasePaid,rub} from './shared.js';
-import {e,icon,btn,statusBadge,date,field,input,filePicker,accountSelect,options,notice} from './ui-utils.js';
+import {e,icon,btn,statusBadge,date,deviceField,field,input,filePicker,accountSelect,options,notice} from './ui-utils.js';
+import {stockLookup} from './stock-picker.js';
 import {clientGroups,clientDate,clientProgress} from './views.js';
 import {documentLinks} from './report-links.js';
 const attr=id=>`data-id="${e(id)}"`;
@@ -34,7 +35,15 @@ export function paymentForm(s,o,kind){
     summary+fields,
     {form:'order-payment-form',submit:cancel?'Вернуть устройство':refund?'Учесть возврат':'Сохранить оплату',back:o.id});
 }
-export function stockIntake(){return frame('Поступление на склад','Добавьте имеющуюся деталь или новую поставку',`<section class="form-section"><h3>${icon('box')}Деталь</h3><div class="form-grid">${field('Название детали *',input('name','','text','required maxlength="200"'),true)}${field('Артикул *',input('sku','','text','required maxlength="100"'))}${field('Совместимые модели',input('model'))}${field('Поставщик',input('supplier'))}${field('Расположение',input('location','Основной склад'))}</div></section>
+export function stockIntake(s){
+  return frame('Поступление на склад','Выберите деталь из предыдущих поступлений или введите новую',`<section class="form-section"><h3>${icon('box')}Деталь</h3>
+  <div class="form-grid">
+    ${stockLookup(s,'name','Название детали *')}
+    ${stockLookup(s,'sku','Артикул *')}
+    ${field('Совместимые модели',deviceField('stock-model','','Например, PS4',{name:'model',label:'Совместимые модели',kind:'stock'}))}
+    ${stockLookup(s,'supplier','Поставщик')}
+    ${stockLookup(s,'location','Расположение','Основной склад')}
+  </div><div class="small muted" data-stock-source role="status"></div></section>
   <section class="form-section"><h3>${icon('tag')}Остатки и цены</h3><div class="form-grid stock-figures">${field('Количество, шт.',input('quantity','1','number','required min="1" max="10000" step="1"'))}${field('Минимальный остаток',input('minStock','1','number','required min="1" step="1"'))}${field('Закупка за штуку, ₽',input('unitCost','','number','required min="0" step="0.01"'))}${field('Цена для клиента, ₽',input('saleKopeks','','number','required min="0" step="0.01"'))}</div></section>
   <div class="form-grid stock-account"><label class="check-line"><input name="payNow" type="checkbox">Учесть оплату поставщику сейчас</label>${field('Касса для оплаты',accountSelect())}</div>${notice('Поступление увеличит остаток. При отмеченной оплате расход денег на закупку попадёт в журнал финансов.','')}`,{form:'stock-intake-form',submit:'Оприходовать'});}
 export function stockDetail(s,p){return frame(e(p.name),`Артикул ${e(p.sku)}`,`<div class="detail-grid"><div><div class="detail-label">Совместимые модели</div><div class="detail-value">${e(p.model||'Не указаны')}</div></div><div><div class="detail-label">Расположение</div><div class="detail-value">${e(p.location)}</div></div><div><div class="detail-label">Свободно / в резерве</div><div class="detail-value"><strong>${available(s,p)} / ${reserved(s,p.id)} шт.</strong></div></div><div><div class="detail-label">Закупочная стоимость</div><div class="detail-value"><strong>${rub(p.unitCost)}</strong></div></div></div><div class="row-actions spaced">${btn('part-select','В ремонт',`data-id="${e(p.id)}" data-source="stock"`,'primary')}${btn('stock-writeoff','Списать',attr(p.id),'danger')}</div><section class="detail-section"><h3>История движения</h3><div class="timeline spaced">${s.movements.filter(m=>m.stockId===p.id).map(m=>`<div class="timeline-item"><p>${e(m.reason)} · ${m.delta>0?'+':''}${m.delta} шт.</p><time>${date(m.at,true)}</time></div>`).join('')}</div></section>`);}

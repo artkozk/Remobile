@@ -60,6 +60,21 @@ function setOrderTotal(o,full){
 function setDiagnosticFee(o,kept){
   o.laborKopeks=kept;o.agreedKopeks=kept;o.workName=kept?'Диагностика':'';
 }
+function setMainWork(order,payload){
+  if(payload.serviceId===undefined&&payload.workName===undefined)return;
+  const service=payload.serviceId;
+  if(typeof service!=='string'||service&&!Object.hasOwn(SERVICE_TYPES,service))fail('Неизвестный вид замены.');
+  if(payload.workName!==undefined){
+    if(service!=='other')fail('Уточнить название можно только для другой работы.');
+    const name=text(payload.workName,'название работы',300);
+    if(/[\p{Cc}]/u.test(name))fail('Проверьте название работы.');
+    order.workName=name;
+  }else if(service!==(order.serviceId||'')){
+    order.workName=SERVICE_TYPES[service]||'';
+  }
+  order.serviceId=service;
+}
+const partWorkName=parts=>[...new Set(parts.map(part=>SERVICE_TYPES[part.serviceId]||SERVICE_TYPES.other))].join('; ');
 function updateIntakeFields(order,payload){
   for(const [key,label,max] of [['orderType','тип заказа',40],['deviceType','тип устройства',60],['brand','марка',100],['deviceModel','модель',150],['color','цвет',60],['kit','комплектация',300],['appearance','внешний вид',400],['comment','комментарий',1000],['advertisingSource','рекламный источник',80],['inn','ИНН',20],['unlockCode','пароль устройства',80]]){
     if(payload[key]!==undefined)order[key]=text(payload[key],label,max,false);
@@ -108,8 +123,8 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     const due=dueDate(p.dueAt);
     const deposit=amount(p.deposit??0,'предоплата',true);
     const included=p.pricingMode==='included',repairPrice=included&&p.repairTotalKopeks!=null?amount(p.repairTotalKopeks,'стоимость ремонта',true):null;
-    if(p.serviceId&&!SERVICE_TYPES[p.serviceId])fail('Неизвестный вид замены.');
-    const o={id:id('order'),number:s.nextOrder++,customer:text(p.customer,'клиент',120),phone:text(p.phone||'','телефон',80,false),device:text(p.device||'','устройство',150,false),serial:text(p.serial||'','IMEI / серийный номер',100,false),fault:text(p.fault||'','неисправность',1000,false),condition:text(p.condition||'','внешний вид и комплект',1000,false),master:text(p.master||'Не назначен','мастер',100),dueAt:due,urgent:!!p.urgent,status:'new',laborKopeks:included?(repairPrice??0):amount(p.laborKopeks??s.settings.defaultLabor,'работы',true),agreedKopeks:repairPrice,pricingMode:included?'included':'legacy',priceConfirmed:!included||repairPrice!==null,serviceId:p.serviceId||'',workName:SERVICE_TYPES[p.serviceId]||'',parts:[],notes:[],createdAt:now,updatedAt:now};
+    const o={id:id('order'),number:s.nextOrder++,customer:text(p.customer,'клиент',120),phone:text(p.phone||'','телефон',80,false),device:text(p.device||'','устройство',150,false),serial:text(p.serial||'','IMEI / серийный номер',100,false),fault:text(p.fault||'','неисправность',1000,false),condition:text(p.condition||'','внешний вид и комплект',1000,false),master:text(p.master||'Не назначен','мастер',100),dueAt:due,urgent:!!p.urgent,status:'new',laborKopeks:included?(repairPrice??0):amount(p.laborKopeks??s.settings.defaultLabor,'работы',true),agreedKopeks:repairPrice,pricingMode:included?'included':'legacy',priceConfirmed:!included||repairPrice!==null,serviceId:'',workName:'',parts:[],notes:[],createdAt:now,updatedAt:now};
+    setMainWork(o,p);
     updateIntakeFields(o,p);
     s.orders.unshift(o);resultId=o.id;event(s,o.id,'Устройство принято в ремонт',actor,now);
     if(deposit>0){if(o.priceConfirmed&&deposit>total(o))fail('Предоплата превышает стоимость заказа.');transaction(s,{direction:'in',kind:'payment',amount:deposit,account:p.account||'cash',orderId:o.id,category:'Оплата ремонта',description:`Предоплата по заказу #${o.number}`},now);event(s,o.id,'Принята предоплата',actor,now);}
@@ -130,7 +145,7 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
     if(p.laborKopeks!==undefined)o.laborKopeks=amount(p.laborKopeks,'работы',true);
     if(p.agreedKopeks!==undefined)o.agreedKopeks=p.agreedKopeks===null?null:amount(p.agreedKopeks,'согласованная цена',true);
     if(p.repairTotalKopeks!==undefined)setOrderTotal(o,amount(p.repairTotalKopeks,'стоимость ремонта',true));
-    if(p.serviceId!==undefined){if(p.serviceId&&!SERVICE_TYPES[p.serviceId])fail('Неизвестный вид замены.');o.serviceId=p.serviceId;o.workName=SERVICE_TYPES[p.serviceId]||o.workName;}
+    setMainWork(o,p);
     if(changesPrice&&dueFor(s,o)<0)fail('Цена ниже уже внесённой оплаты.');
     if(changesPrice&&o.status==='issued')o.paymentDeferred=dueFor(s,o)>0;
     o.updatedAt=now;event(s,o.id,changesPrice?'Обновлены данные и стоимость ремонта':'Обновлены данные заказа',actor,now);
@@ -233,7 +248,11 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
       addDraftPurchase(s,o,l,now);
     }else fail('Выберите источник детали.');
     const selected=(p.source==='stock'?s.stock:s.catalog).find(part=>part.id===p.partId);l.serviceId=SERVICE_TYPES[p.serviceId]?p.serviceId:partService(selected);
-    o.parts.push(l);o.workName=[...new Set(o.parts.map(part=>SERVICE_TYPES[part.serviceId]||SERVICE_TYPES.other))].join('; ');o.serviceId=l.serviceId;
+    // A named main repair owns its label. Each new part still keeps its own
+    // service ID and its price is included once by the normal calculation.
+    const named=o.serviceId==='other'&&o.workName&&o.workName!==SERVICE_TYPES.other&&o.workName!==partWorkName(o.parts);
+    o.parts.push(l);
+    if(!named){o.workName=partWorkName(o.parts);o.serviceId=l.serviceId;}
     if(p.keepUnconfirmed&&o.priceConfirmed===false&&p.repairTotalKopeks===undefined){
       o.agreedKopeks=null;
     }else if(included){if(full<paid(s,o.id))fail('Итог ниже внесённой оплаты.');setOrderTotal(o,full);}

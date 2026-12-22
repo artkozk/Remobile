@@ -4,23 +4,25 @@ import {adaptiveScore} from './adaptive-search.js';
 import {canonicalDevice,matchesSamsungVariant} from './device-model.js';
 import {blockedPart,estimateRepair} from './pricing.js';
 import {addedWorkAmount,fitsModel,partService,partsAmount,rub,SERVICE_TYPES,total} from './shared.js';
-import {e,field,input,options,btn,date} from './ui-utils.js';
+import {deviceField,e,field,input,options,btn,date} from './ui-utils.js';
 import {frame} from './forms.js';
+import {stockLookup} from './stock-picker.js';
 import {inferPartDeviceType} from './device-types.js';
 import {deviceInputValues} from './device-suggestions.js';
 const stockIndexes=new WeakMap();
 let recommendations=null;
 
-function receiptFields(model=''){
+function receiptFields(s,model=''){
   return [
-    field('Название детали',input('newPartName','','text','required maxlength="200"'),true),
-    field('Артикул',input('newPartSku','','text','maxlength="100" placeholder="Заполним, если оставить пустым"')),
-    field('Совместимые модели',input('newPartModel',model,'text','maxlength="200"')),
+    stockLookup(s,'newPartName','Название детали'),
+    stockLookup(s,'newPartSku','Артикул'),
+    field('Совместимые модели',deviceField('received-part-model',model,'Например, PS4',{name:'newPartModel',label:'Совместимые модели',kind:'stock'})),
     field('Количество для прихода',input('newPartQuantity','1','number','required min="1" max="10000" step="1"')),
     field('Закупка за единицу, ₽',input('newPartCost','','number','required min="0" step="0.01"')),
     field('Цена детали в ремонте, ₽',input('newPartPrice','','number','required min="0" step="0.01"')),
-    field('Поставщик',input('newPartSupplier','','text','maxlength="100"')),
-    field('Склад',input('newPartLocation','Основной склад','text','maxlength="100"')),
+    stockLookup(s,'newPartSupplier','Поставщик'),
+    stockLookup(s,'newPartLocation','Склад','Основной склад'),
+    '<div class="field wide small muted" data-stock-source role="status"></div>',
   ].join('');
 }
 
@@ -73,13 +75,13 @@ export function stopIntakeRecommendations(){
 }
 
 function canSearch(device,model,service){
-  return device.includes(' ')&&/[\d\p{L}]{2}/u.test(model)&&Boolean(service&&service!=='other');
+  return device.includes(' ')&&/[\d\p{L}]{2}/u.test(model)&&Boolean(service&&service!=='other'&&!service.startsWith('named:'));
 }
 
 export function refreshIntakeStock(form,state,order=null,real=false){
   if(!form||!state)return;
   const fields=form.elements;
-  const {model,device}=deviceInputValues(fields.namedItem('brand').value,fields.namedItem('device').value);
+  const {model,device}=deviceInputValues(fields.namedItem('brand').value,fields.namedItem('device').value,fields.namedItem('deviceType').value);
   const type=fields.namedItem('deviceType').value,service=fields.namedItem('serviceId').value;
   const key=type+'\0'+device+'\0'+service;
   if(recommendations?.form!==form||recommendations.key!==key){
@@ -88,7 +90,7 @@ export function refreshIntakeStock(form,state,order=null,real=false){
     const controller=new AbortController();
     const basePrice=fields.namedItem('repairTotalKopeks').defaultValue;
     const sameRepair=order&&(order.deviceType||'Смартфон')===type&&(order.serviceId||'')===service
-      &&deviceInputValues(order.brand,order.deviceModel||order.device).device===device;
+      &&deviceInputValues(order.brand,order.deviceModel||order.device,order.deviceType).device===device;
     // A confirmed free repair has a saved price too. Looking up parts while
     // opening an order must not turn it into a paid repair.
     const keepSavedPrice=sameRepair&&(basePrice!==''||order.status==='ready');
@@ -169,7 +171,7 @@ function renderRecommendations(form,id,rows,selection){
 
 function renderIntakeParts(request){
   const {form,state,order,device,model,type,service}=request,priceField=form.elements.namedItem('repairTotalKopeks');
-  const eligible=device.length>=3&&model&&service&&service!=='other';
+  const eligible=device.length>=3&&model&&service&&service!=='other'&&!service.startsWith('named:');
   const quoteOptions={device,defaultLaborKopeks:state.settings.defaultLabor,otherPartsKopeks:order?partsAmount(order):0,otherWorkKopeks:order?addedWorkAmount(order):0};
   const canReserve=!order||order.status!=='ready';
   const stock=eligible&&canReserve?matchingAvailableParts(state,device,service,type)
@@ -262,7 +264,7 @@ export function stockReceiptPayload(data,money){
 export function receiveForOrderForm(s,o){
   if(!o)return frame('Заказ недоступен','Обновите список заказов','');
   return frame('Оприходовать запчасть','Заказ #'+e(o.number)+' · '+e(o.device),`
-    <div class="form-grid">${receiptFields(o.device)}
+    <div class="form-grid">${receiptFields(s,o.device)}
       ${field('Работа',`<select name="serviceId">${options([['','Определить по детали'],...Object.entries(SERVICE_TYPES)],o.serviceId)}</select>`)}
       ${field('Стоимость ремонта целиком, ₽',input('repairTotalKopeks',o.priceConfirmed===false?'':total(o)/100,'number','min="0" step="0.01" placeholder="Согласуем позже"'))}
     </div><p class="intake-hint">Одна деталь зарезервируется под ремонт, остальные останутся на складе.</p>`,

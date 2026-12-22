@@ -2,6 +2,7 @@ import {frame} from './forms.js';
 import {groupedClients} from './transfer-data.js';
 import {canPage} from './staff.js';
 import {keyboardVariants} from './device-model.js';
+import {faultSuggestions} from './fault-suggestions.js';
 import {e,field,icon,input,options,accountSelect} from './ui-utils.js';
 import {intakeStockSection} from './linked-stock.js';
 import {intakeLookup,orderDeviceFields} from './device-fields.js';
@@ -11,17 +12,31 @@ import {canEditOrderPrice,isClosed,total} from './shared.js';
 const clientIndexes=new WeakMap();
 const nameKey=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
 const phoneKey=value=>String(value||'').replace(/\D/g,'').replace(/^[78](?=\d{10}$)/,'');
+const labels={customer:'Клиенты',fault:'Неисправности',appearance:'Внешний вид',color:'Цвет',advertisingSource:'Источники обращения'};
+const choicesByName={
+  advertisingSource:advertisingSources,
+  appearance:['Без видимых повреждений','Следы использования','Потёртости на корпусе','Царапины на корпусе',
+    'Царапины на экране','Скол на рамке','Трещина на экране','Трещина на корпусе','Вмятина на корпусе',
+    'Разбито заднее стекло','Следы вскрытия','Не хватает винтов'],
+  color:['Чёрный','Белый','Серый','Серебристый','Золотистый','Синий','Голубой','Зелёный','Красный',
+    'Розовый','Фиолетовый','Жёлтый','Оранжевый','Бежевый','Коричневый','Графитовый','Прозрачный'],
+};
 
 function intakeClients(state){
   if(!clientIndexes.has(state)){
-    const names=new Map();
+    const names=new Map(),recent=[];
     for(const client of groupedClients(state)){
       const name=nameKey(client.name),phone=phoneKey(client.phone);
       if(!name||phone.length<7)continue;
       if(!names.has(name))names.set(name,new Map());
-      names.get(name).set(phone,{name:client.name,phone:client.phone});
+      const contact={name:client.name,phone:client.phone};
+      names.get(name).set(phone,contact);
+      const time=client.orders.reduce((last,order)=>Math.max(last,Date.parse(order.createdAt)||0),0);
+      recent.push({time,contact});
     }
-    clientIndexes.set(state,names);
+    // Keep only a contact pair in the menu, never expose an order or its date.
+    recent.sort((a,b)=>b.time-a.time);
+    clientIndexes.set(state,{names,recent:recent.slice(0,12).map(row=>row.contact)});
   }
   return clientIndexes.get(state);
 }
@@ -48,10 +63,14 @@ function clientChoices(names,key){
   return groups.flat().slice(0,12);
 }
 
-function sourceChoices(input,key){
+function fieldChoices(input,key){
+  if(input.name==='fault'){
+    const type=input.form.elements.namedItem('deviceType')?.value;
+    return faultSuggestions(type,key).map(name=>({name}));
+  }
   const variants=keyboardVariants(key).map(nameKey);
-  const choices=new Set(advertisingSources);
-  if(input.defaultValue)choices.add(input.defaultValue);
+  const choices=new Set(choicesByName[input.name]);
+  if(input.name==='advertisingSource'&&input.defaultValue)choices.add(input.defaultValue);
   return [...choices].filter(name=>variants.some(v=>nameKey(name).includes(v))).map(name=>({name}));
 }
 
@@ -95,11 +114,12 @@ export function intakeFields(s,o){
     <div class="intake-order-type">${field('Тип заказа',`<select name="orderType">${options(orderTypes,o?.orderType||'Платный')}</select>`)}
       <label class="check-line"><input name="urgent" type="checkbox" ${o?.urgent?'checked':''}>Срочно</label>
     </div>
-    ${section('person','Клиент',field(customerRequired?'Имя клиента *':'Имя клиента',intakeLookup('customer',o?.customer,`${customerRequired?'required':''} maxlength="120"`))
+    ${section('person','Клиент',intakeLookup(idPrefix,'customer',customerRequired?'Имя клиента *':'Имя клиента',o?.customer,`${customerRequired?'required':''} maxlength="120"`)
       +field('Телефон',input('phone',o?.phone,'tel','maxlength="80" placeholder="+7…"'))
       )}
     ${section('phone','Устройство и неисправность',orderDeviceFields(o,idPrefix,{type}))}
-    ${section('wrench','Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work"><option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`))}
+    ${section('wrench','Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work" data-main-service="${e(o?.serviceId)}" data-main-name="${e(o?.workName)}">
+      <option value="">Выбрать работу</option>${options(serviceOptions(type),o?.serviceId)}</select>`))}
     ${!o||!isClosed(o)?intakeStockSection():''}
     ${section('wallet','Оплата и мастер',o?price+master+due:
       master+due+price+field('Предоплата, ₽',input('deposit','','number','min="0" step="0.01" placeholder="0"')))}
@@ -126,12 +146,20 @@ export function installIntakeLists(drawer,getState,getSession){
   menu.id='intake-options';
   menu.setAttribute('role','listbox');
   let current=null,items=[],active=-1,accepting=false;
+  const trigger=input=>input.nextElementSibling;
+  const allowed=input=>{
+    const granted=canPage(getSession(),'clients');
+    trigger(input).hidden=!granted;
+    return granted;
+  };
 
   function close(){
     if(!current)return;
     current.setAttribute('aria-expanded','false');
     current.removeAttribute('aria-controls');
     current.removeAttribute('aria-activedescendant');
+    trigger(current).setAttribute('aria-expanded','false');
+    trigger(current).removeAttribute('aria-controls');
     menu.remove();
     menu.replaceChildren();
     current=null;items=[];active=-1;
@@ -150,21 +178,28 @@ export function installIntakeLists(drawer,getState,getSession){
       autoPhone.set(phone,phone.value);
     }
   }
-  function show(input,typing=false){
+  function show(input,typing=false,explicit=false){
     const customer=input.name==='customer',key=nameKey(input.value);
-    const names=customer&&canPage(getSession(),'clients')?intakeClients(getState()):null;
-    if(customer&&!names){close();return;}
+    if(customer&&!allowed(input)){close();return;}
+    const contacts=customer&&(key||explicit)?intakeClients(getState()):null;
     if(customer&&typing&&(input.form.id==='intake-form'||autoPhone.has(input.form.elements.namedItem('phone')))){
-      const match=names.get(key);
+      const match=contacts?.names.get(key);
       syncPhone(input,input.form.id==='intake-form'&&match?.size===1?match.values().next().value:null);
     }
-    if(document.activeElement!==input)return;
-    const choices=customer?clientChoices(names,key):sourceChoices(input,typing?key:'');
+    if(document.activeElement!==input&&document.activeElement!==trigger(input))return;
+    const choices=customer?(key?clientChoices(contacts.names,key):contacts?.recent||[]):fieldChoices(input,typing?key:'');
     close();
-    if(!choices.length)return;
+    if(!choices.length&&!explicit)return;
+    if(typing&&!customer&&choices.length===1&&nameKey(choices[0].name)===key)return;
     current=input;
     items=choices;
-    menu.setAttribute('aria-label',customer?'Клиенты':'Источники обращения');
+    menu.setAttribute('aria-label',labels[input.name]);
+    if(!choices.length){
+      const empty=document.createElement('div');
+      empty.className='intake-no-results';
+      empty.textContent=key?'Нет совпадений':'Нет доступных клиентов';
+      menu.append(empty);
+    }
     items.forEach(({name,phone},index)=>{
       const row=document.createElement('div');
       row.id=menu.id+'-'+index;
@@ -180,6 +215,8 @@ export function installIntakeLists(drawer,getState,getSession){
     });
     input.setAttribute('aria-expanded','true');
     input.setAttribute('aria-controls',menu.id);
+    trigger(input).setAttribute('aria-expanded','true');
+    trigger(input).setAttribute('aria-controls',menu.id);
     drawer.append(menu);
     menu.scrollTop=0;
     position();
@@ -197,7 +234,7 @@ export function installIntakeLists(drawer,getState,getSession){
   function choose(index){
     const input=current,item=items[index];
     close();
-    if(!input?.isConnected||!item||item.phone&&!canPage(getSession(),'clients'))return;
+    if(!input?.isConnected||!item||item.phone&&!allowed(input))return;
     if(item.phone)syncPhone(input,item,true);
     input.value=item.name;
     dirty.delete(input);
@@ -223,19 +260,35 @@ export function installIntakeLists(drawer,getState,getSession){
   });
   drawer.addEventListener('intake-history',event=>{
     const input=event.target.elements.namedItem('customer');
+    if(!input?.matches(selector))return;
+    if(!allowed(input)){
+      if(current===input)close();
+      return;
+    }
     if(input!==current&&!dirty.has(input))return;
     const previous=current===input&&items[active];
-    show(input,dirty.has(input));
+    show(input,dirty.has(input),current===input&&!input.value.trim());
     if(current===input&&previous){
       const index=items.findIndex(item=>item.phone===previous.phone&&item.name===previous.name);
       if(index>=0)highlight(index);
     }
   });
   drawer.addEventListener('focusin',event=>{
-    if(event.target.matches(selector))show(event.target);
+    if(event.target.matches(selector)&&['customer','advertisingSource'].includes(event.target.name))show(event.target);
   });
-  drawer.addEventListener('focusout',event=>{if(event.target===current)close();});
+  drawer.addEventListener('focusout',event=>{
+    if(current&&(event.target===current||event.target===trigger(current)))close();
+  });
   drawer.addEventListener('click',event=>{
+    const button=event.target.closest('[data-intake-open]');
+    if(button){
+      const input=button.previousElementSibling;
+      if(input===current){close();return;}
+      // Focusing the separate button keeps the virtual keyboard closed.
+      button.focus({preventScroll:true});
+      show(input,false,true);
+      return;
+    }
     if(event.target.matches(selector)&&event.target!==current)show(event.target);
   });
   menu.addEventListener('pointerdown',event=>event.preventDefault());
@@ -244,15 +297,15 @@ export function installIntakeLists(drawer,getState,getSession){
     if(row)choose([...menu.children].indexOf(row));
   });
   drawer.addEventListener('keydown',event=>{
-    const input=event.target,key=event.key;
+    const input=event.target.matches('[data-intake-open]')?event.target.previousElementSibling:event.target,key=event.key;
     if(!input.matches(selector)||event.isComposing||event.altKey||event.ctrlKey||event.metaKey)return;
     const arrow=key==='ArrowDown'||key==='ArrowUp';
-    if(arrow&&current!==input)show(input);
+    if(arrow&&current!==input)show(input,false,true);
     if(key==='Enter')event.preventDefault();
     if(current!==input)return;
     if(key==='Tab'){
       const phone=input.name==='customer'&&input.form.elements.namedItem('phone');
-      const unique=dirty.has(input)&&input.value.trim().length>=2&&items.length===1&&
+      const unique=(input.name==='customer'||input.name==='advertisingSource')&&dirty.has(input)&&input.value.trim().length>=2&&items.length===1&&
         (!phone?.value||autoPhone.has(phone));
       if(!event.shiftKey&&(active>=0||unique))choose(Math.max(0,active));
       else close();
@@ -261,7 +314,7 @@ export function installIntakeLists(drawer,getState,getSession){
     if(!arrow&&key!=='Enter'&&key!=='Escape')return;
     event.preventDefault();
     event.stopPropagation();
-    if(arrow){
+    if(arrow&&items.length){
       const previous=active<0?items.length-1:(active+items.length-1)%items.length;
       highlight(key==='ArrowDown'?(active+1)%items.length:previous);
     }else if(key==='Enter'&&(active>=0||items.length===1))choose(Math.max(0,active));

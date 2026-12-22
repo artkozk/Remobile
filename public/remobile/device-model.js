@@ -72,9 +72,40 @@ const searchWords=/[\p{L}]+/gu;
 function deviceWords(value,complete){
   return value.replace(searchWords,word=>spelling.get(word)||(complete&&prefixes.get(word))||word);
 }
-export function deviceSearchVariants(value){
+
+// Search-only vocabulary. Keep it out of supplier queries, hardware code
+// recognition and persisted fields. A compact family+generation also keeps
+// sales autocomplete from treating a generation as a separate SKU fragment.
+const gameWord=/(?<![\p{L}\p{N}])(?:(?:sony|сони)[\s-]+)?(ps|пс|play[\s-]*station|плей[\s-]*стейш(?:е|э)?н|плойка|dual[\s-]*shock|дуал[\s-]*шок|dual[\s-]*sense|дуал[\s-]*с[еэ]нс|(?:ds|дс)(?=[\s-]*[2-5](?!\d))|x[\s-]*box|икс[\s-]*бокс|х[\s-]*бокс)(?!\p{L})/gu;
+export function gamingSearch(value){
+  let found=false;
+  const text=String(value??'').toLowerCase().replace(gameWord,(_,family)=>{
+    found=true;
+    const name=family.replace(/[\s-]/g,'');
+    if(/^(?:xbox|иксбокс|хбокс)$/.test(name))return 'xbox';
+    if(/^(?:dualshock|дуалшок)$/.test(name))return 'dualshock';
+    if(/^(?:dualsense|дуалс[еэ]нс)$/.test(name))return 'dualsense';
+    if(name==='ds'||name==='дс')return 'ds';
+    return 'playstation';
+  });
+  if(!found)return '';
+  return text.replace(/\bds[\s-]*([2-5])(?!\d)/g,(_,n)=>n==='5'?'dualsense':'dualshock'+n)
+    .replace(/\bplaystation[\s-]+(?:pro|про)[\s-]*(\d+)/g,'playstation$1pro')
+    .replace(/\b(playstation|dualshock)[\s-]*(\d+)/g,'$1$2')
+    .replace(/\b(playstation\d+)[\s-]*(pro|про|slim|слим)(?!\p{L})/gu,(_,model,version)=>model+(/^(?:pro|про)$/.test(version)?'pro':'slim'))
+    .replace(/\bdualsense[\s-]+(?:edge|эдж)(?!\p{L})/gu,'dualsenseedge')
+    .replace(/\bxbox[\s-]*(series|сери[еэ]с|one|ван)(?:[\s-]*(x|х|икс|s|с|эс))?(?!\p{L})/gu,
+      (_,series,suffix)=>'xbox'+(/^(?:one|ван)$/.test(series)?'one':'series')+(!suffix?'':/^(?:x|х|икс)$/.test(suffix)?'x':'s'));
+}
+
+export function deviceSearchVariants(value,{games}={}){
   const layouts=keyboardVariants(value);
-  return [...new Set([...layouts,...layouts.map(text=>deviceWords(text,true))])];
+  const consoles=layouts.map(gamingSearch).filter(Boolean);
+  // In "иксбокс сериес икс" the last word means X, not the beginning of
+  // another manufacturer. Only exact spellings apply to gaming queries.
+  const variants=new Set([...layouts,...layouts.map(text=>deviceWords(text,!consoles.length)),...consoles]);
+  for(const game of consoles)games?.add(game);
+  return [...variants];
 }
 
 const translit={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ж:'zh',з:'z',и:'i',й:'i',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'ts',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'};

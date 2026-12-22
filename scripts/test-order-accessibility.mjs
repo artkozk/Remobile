@@ -74,7 +74,7 @@ await testPreview(async origin=>{
     await page.waitForSelector('.field-error');
     const visible=await page.evaluate(()=>{
       const field=document.activeElement,box=field.getBoundingClientRect(),error=document.querySelector('.field-error').getBoundingClientRect();
-      return field.name==='customer'&&field.closest('label').getBoundingClientRect().top>=document.querySelector('.drawer-header').getBoundingClientRect().bottom-1&&error.bottom<=document.querySelector('.drawer-footer').getBoundingClientRect().top+1;
+      return field.name==='customer'&&field.labels[0].getBoundingClientRect().top>=document.querySelector('.drawer-header').getBoundingClientRect().bottom-1&&error.bottom<=document.querySelector('.drawer-footer').getBoundingClientRect().top+1;
     });
     assert.ok(visible,width+' error clipped');await overflow();
     if(dir)await page.screenshot({path:dir+'/intake-'+width+'.png'});

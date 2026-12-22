@@ -1,10 +1,31 @@
 // Model-aware matching: aliases, keyboard layout and bounded spelling mistakes.
-import {normalizeDeviceBrandWord,deviceSearchVariants,keyboardVariants} from './device-model.js';
+import {normalizeDeviceBrandWord,deviceSearchVariants,keyboardVariants,gamingSearch} from './device-model.js';
 import {norm} from './shared.js';
+
+// Keep each model together even if the order number, amount or SKU happens
+// to contain the missing digit. A family query may still find all its models.
+const gameIds=/(?<![\p{L}\p{N}])(?:playstation|dualshock|dualsense|xbox)[\da-z]*/gu;
+function supportsGames(query,target){
+  const requested=query.match(gameIds),found=target.match(gameIds);
+  return requested&&found&&requested.every(key=>found.some(id=>id.startsWith(key)&&
+    !(/\d$/.test(key)&&/\d/.test(id[key.length]))));
+}
+const gameWords=value=>value.replace(/\bxbox(series|one)([xs]?)/g,'xbox $1 $2').replace(/\bdualsenseedge/g,'dualsense edge');
 
 // Compile query variants once per list, without rewriting stored names, document IDs or phones.
 export function searchText(query,{devices=false}={}){
-  const words=[...new Set((devices?deviceSearchVariants:keyboardVariants)(query).map(norm).filter(Boolean))];
+  const games=new Set();
+  const words=[...new Set((devices?deviceSearchVariants(query,{games}):keyboardVariants(query)).map(norm).filter(Boolean))];
+  if(games.size){
+    const queries=[...games].map(q=>[q,norm(q)]);
+    // GC4 can be a literal SKU even though the same keys also type «пс4».
+    const literal=gamingSearch(query)?'':norm(query);
+    return text=>{
+      if(literal&&norm(text).includes(literal))return true;
+      const target=gamingSearch(text),flat=norm(target);
+      return queries.some(([q,key])=>flat.includes(key)&&supportsGames(q,target));
+    };
+  }
   return text=>{
     if(!words.length)return true;
     const target=norm(text);
@@ -39,9 +60,21 @@ function iphoneVariants(value){
 }
 export function adaptiveScore(query,text,{protectModel=false}={}){
   const raw=String(query||'').trim().toLowerCase();if(!raw)return 1;
-  const variants=new Set(deviceSearchVariants(raw));
-  variants.add([...raw].map(c=>translit[c]??c).join(''));
-  const target=normalized(text);
+  const games=new Set(),variants=new Set(deviceSearchVariants(raw,{games}));
+  let candidate=text;
+  if(games.size&&!gamingSearch(raw)&&norm(text).includes(norm(raw))){
+    variants.clear();variants.add(raw);
+  }else if(games.size){
+    const gameText=gamingSearch(text);
+    if(!gameText)return 0;
+    candidate=gameWords(gameText);
+    variants.clear();
+    for(const game of games){
+      if(supportsGames(game,gameText))variants.add(gameWords(game));
+    }
+    if(!variants.size)return 0;
+  }else variants.add([...raw].map(c=>translit[c]??c).join(''));
+  const target=normalized(candidate);
   let best=0;for(const v of variants){const q=normalized(v);if(!q.length)continue;
     if(protectModel&&q.includes('iphone')){const requested=iphoneVariants(v),supported=iphoneVariants(text);if(requested.length&&supported.length&&!requested.some(model=>supported.includes(model)))continue;const suffixes=['pro','max','mini','plus'];if(!requested.length||!supported.length){const querySuffix=suffixes.filter(x=>q.includes(x)).join('|');const targetSuffix=suffixes.filter(x=>target.includes(x)).join('|');if(querySuffix!==targetSuffix)continue;}}
     const qVersion=q.find((x,i)=>['4','5'].includes(x)&&q[i+1]==='g');const tVersion=target.find((x,i)=>['4','5'].includes(x)&&target[i+1]==='g');if(qVersion&&tVersion&&qVersion!==tVersion)continue;

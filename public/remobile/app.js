@@ -11,7 +11,7 @@ import {canManagePortal,mountPortal,ensurePrintCustomer} from './portal-staff.js
 import {mountSaleSuggestions,checkSaleStock} from './sale-suggest.js';
 import {saleForm,readSaleDraft,salePayload,refreshSaleTotals,refreshSaleRefund,saleDetail,saleRefundForm,saleReceipt} from './sales-ui.js';
 import {canonicalDevice} from './device-model.js';
-import {serviceOptions} from './device-types.js';
+import {updateIntakeWorks,normalizeIntakeWork} from './intake-work.js';
 import {deviceInputValues,installDeviceSuggestions} from './device-suggestions.js';
 import {closeChoices,enhanceChoices,refreshChoice} from './choices.js';
 import {procurementPane} from './procurement-ui.js';
@@ -37,6 +37,9 @@ import {editSelection,loadSelection,markModified} from './order-presets.js';
 import {stageMenu,loadOrderColumns,changeOrderColumns,moveOrderColumn} from './orders-list.js';
 import {paymentForm,stockIntake,stockDetail,writeoffForm,purchaseForm,financeForm,importForm,clientDetail,activityDetail,helpDetail,frame} from './forms.js';
 import {orderDetail,orderWorkForm} from './order-card.js';
+import {installStockPicker} from './stock-picker.js';
+import {installWorkPicker} from './work-picker.js';
+import {installSalePayment} from './sales-ui.js';
 import {installIntakeValidation,intakeReady,showIntakeDate} from './intake-validation.js';
 import {intakeForm,refreshIntakeClients,installIntakeLists} from './intake.js';
 import {chooseIntakePart,receiveForOrderForm,refreshIntakeStock,selectedIntakePart,stopIntakeRecommendations,stockReceiptPayload,updateSelectedIntakeOffer} from './linked-stock.js';
@@ -67,6 +70,9 @@ if(wasTraining){
 let publicResult=null,publicLoading=false,publicError='',supplierRequest=0,supplierController=null,supplierTimer;
 let state=null,revision=0,busy=false,loadError='',ui={page:'orders',status:'repair',q:'',view:'table',master:'',showFilters:false,stockTab:'stock',low:false,supplier:'',purchaseStatus:'active',financeTab:'cash',financeRange:'all',reportRange:'month',archiveReady:false,mobile:false},open=null;
 installIntakeValidation(drawer);
+installStockPicker(drawer,()=>state);
+installWorkPicker(drawer);
+installSalePayment(drawer);
 const drafts=noteDrafts(drawer);
 const guard=guardEditor(dialog);
 const settingsGuard=guardSettings(root);
@@ -401,7 +407,10 @@ function show(config){
     if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
     else drawer.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
   }
-  if(config.type==='intake')drawer.querySelector('[name="customer"]')?.focus({preventScroll:true});
+  if(!matchMedia('(max-width:640px), (pointer:coarse)').matches){
+    if(config.type==='intake')drawer.querySelector('[name="customer"]')?.focus({preventScroll:true});
+    if(config.type==='order-work')drawer.querySelector('#work-title')?.focus({preventScroll:true});
+  }
   if(config.type==='picker'&&mode==='real'){
     const order=state.orders.find(item=>item.id===config.id);
     if(order?.device)void lookupSuppliers(order.device,order.id);
@@ -444,7 +453,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   if(open.type==='payroll')html=payrollForm(state,o,open.draft??null);
   if(open.type==='payroll-pay')html=payrollPaymentForm(state,open.employee||'',open.period,open.query);
   if(open.type==='edit')html=editOrder(state,o);
-  if(open.type==='order-work'&&o)html=orderWorkForm(o,open.lineId);
+  if(open.type==='order-work'&&o)html=orderWorkForm(o,open.lineId,state);
   if(open.type==='issue'){
     open.issueState=o&&!state.orders.some(order=>order.id===o.id)?{...state,orders:[{...o,legacy:true},...state.orders]}:state;
     html=issueForm(open.issueState,o);
@@ -457,7 +466,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   if(open.type==='purchase-detail')html=purchaseDetail(state,b);
   if(open.type==='attach')html=attachForm(state,open.part,open.source,open.orderId,open.quote||{});
   if(open.type==='procurement')html=frame('Проверка и оформление','З-'+b?.number,procurementPane(state,b,open.prepared,{loading:open.loading,error:open.error}));
-  if(open.type==='stock-intake')html=stockIntake();if(open.type==='stock')html=stockDetail(state,p);if(open.type==='writeoff')html=writeoffForm(state,p);
+  if(open.type==='stock-intake')html=stockIntake(state);if(open.type==='stock')html=stockDetail(state,p);if(open.type==='writeoff')html=writeoffForm(state,p);
   if(['purchase-confirm','purchase-receive','purchase-pay'].includes(open.type))html=purchaseForm(state,b,open.type.slice(9));
   if(open.type.startsWith('finance-')&&open.type!=='finance-reverse')html=financeForm(state,open.type.slice(8));
   if(open.type==='report-detail')html=reportDetail(state,ui,open,frame);
@@ -470,6 +479,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   disposePortal?.();
   closeChoices();drawer.innerHTML=html;
   applyAccess(drawer,ui.session);
+  refreshIntakeClients(drawer.querySelector('.intake-compact')?.closest('form'));
   // Set defaults before restoring an in-progress draft and building the visible choice controls.
   if(open.cashAccount){
     const fields=drawer.querySelector('form')?.elements;
@@ -479,6 +489,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
       fields.namedItem('to').value=open.cashAccount==='bank'?'cash':'bank';
     }
   }
+  updateIntakeWorks(drawer.querySelector('#intake-form,#edit-order-form'));
   drawer.dataset.view=open.type;drafts.restore();
   disposePortal=portal?mountPortal(drawer,o):null;
   if(open.type==='import')previewFile(drawer.querySelector('#catalog-csv'),state.catalog);
@@ -986,7 +997,7 @@ document.addEventListener('input',event=>{const target=event.target;if(target.fo
 }if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.closest('#payroll-payment-form'))refreshPayrollPayment(target.closest('form'));if(target.id==='order-preset-name'){ui.presetName=target.value;return;}if(target.id==='main-search'){ui.lookup=null;ui.q=target.value;ui.orderOffset=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(ui.page==='orders')renderRegion('.orders-panel');else if(ui.page==='finance'){ui.financePage=0;renderRegion('#transaction-list');}else if(ui.page==='archive'){ui.archiveOffset=0;void refreshArchive();}else if(ui.page==='parts')renderRegion('#parts-model');else render(true);},100);}});
 document.addEventListener('change',async event=>{const target=event.target;if(['intake-form','edit-order-form'].includes(target.form?.id)&&target.name==='deviceType'){
   const work=target.form.elements.namedItem('serviceId'),previous=work.value;
-  work.innerHTML='<option value="">Выбрать работу</option>'+options(serviceOptions(target.value),previous);
+  updateIntakeWorks(target.form,previous);
   refreshChoice(work);
 }
 if(target.hasAttribute('data-file-picker')){
@@ -1033,6 +1044,7 @@ async function submit(form){
     refreshIntake(form);
   }
   const d=Object.fromEntries(new FormData(form).entries());let result=null;const id=open?.id;
+  if(['intake-form','edit-order-form'].includes(form.id))normalizeIntakeWork(d);
   if(form.id==='sale-form'){
     if(!canPage(ui.session,'sales'))return;
     checkSaleStock(form,state,ui.session);
@@ -1056,7 +1068,7 @@ async function submit(form){
     if(result)show({type:'sale-detail',id});
   }
   else if(form.id==='intake-form'){
-    const {device,brand,model}=deviceInputValues(d.brand,d.device);
+    const {device,brand,model}=deviceInputValues(d.brand,d.device,d.deviceType);
     const order={...d,device,brand,deviceModel:model,condition:d.appearance,pricingMode:'included',repairTotalKopeks:d.repairTotalKopeks===''?undefined:amount(d.repairTotalKopeks),laborKopeks:0,deposit:amount(d.deposit),urgent:d.urgent==='on'};
     const selection=selectedIntakePart(form);
     if(selection){
@@ -1067,7 +1079,7 @@ async function submit(form){
   }
   else if(form.id==='edit-order-form'){
     const previous=state.orders.find(item=>item.id===id)||open.record;
-    const {device,brand,model}=deviceInputValues(d.brand,d.device);
+    const {device,brand,model}=deviceInputValues(d.brand,d.device,d.deviceType);
     const price=d.repairTotalKopeks!==undefined&&d.repairTotalKopeks!==''?amount(d.repairTotalKopeks):undefined;
     const repairTotalKopeks=price===total(previous)&&previous.priceConfirmed!==false?undefined:price;
     const order={...d,device,brand,deviceModel:model,condition:d.appearance,orderId:id,repairTotalKopeks,urgent:d.urgent==='on'};
@@ -1084,7 +1096,7 @@ async function submit(form){
     }
     if(Object.hasOwn(changed,'appearance'))changed.condition=changed.appearance;
     if(['brand','device'].some(name=>d[name]!==form.elements.namedItem(name).defaultValue)){
-      const {device,brand,model}=deviceInputValues(d.brand,d.device);
+      const {device,brand,model}=deviceInputValues(d.brand,d.device,d.deviceType);
       Object.assign(changed,{device,brand,deviceModel:model});
     }
     if(!Object.keys(changed).length||await mutate('order.edit',{orderId:id,...changed},'Данные устройства сохранены')){

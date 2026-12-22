@@ -1,0 +1,32 @@
+/* Keep the pointer target separate from the editable part of the combobox.
+   The price search has its own shortcuts and never gets this button. */
+#drawer .field .device-combobox:has([data-device-open]) input[data-device-suggest] {
+  padding-inline-end: 38px;
+}
+#drawer .device-combobox [data-device-open] {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  inline-size: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+#drawer .device-combobox [data-device-open]:is(:focus-visible,:hover,[aria-expanded=true]) {
+  color: var(--link);
+  background: var(--active-bg);
+}
+#drawer [data-device-open][aria-expanded=true] .choice-chevron { transform: rotate(225deg); margin-block-start: 3px; }
+#drawer .device-options { overscroll-behavior: contain; }
+@media (pointer: coarse), (max-width: 600px) {
+  #drawer .device-combobox [data-device-open] { inset-block: 0; inline-size: 44px; }
+  #drawer .field .device-combobox:has([data-device-open]) input[data-device-suggest] {
+    padding-inline-end: 46px;
+    min-block-size: 44px;
+  }
+  #drawer .device-options [role=option] { min-block-size: 44px; }
+}

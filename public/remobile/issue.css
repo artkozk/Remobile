@@ -11,3 +11,8 @@
 #drawer [form=order-issue-form]:disabled{color:#657387;background:#e6ebf1;border-color:#dde3ea;cursor:not-allowed;opacity:1;box-shadow:none}
 #drawer [form=order-issue-form]{white-space:normal;height:auto;min-height:36px}
 .order-items-table [data-unreceived]:focus{outline:2px solid #d89026;outline-offset:-2px;background:#fff9e9}
+@media (max-width:640px), (pointer:coarse){
+  #drawer:has(#order-issue-form) .choice-menu [role=option]{min-block-size:44px;padding-block:12px}
+  #order-issue-form [name=paymentMethod] + .choice-trigger,
+  #drawer [form=order-issue-form]{min-height:44px}
+}

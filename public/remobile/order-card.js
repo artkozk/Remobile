@@ -1,7 +1,8 @@
 import {STATUS,TRANSITIONS,STAGE_OPTIONS,canEditOrder,dueFor,isClosed,paid,rub,total,orderWorkItems,hasUnallocatedArchivePayment,unallocatedPaymentNotice} from './shared.js';
-import {badge,btn,e,empty,field,icon,input,options,statusBadge,dueView,date,notice} from './ui-utils.js';
+import {badge,btn,e,empty,icon,options,statusBadge,dueView,date,notice} from './ui-utils.js';
 import {frame} from './forms.js';
 import {orderDeviceFields} from './device-fields.js';
+import {workPicker} from './work-picker.js';
 
 const dataId=id=>`data-id="${e(id)}"`;
 const partStates={
@@ -97,13 +98,11 @@ function orderInformation(o){
   </section>`;
 }
 
-export function orderWorkForm(o,lineId=''){
+export function orderWorkForm(o,lineId='',state){
   const line=o.workLines?.find(item=>item.id===lineId);
-  const fields=field('Название работы',input('name',line?.name,'text','required maxlength="300"'),true)
-    +field('Цена за единицу, ₽',input('price',line?line.price/100:'','number','required min="0" step="0.01"'))
-    +field('Количество',input('quantity',line?.quantity||1,'number','required min="1" max="10000" step="1"'))
-    +field('Гарантия',input('warranty',line?.warranty,'text','maxlength="80" placeholder="Например, 1 месяц"'));
-  return frame(line?'Изменить работу':'Добавить работу','Заказ № '+e(o.number),`<div class="form-grid">${fields}</div>`,
+  const subtitle=['Заказ № '+o.number,o.deviceType,o.device].filter(Boolean).map(e).join(' · ');
+  if(lineId&&!line)return frame('Работа не найдена',subtitle,'Вернитесь в заказ и проверьте список работ.',{back:o.id});
+  return frame(line?'Изменить работу':'Добавить работу',subtitle,workPicker(o,line,state),
     {form:'order-work-form',submit:'Сохранить работу',back:o.id});
 }
 

@@ -178,8 +178,12 @@ export function printRevision(s,o,kind){
   const record=documentRecord(o,kind);
   if(!record||!['id','number','createdAt'].every(key=>record.order[key]===o[key]))return null;
   if(kind==='intake'){
-    return intakeFields.some(key=>(record.order[key]??'')!==(o[key]??''))?
-      {current:false,label:'Уточнённые данные из карточки заказа'}:null;
+    if(!intakeFields.some(key=>(record.order[key]??'')!==(o[key]??'')))return null;
+    // Both print actions use this default. Keep the original for a different
+    // recipient, a cleared model or an unrelated edit (e.g. serial only).
+    const device=String(o.device??'').trim();
+    const current=device!==''&&device!==String(record.order.device??'').trim()&&matchesPrintCustomer(o,kind);
+    return {current,label:'Уточнённые данные из карточки заказа'};
   }
   if(!['package','settlement','refusal'].includes(kind)||!matchesPrintCustomer(o,kind))return null;
   // A partial response must never turn a known payment into a debt.

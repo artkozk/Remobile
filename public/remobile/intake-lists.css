@@ -1,8 +1,23 @@
-/* Client and advertising source suggestions */
+/* Intake fields and the two order editors use the same anchored menu. */
 .source-entry { position: relative; display: block; min-inline-size: 0; }
-#drawer .field .source-entry input[name=advertisingSource] { inline-size: 100%; padding-inline-end: 32px; }
-.source-entry .choice-chevron { position: absolute; inset: 50% 12px auto auto; margin-block-start: -5px; pointer-events: none; }
-.source-entry [aria-expanded=true] + .choice-chevron { transform: rotate(225deg); margin-block-start: -1px; }
+#drawer .field .source-entry input[data-intake-list] { inline-size: 100%; }
+#drawer .field .source-entry:has(button:not([hidden])) input[data-intake-list] { padding-inline-end: 38px; }
+.source-entry [data-intake-open]:not([hidden]) {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  inline-size: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.source-entry [data-intake-open]:is(:focus-visible,:hover,[aria-expanded=true]) { color: var(--link); background: var(--active-bg); }
+.source-entry [aria-expanded=true] .choice-chevron { transform: rotate(225deg); margin-block-start: 3px; }
+.intake-no-results { padding: var(--s2); color: var(--text-secondary); }
 .intake-options {
   position: fixed;
   z-index: var(--z-popup);
@@ -40,6 +55,8 @@
 }
 @media (pointer: coarse), (max-width: 600px) {
   .intake-options [role=option] { min-block-size: 44px; }
+  .source-entry [data-intake-open]:not([hidden]) { inset-block: 0; inline-size: 44px; }
+  #drawer .field .source-entry:has(button:not([hidden])) input[data-intake-list] { padding-inline-end: 46px; min-block-size: 44px; }
 }
 
 /* The priority is part of intake, not a hidden extra. The amount is the
