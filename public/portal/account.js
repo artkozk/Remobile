@@ -4,7 +4,7 @@ const byId=id=>document.getElementById(id);
 const root=byId('account');
 const pendingAccess=root.querySelector('.boot-retry');
 const updateTabs=typeof BroadcastChannel==='function'?new BroadcastChannel('remobile-customer'):null;
-let active=0, signed=false, sending=false;
+let active=0, currentUser=null, sending=false;
 const price=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2});
 const date=new Intl.DateTimeFormat('ru-RU',{year:'numeric',month:'short',day:'numeric',timeZone:'Europe/Moscow'});
 const el=(tag,text,cls='')=>{
@@ -26,7 +26,7 @@ function sign(kind='login'){
 // Old bookmarks and the account switch both open a blank form, even with a live customer session.
 async function openAccess(focus=false){
   if(loginRequested()){
-    ++active;signed=false;identity(false);
+    ++active;currentUser=null;identity(false);
     sign();
   }else await refresh(true);
   if(focus){
@@ -77,18 +77,11 @@ function repair(order){
   block.append(sum);
   return block;
 }
-function profile({user,devices},message=''){
-  template('profile');
-  document.title='Мои устройства | Remobile';
-  const credentials=[];
-  if(user.customerId)credentials.push('ID клиента — '+user.customerId);
-  if(user.login&&user.login!==user.customerId)credentials.push('Логин — '+user.login);
-  byId('identity').textContent=credentials.join(' · ');
-  byId('update').textContent=message;
+function renderDevices(devices){
   const list=byId('devices');
+  list.replaceChildren();
   if(!devices.length){
     list.append(el('h2','Ремонтов пока нет'),el('p','Получите одноразовый код у сотрудника и подключите свой первый ремонт. Каждый следующий заказ добавляется по отдельному коду.'));
-    byId('claim-box').open=true;
   }
   for(const device of devices){
     const card=el('article','','device');
@@ -97,18 +90,38 @@ function profile({user,devices},message=''){
     for(const order of device.orders)card.append(repair(order));
     list.append(card);
   }
+}
+function profile({user,devices},message=''){
+  template('profile');
+  document.title='Мои устройства | Remobile';
+  const credentials=[];
+  if(user.customerId)credentials.push('ID клиента — '+user.customerId);
+  if(user.login&&user.login!==user.customerId)credentials.push('Логин — '+user.login);
+  byId('identity').textContent=credentials.join(' · ');
+  byId('update').textContent=message;
+  renderDevices(devices);
+  if(!devices.length)byId('claim-box').open=true;
   for(const section of root.querySelectorAll('.manage details'))section.addEventListener('toggle',()=>{
     if(section.open){
       for(const other of root.querySelectorAll('.manage details'))if(other!==section)other.open=false;
-    }else section.querySelector('form').reset();
+    }else{
+      section.querySelector('form').reset();
+      section.querySelector('[role=alert]').textContent='';
+    }
   });
 }
 function show(data,message=''){
-  signed=!!data.user;identity(signed);
-  if(signed){
+  currentUser=data.user;identity(Boolean(currentUser));
+  if(currentUser){
     if(loginRequested())history.replaceState(null,'',location.pathname);
     profile(data,message);
   }else sign();
+}
+function checkingSession(busy){
+  root.setAttribute('aria-busy',String(busy));
+  // Keep the focused field usable, but don't submit to a session that could
+  // already belong to a different customer in another tab.
+  for(const button of root.querySelectorAll('.manage [type=submit]'))button.disabled=busy;
 }
 async function refresh(clear=false){
   if(sending||loginRequested())return;
@@ -117,10 +130,16 @@ async function refresh(clear=false){
     root.replaceChildren(el('p','Проверяем вход…'));
     if(pendingAccess)root.append(pendingAccess.cloneNode(true));
   }
-  root.setAttribute('aria-busy','true');
+  checkingSession(true);
   try{
     const reply=await customer('session');
-    if(run===active)show(reply);
+    if(run!==active)return;
+    // A customer can switch apps to fetch a code or password. Refresh the
+    // repairs without copying fields or carrying them over to another account.
+    if(currentUser?.login&&currentUser.login===reply.user?.login&&
+        currentUser.customerId===reply.user.customerId&&root.querySelector('.manage details[open]')){
+      renderDevices(reply.devices);
+    }else show(reply);
   }catch(err){
     if(run!==active)return;
     const retry=el('button','Повторить','btn light');
@@ -132,10 +151,10 @@ async function refresh(clear=false){
       login.href='#login';actions.append(login);
     }
     root.replaceChildren(el('p',problem(err)),actions);
-  }finally{if(run===active)root.setAttribute('aria-busy','false');}
+  }finally{if(run===active)checkingSession(false);}
 }
 async function post(action,body,form){
-  if(sending)return;
+  if(sending||form?.querySelector('[type=submit]:disabled'))return;
   const run=++active;
   sending=true;
   const error=form?form.querySelector('[role=alert]'):byId('update');
@@ -161,12 +180,13 @@ async function post(action,body,form){
     root.querySelector('h1')?.scrollIntoView({block:'nearest'});
   }catch(err){
     if(run!==active)return;
-    if(err.status===401&&signed){sending=false;show({user:null});}
+    if(err.status===401&&currentUser){sending=false;show({user:null});}
     const target=error.isConnected?error:root.querySelector('[role=alert]');
     if(target)target.textContent=problem(err);
   }finally{
     if(form)for(const password of form.querySelectorAll('input[type=password]'))password.value='';
     for(const field of controls)field.disabled=false;
+    if(run===active&&action==='logout')checkingSession(false);
     sending=false;
   }
 }
@@ -197,13 +217,13 @@ root.addEventListener('click',event=>{
 });
 if(updateTabs)updateTabs.onmessage=()=>refresh(true);
 window.addEventListener('pagehide',()=>{
-  ++active;signed=false;sending=false;root.replaceChildren();identity(false);
+  ++active;currentUser=null;sending=false;root.replaceChildren();identity(false);
 });
 window.addEventListener('pageshow',event=>{if(event.persisted)openAccess();});
 window.addEventListener('hashchange',()=>{
   if(unified&&!sending&&(!location.hash||loginRequested()))openAccess(true);
 });
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden&&signed&&!root.querySelector('details[open] input:valid'))refresh();
+  if(!document.hidden&&currentUser)refresh();
 });
 openAccess();

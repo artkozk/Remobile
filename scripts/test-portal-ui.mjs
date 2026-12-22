@@ -246,6 +246,12 @@ async function exercise(){
   await attach(page,code,400);
   assert.equal(await page.locator('.device').count(),1);
   assert.equal((await operator('portal/order?orderId='+currentId)).state,'linked');
+  stage='fresh claim after closing a failed form';
+  const claimSummary=page.locator('#claim-box summary');
+  await claimSummary.click();
+  await page.waitForFunction(()=>document.querySelector('#claim [name=code]').value==='');
+  await claimSummary.click();
+  assert.equal(await page.locator('#claim [role=alert]').innerText(),'');
   stage='claim history and second device';
   await attach(page,await changeAccess(historyId,'invite'));
   await attach(page,await changeAccess(tabletId,'invite'));
@@ -373,14 +379,14 @@ async function staticSignIn(){
   const known={user:{customerId,login:customerId},devices:[{device:model,orders:[
     {number:12560,status:'approval',statusLabel:'На согласовании',works:[],parts:[],totalKopeks:650000}
   ]}]};
-  let staff=false,account=guest,staffResult=401,sessions=0,customerOffline=false;
+  let staff=false,account=guest,staffResult=401,sessions=0,customerOffline=false,pendingCheck;
   const posts=[];
   browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_PATH||undefined,
     args:['--disable-background-networking','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND']});
   const context=await browser.newContext({locale:'ru-RU',serviceWorkers:'block',reducedMotion:'reduce'});
   context.on('console',message=>audit(message.text()));
   context.on('weberror',()=>jsErrors++);
-  await context.route('**/*',route=>{
+  await context.route('**/*',async route=>{
     const request=route.request(),target=new URL(request.url()),path=target.pathname;
     audit(target.href);
     if(target.origin!==url||target.search){blocked++;return route.abort();}
@@ -389,6 +395,7 @@ async function staticSignIn(){
     if(path==='/office/')return route.fulfill({contentType:'text/html',body:'<main>CRM</main>'});
     if(path==='/api/customer/session'){
       sessions++;
+      if(pendingCheck)await pendingCheck.promise;
       if(customerOffline)return route.fulfill({status:503,json:{error:'Временно недоступно.'}});
       return route.fulfill({json:account});
     }
@@ -554,6 +561,45 @@ async function staticSignIn(){
   await page.locator('.repair').waitFor();
   checkPost('/api/sign-in',{login:customerId,password});
   assert.equal(await page.evaluate(()=>localStorage.length),0);
+  stage='returning to an open form checks session and preserves same-customer input';
+  const resume=async()=>{
+    const count=sessions;
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.locator('#account[aria-busy=false]').waitFor();
+    assert.equal(sessions,count+1);
+  };
+  await page.locator('#claim-box summary').click();
+  await page.focus('#claim [name=code]');
+  await resume();
+  assert.equal(await page.locator('#claim [name=code]:focus').count(),1);
+  await page.getByText('Сменить пароль',{exact:true}).click();
+  await resume();
+  assert.ok(await page.locator('#change').isVisible());
+  await page.fill('#change [name=oldPassword]',password);
+  account={...known,devices:[]};
+  await resume();
+  assert.equal(await page.locator('.device').count(),0);
+  assert.ok(await page.inputValue('#change [name=oldPassword]')===password);
+  account={user:{login},devices:[]};
+  await resume();
+  assert.equal(await page.inputValue('#change [name=oldPassword]'),'');
+  assert.ok((await page.locator('#identity').textContent()).includes(login));
+  await page.fill('#claim [name=code]',code);
+  account=guest;
+  stage='do not send a code until a pending session check finishes';
+  pendingCheck=Promise.withResolvers();
+  try{
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.locator('#account[aria-busy=true]').waitFor();
+    assert.ok(await page.locator('#claim [type=submit]').isDisabled());
+    await page.press('#claim [name=code]','Enter');
+  }finally{pendingCheck.resolve();pendingCheck=null;}
+  await mode('login');
+  assert.equal(await page.locator('#devices,#claim,#change').count(),0);
+  assert.equal(posts.length,0);
+  account=known;
+  await page.reload();
+  await page.locator('.repair').waitFor();
   stage='changing account while a customer session is active';
   const before=sessions;
   await page.getByText('Войти в другой аккаунт').click();
