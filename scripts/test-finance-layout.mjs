@@ -24,7 +24,7 @@ const records=Array.from({length:87},(_,i)=>{
     description:i%6===3||i%6===5?doc:category,method:i%2?'По карте':'Наличными',
     signedKopeks:sign*[290000,290000,870000,380000,8808,500000][i%6]};
 });
-let state=emptyState(),revision=7;
+let state=emptyState(),revision=7,conflictOnce=false;
 const transfers=[];let rejectOnce=true;
 state.orders=Array.from({length:10},(_,i)=>({
   id:'order-'+i,number:10501+i,customer:'Учебный клиент',device:devices[i%4],workName:tasks[i%4],
@@ -67,6 +67,11 @@ try {
         assert(['finance.transfer','finance.reverse','finance.expense','finance.contribution','finance.opening','order.payroll','payroll.pay'].includes(body.command.type));
         checkCommand(session,body.command);
         assert.equal(body.revision,revision);
+        if(conflictOnce){
+          conflictOnce=false;
+          revision++;
+          return route.fulfill({status:409,json:workspaceResponse({state,revision},session,false)});
+        }
         if(body.command.type==='finance.transfer')transfers.push(body);
         await new Promise(resolve=>setTimeout(resolve,125)); // Hold the response through both clicks.
         if(rejectOnce){
@@ -102,6 +107,11 @@ try {
   await page.goto(origin);
   const sizes=[[2560,1010],[3440,1440],[2048,808],[1366,768],[1920,1080],[1580,720],[1366,720],[1280,720],[1024,680],[768,960],[680,900],[640,900],[390,844],[320,640]];
   const click=selector=>page.locator(selector).first().click();
+  const drawer=page.locator('#drawer[open]');
+  const closeCard=async()=>{await page.keyboard.press('Escape');await drawer.waitFor({state:'detached'});};
+  const capture=async name=>{
+    if(output)await page.screenshot({path:join(output,name+'.png'),style:'#toasts {visibility:hidden}'});
+  };
   const dimensions=[];
   for(const [tab,selector] of [['transactions','#transaction-list [data-action=archive-record]'],['cash','.cash-workspace .cash-actions'],['payroll','.salary-archive tbody'],['reports','.report-table']]){
     await page.setViewportSize({width:2560,height:1010});
@@ -165,6 +175,19 @@ try {
     }
     await page.setViewportSize({width:390,height:844});
     if(tab==='transactions'){
+      await click('tr[data-id=payment] .move-account');
+      assert.match(await drawer.innerText(),/Возврат средств/);
+      assert.equal(await drawer.locator('[data-action=finance-reverse]').count(),0);
+      await click('#drawer [data-action=order]');
+      await page.waitForSelector('.order-card');
+      await closeCard();
+      await page.locator('button.tx-open[data-id=row-0]').press('Enter');
+      assert.match(await drawer.innerText(),/Архивная запись/);
+      assert.equal(await drawer.locator('[data-action=finance-reverse]').count(),0);
+      await capture('transaction-archive-390');
+      await click('#drawer [data-action=archive-record]');
+      await page.waitForSelector('#drawer-body[data-view=archive-record]');
+      await closeCard();
       const totals=await page.locator('.journal-period .stat-value').allTextContents();
       const filters=page.locator('#journal-more'),button='label[for=toggle-journal]';
       assert.equal(await filters.isVisible(),false);
@@ -359,10 +382,34 @@ try {
   assert.equal(expense.kind,'expense');
   await click('.cash-workspace [data-action=ledger-all]');
   const reverse='[data-action=finance-reverse][data-id="'+expense.id+'"]';
+  await page.locator('button.tx-open[data-id="'+expense.id+'"]').press('Enter');
+  assert.match(await drawer.innerText(),/Материалы для пайки/);
+  await capture('transaction-expense-1280');
+  await drawer.locator(reverse).press('Enter');
+  assert.equal(await page.locator('input[name=reason]:focus').count(),1);
+  assert.equal((await drawer.locator('.tx-changes dd').textContent()).replace(/\s+/g,''),'1600₽→1700₽');
+  await closeCard();
+  assert.equal(state.transactions[0].id,expense.id);
   await click(reverse);
+  await page.fill('#finance-reverse-form [name=reason]','   ');
+  assert.equal(await page.locator('#finance-reverse-form').evaluate(form=>form.checkValidity()),false);
   await page.fill('#finance-reverse-form [name=reason]','Учебная отмена');
+  await page.press('#finance-reverse-form [name=reason]','Enter');
+  assert.equal(await page.locator('[form=finance-reverse-form]:focus').count(),1);
+  const oldRevision=revision;
+  conflictOnce=true;
+  await click('[type=submit][form=finance-reverse-form]');
+  await page.waitForFunction(()=>document.querySelector('#finance-reverse-form [name=reason]')?.value==='');
+  assert.equal(revision,oldRevision+1);
+  assert.equal(state.transactions[0].reversedAt,undefined);
+  await page.fill('#finance-reverse-form [name=reason]','Учебная отмена');
+  await capture('transaction-reversal-1280');
   await post('finance-reverse-form');
   assert.equal(await page.locator(reverse).count(),0);
+  await click('tr[data-id="'+expense.id+'"] .move-account');
+  await click('#drawer [data-action=transaction-detail]');
+  assert.match(await drawer.innerText(),/Учебная отмена/);
+  await closeCard();
   assert.throws(()=>executeCommand(state,{type:'finance.reverse',payload:{transactionId:expense.id,reason:'Дубль'}}),/сторнирована/);
   await click(cashPage);
   assert.deepEqual(await balances(),['1700₽','0₽','1700₽']);
@@ -417,6 +464,44 @@ try {
     assert.equal(await page.locator('.cash-desk, .cash-check, .cash-account').evaluateAll(nodes=>nodes.some(n=>n.scrollWidth>n.clientWidth+1)),false);
     if(output)await page.screenshot({path:join(output,'cash-opening-'+width+'.png'),style:'#toasts{visibility:hidden}'});
   }
+  // A single visible side is sufficient to cancel a transfer, independently of filters.
+  await page.setViewportSize({width:390,height:844});
+  await click('.cash-workspace [data-action=ledger-all]');
+  await click('label[for=toggle-journal]');
+  await page.selectOption('#finance-source','current',{force:true});
+  await page.selectOption('#finance-account','cash',{force:true});
+  await page.selectOption('#finance-direction','transfer',{force:true});
+  await click('label[for=toggle-journal]');
+  const previous=state.transactions.filter(t=>t.kind==='transfer');
+  const debit=previous.find(t=>t.direction==='out'&&t.account==='cash');
+  const credit=previous.find(t=>t.direction==='in'&&t.account==='cash');
+  assert.equal(await page.locator('.journal-scroll tbody tr').count(),2);
+  const selectLine=id=>click('tr[data-id="'+id+'"] .move-account');
+  await selectLine(credit.id);
+  await click('#drawer [data-action=finance-reverse]');
+  assert.match(await drawer.innerText(),/не хватает/);
+  assert.equal(await drawer.locator('button[type=submit]').count(),0);
+  await closeCard();
+  await selectLine(debit.id);
+  await click('#drawer [data-action=finance-reverse]');
+  const changed=await drawer.locator('.tx-changes dd').allTextContents();
+  assert.deepEqual(changed.map(s=>s.replace(/\s+/g,'')),['1236267,89₽→1235532,64₽','0₽→735,25₽']);
+  await page.fill('#finance-reverse-form [name=reason]','Ошибочный перевод');
+  await capture('transaction-transfer-390');
+  await page.setViewportSize({width:320,height:640});
+  assert.equal(await drawer.locator('.drawer-content,.drawer-footer,.transaction-info').evaluateAll(nodes=>nodes.some(n=>n.scrollWidth>n.clientWidth+1)),false);
+  await capture('transaction-transfer-320');
+  const beforeRevision=revision;
+  await drawer.locator('button[form=finance-reverse-form]').evaluate(button=>{button.click();button.click();});
+  await drawer.waitFor({state:'detached'});
+  assert.equal(revision,beforeRevision+1);
+  assert.equal(state.transactions.filter(t=>t.reversesId&&t.kind==='transfer').length,2);
+  assert.equal(await page.locator('#finance-account').inputValue(),'cash');
+  assert.equal(await page.locator('.journal-scroll tbody tr').count(),3);
+  assert.equal(await page.locator('.journal-scroll [data-action=finance-reverse]').count(),1);
+  await resetWidth();
+  await click(cashPage);
+  assert.deepEqual(await balances(),['1236267,89₽','735,25₽','1235532,64₽']);
   // A new workshop with pending repairs must show the queue, not a row of zeros.
   const sourceOrders=state.orders;
   state=emptyState();

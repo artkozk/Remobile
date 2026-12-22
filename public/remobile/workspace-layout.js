@@ -28,33 +28,23 @@ export function layout(){
         ${btn('activity',icon('bell','desk-icon')+'<span>История</span>','title="История"','desk-nav-item')}
         ${btn('help',icon('help','desk-icon')+'<span>Помощь</span>','title="Помощь"','desk-nav-item')}
         <div class="desk-session">
-          <button type="button" class="icon-button ghost desk-icon-button" data-action="refresh" aria-label="Обновить базу" title="Обновить базу">${icon('refresh','desk-icon')}</button>
-          ${btn('mode',icon('table','desk-icon')+'<span></span>','','ghost desk-text-button')}
+          ${btn('refresh',icon('refresh','desk-icon')+'<span>Обновить</span>','title="Обновить базу" aria-label="Обновить базу"','desk-nav-item')}
         </div>
       </div>
     </aside>
     <main class="main desk-main">
       <div class="workspace-mobile-bar"><button type="button" class="icon-button desk-mobile-menu" data-action="mobile" aria-label="Открыть меню" aria-controls="workspace-navigation" aria-expanded="false">${icon('menu','desk-icon')}</button></div>
-      <p class="desk-demo" hidden>Учебная база</p>
       <div id="workspace-view" tabindex="-1" class="content"></div>
     </main></div>`;
 }
 
-export function syncLayout(shell,u,mode){
+export function syncLayout(shell,u){
   shell.dataset.section=u.page;
   shell.classList.toggle('order-desk',u.page==='orders');
   shell.querySelector('.desk-sidebar').classList.toggle('open',Boolean(u.mobile));
   shell.querySelector('.mobile-nav-backdrop').classList.toggle('show',Boolean(u.mobile));
   shell.querySelector('.desk-mobile-menu').setAttribute('aria-expanded',String(Boolean(u.mobile)));
   shell.querySelector('.desk-main').inert=Boolean(u.mobile);
-  shell.querySelector('.desk-demo').hidden=mode!=='demo';
-  const switchMode=shell.querySelector('[data-action="mode"]');
-  const label=mode==='demo'?'Перейти в рабочую базу':'Открыть демо';
-  switchMode.dataset.mode=mode==='demo'?'real':'demo';
-  switchMode.title=label;
-  switchMode.setAttribute('aria-label',label);
-  switchMode.querySelector('span').textContent=mode==='demo'?'Демо · выйти':'Рабочая база';
-
   for(const item of shell.querySelectorAll('nav .desk-nav-item')){
     const {page,tab}=item.dataset;
     const active=page===u.page||page==='finance'&&u.page==='payroll'

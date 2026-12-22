@@ -22,7 +22,7 @@ import {STATUS,ACTIVE,total,paid,available,purchaseTotal,purchasePaid,rub,isClos
 import {e,icon,download,csvDownload,today,options} from './ui-utils.js';
 import {renderPage,filteredOrders,syncSettings} from './views.js';
 import {layout,syncLayout} from './workspace-layout.js';
-import {focusedTransactions,reportCsv,reversible} from './reports.js';
+import {focusedTransactions,reportCsv,transactionDrawer} from './reports.js';
 import {projectHistory,accountLabel} from './finance-history.js';
 import {reportDetail} from './report-links.js';
 import {periodFor} from './report-data.js';
@@ -37,7 +37,7 @@ import {stageMenu,loadOrderColumns,changeOrderColumns,moveOrderColumn} from './o
 import {paymentForm,stockIntake,stockDetail,writeoffForm,purchaseForm,financeForm,importForm,clientDetail,activityDetail,helpDetail,frame} from './forms.js';
 import {orderDetail,orderWorkForm} from './order-card.js';
 import {installIntakeValidation,intakeReady,showIntakeDate} from './intake-validation.js';
-import {intakeForm,refreshIntakeClients} from './intake.js';
+import {intakeForm,refreshIntakeClients,installIntakeLists} from './intake.js';
 import {chooseIntakePart,receiveForOrderForm,refreshIntakeStock,selectedIntakePart,stopIntakeRecommendations,stockReceiptPayload,updateSelectedIntakeOffer} from './linked-stock.js';
 import {editOrder,partsPicker,attachForm} from './repair-flow.js';
 const root=document.getElementById('app'),dialog=document.getElementById('drawer'),drawer=document.getElementById('drawer-body');
@@ -49,7 +49,20 @@ function measureWindowGutter(){
 }
 measureWindowGutter();
 window.addEventListener('resize',measureWindowGutter);
-let mode='real';try{mode=localStorage.getItem('remobile.mode')||'real';}catch{}if(!['demo','real'].includes(mode))mode='demo';
+const mode='real';
+let wasTraining=false;
+try{wasTraining=localStorage.getItem('remobile.mode')==='demo';}catch{}
+if(wasTraining){
+  // Never silently switch a training session to the real cash desk.
+  root.innerHTML=`<section class="boot" aria-labelledby="office-start">
+    <h1 id="office-start">Учебная база закрыта</h1>
+    <p>В рабочей базе заказы, оплаты и списания сохраняются сразу.</p>
+    <button class="btn primary" type="button" id="enter-office">Открыть рабочую базу</button>
+  </section>`;
+  await new Promise(resolve=>root.querySelector('#enter-office').addEventListener('click',resolve,{once:true}));
+  try{localStorage.removeItem('remobile.mode');}catch{}
+  root.innerHTML='<div class="boot" role="status">Открываем рабочую базу…</div>';
+}
 let publicResult=null,publicLoading=false,publicError='',supplierRequest=0,supplierController=null,supplierTimer;
 let state=null,revision=0,busy=false,loadError='',ui={page:'orders',status:'repair',q:'',view:'table',master:'',showFilters:false,stockTab:'stock',low:false,supplier:'',purchaseStatus:'active',financeTab:'cash',financeRange:'all',reportRange:'month',archiveReady:false,mobile:false},open=null;
 installIntakeValidation(drawer);
@@ -164,7 +177,7 @@ async function loadHistory(version){
       if(status)status.textContent='';
     }
     refreshClientHistory();
-    if(open?.type==='intake')refreshIntakeClients(drawer.querySelector('#intake-form'),state);
+    refreshIntakeClients(drawer.querySelector('.intake-compact')?.closest('form'));
     if(open?.type==='sale')drawer.querySelector('#sale-form')?.dispatchEvent(new Event('sale-history'));
   }catch(err){if(!controller.signal.aborted&&version===loadVersion&&!ui.archiveReady){ui.archiveError='Архив не загрузился. Обновите базу.';if(ui.page==='orders')render(true);refreshClientHistory();}}
 }
@@ -213,7 +226,7 @@ function render(preserve=false){
   const y=window.scrollY;
   if(!root.querySelector('.app-shell'))root.innerHTML=layout();
   const shell=root.querySelector('.app-shell'),view=shell.querySelector('#workspace-view');
-  syncLayout(shell,ui,mode);
+  syncLayout(shell,ui);
   view.innerHTML=renderPage(state,ui);
   applyAccess(shell,ui.session);
   mountStaff(view,ui.session,{toast,mode,onChange:masters=>{
@@ -397,10 +410,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
       {form:'order-part-receive-form',submit:'Отметить получение',back:o.id});
   }
   if(open.type==='print-preview'&&o)html=printPreview(o,open);
-  if(open.type==='finance-reverse'){
-    const tx=state.transactions.find(t=>t.id===open.id);
-    if(reversible(tx))html=frame('Сторнировать операцию',e(tx.category)+' · '+rub(tx.amount),'<p class="receipt-note">В журнале появится обратная операция. Исходная запись сохранится.</p><label class="field"><span>Причина</span><input name="reason" required maxlength="240" autocomplete="off"></label>',{form:'finance-reverse-form',submit:'Провести сторно'});
-  }
+  if(open.type==='transaction-detail'||open.type==='finance-reverse')html=transactionDrawer(state,ui,open,frame);
   if(open.type==='archive-record')html=archiveDetail(open.record);
   if(open.type==='payroll')html=payrollForm(state,o,open.draft??null);
   if(open.type==='payroll-pay')html=payrollPaymentForm(state,open.employee||'');
@@ -454,7 +464,7 @@ function renderDrawer(){if(!open||!state)return;const o=state.orders.find(o=>o.i
   prepareTables(drawer);
   enhanceChoices(drawer);
   if(preserveScroll&&drawer.querySelector('.drawer-content'))drawer.querySelector('.drawer-content').scrollTop=preserveScroll;
-  if(['sale-refund','issue','attach'].includes(open.type)){
+  if(['sale-refund','issue','attach','finance-reverse'].includes(open.type)){
     open.reviewRevision=revision;
     refreshConfirmation();
   }
@@ -555,6 +565,7 @@ function showMutationError(error){
   }
 }
 const acceptModel=installDeviceSuggestions(()=>state);
+installIntakeLists(drawer,()=>state,()=>ui.session);
 const attrs=el=>({id:el.dataset.id,source:el.dataset.source,orderId:el.dataset.order,lineId:el.dataset.line});
 function applyPreset(action,id){
   clearTimeout(searchTimer);
@@ -676,7 +687,6 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
     render();window.scrollTo(0,0);
   }
   else if(a==='finance-section'){close();reportFetch?.abort();archiveFetch?.abort();const tab=el.dataset.tab;ui={...ui,page:tab==='payroll'?'payroll':'finance',financeTab:tab,q:'',mobile:false,financePage:0};render();window.scrollTo(0,0);}
-  else if(a==='mode'){if(el.dataset.mode===mode)return;close();mode=el.dataset.mode;archiveFetch?.abort();reportFetch?.abort();historyFetch?.abort();ui.archive=null;ui.reportData=null;ui.overviewData=null;try{localStorage.setItem('remobile.mode',mode);}catch{}state=null;ui.lookup=null;ui.q='';root.innerHTML='<div class="boot"><img class="brand-mark" src="/remobile/logo.svg" alt="" width="24" height="24">Открываем '+(mode==='demo'?'учебную':'рабочую')+' базу…</div>';await load();}
   else if(a==='refresh'){await load();if(open)renderDrawer();if(!loadError)toast('Общая база обновлена');}
   else if(a==='mobile'||a==='mobile-close')toggleMobile(a==='mobile'&&!ui.mobile);
   else if(a==='close')close();
@@ -785,7 +795,11 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
     drawer.querySelector('.drawer-content').scrollTop=0;
     drawer.querySelector('.report-link,[data-action=report-page]')?.focus({preventScroll:true});
   }
-  else if(a==='finance-reverse')show({type:a,id});
+  else if(a==='transaction-detail'||a==='finance-reverse'){
+    if(ui.page!=='finance'||!canPage(ui.session,'finance'))return;
+    show({type:a,id,legacy:a==='transaction-detail'&&el.dataset.source==='legacy'});
+    if(a==='finance-reverse')drawer.querySelector('[name=reason]')?.focus({preventScroll:true});
+  }
   else if(a.startsWith('finance-'))show({type:a,cashAccount:el.dataset.account==='bank'?'bank':'cash'});else if(a==='catalog-import')show({type:'import'});else if(a==='catalog-template'){download('remobile-price-template.csv','\uFEFFsupplier;sku;name;model;quality;price;stock;updated_at;price_scope\r\n','text/csv;charset=utf-8');}
   else if(a==='client')show({type:'client',key:el.dataset.key});else if(a==='activity')show({type:'activity'});else if(a==='help')show({type:'help'});
   else if(a==='download-backup'){
@@ -821,7 +835,7 @@ function toggleMobile(visible){
   const shell=root.querySelector('.app-shell');
   if(!shell)return;
   ui.mobile=visible;
-  syncLayout(shell,ui,mode);
+  syncLayout(shell,ui);
   const focus=visible?shell.querySelector('nav [aria-current]')||shell.querySelector('.desk-brand'):shell.querySelector('.desk-mobile-menu');
   focus?.focus({preventScroll:true});
 }
@@ -876,7 +890,7 @@ document.addEventListener('input',event=>{const target=event.target;if(target.fo
   }
   if(target.name==='repairTotalKopeks')target.dataset.manual=target.value!==''?'true':'false';
   if(target.name==='deposit')target.form.querySelector('[data-deposit-account]').hidden=!amount(target.value);
-}if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.closest('#payroll-payment-form'))refreshPayrollPayment(target.closest('form'));if(target.id==='order-preset-name'){ui.presetName=target.value;return;}if(target.id==='main-search'){ui.lookup=null;ui.q=target.value;ui.orderOffset=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(ui.page==='orders')renderRegion('.orders-panel');else if(ui.page==='finance'){ui.financePage=0;renderRegion('#transaction-list');}else if(ui.page==='archive'){ui.archiveOffset=0;void refreshArchive();}else if(ui.page==='parts')renderRegion('#parts-model');else render(true);},100);}if(open?.type==='intake'&&target.name==='customer')refreshIntakeClients(target.form,state);if(open?.type==='intake'&&target.name==='phone')delete target.dataset.autofill;});
+}if(target.closest('#payroll-form'))refreshPayrollEditor(target.closest('form'));if(target.closest('#payroll-payment-form'))refreshPayrollPayment(target.closest('form'));if(target.id==='order-preset-name'){ui.presetName=target.value;return;}if(target.id==='main-search'){ui.lookup=null;ui.q=target.value;ui.orderOffset=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{if(ui.page==='orders')renderRegion('.orders-panel');else if(ui.page==='finance'){ui.financePage=0;renderRegion('#transaction-list');}else if(ui.page==='archive'){ui.archiveOffset=0;void refreshArchive();}else if(ui.page==='parts')renderRegion('#parts-model');else render(true);},100);}});
 document.addEventListener('change',async event=>{const target=event.target;if(['intake-form','edit-order-form'].includes(target.form?.id)&&target.name==='deviceType'){
   const work=target.form.elements.namedItem('serviceId'),previous=work.value;
   work.innerHTML='<option value="">Выбрать работу</option>'+options(serviceOptions(target.value),previous);
@@ -1006,7 +1020,7 @@ async function submit(form){
   else if(form.id==='purchase-confirm-form'){result=await mutate('purchase.confirm',{purchaseId:id,...d},'Ручное подтверждение закупки сохранено');if(result)close();}
   else if(form.id==='purchase-receive-form'){const b=state.purchases.find(b=>b.id===id);const lines=b.lines.filter(l=>l.received<l.quantity).map(l=>({id:l.id,quantity:Number(d['qty-'+l.id]),unitCost:amount(d['cost-'+l.id])}));result=await mutate('purchase.receive',{purchaseId:id,lines},'Поступление учтено. Детали зарезервированы под ремонты.');if(result)close();}
   else if(form.id==='purchase-pay-form'){result=await mutate('purchase.pay',{purchaseId:id,amount:amount(d.amount),account:d.account},'Оплата поставщику учтена');if(result)close();}
-  else if(form.id==='finance-reverse-form'){result=await mutate('finance.reverse',{transactionId:id,reason:d.reason},'Обратная операция проведена');if(result)close();}
+  else if(form.id==='finance-reverse-form'){result=await mutate('finance.reverse',{transactionId:id,reason:d.reason},'Операция отменена. Сторно сохранено в журнале.');if(result)close();}
   else if(form.id==='opening-balance-form')await mutate('finance.opening',{account:d.account,amount:amount(d.amount),reason:d.reason},'Начальный остаток сохранён');
   else if(['finance-expense-form','finance-contribution-form','finance-transfer-form'].includes(form.id)){const kind=form.id.replace('-form','').replace('finance-','finance.');result=await mutate(kind,{...d,amount:amount(d.amount)},'Финансовая операция сохранена');if(result)close();}
   else if(form.id==='catalog-import-form'){
@@ -1181,7 +1195,7 @@ for(const event of ['input','change'])drawer.addEventListener(event,refreshConfi
 // Enter in a money or quantity field must not authorize payment or stock movement.
 // Both explicit submit buttons remain reachable with Tab and activate with Enter.
 drawer.addEventListener('keydown',event=>{
-  if(event.key!=='Enter'||event.isComposing||!event.target.matches('#order-issue-form input,#sale-refund-form input'))return;
+  if(event.key!=='Enter'||event.isComposing||!event.target.matches('#order-issue-form input,#sale-refund-form input,#finance-reverse-form input'))return;
   event.preventDefault();
   if(!event.repeat)drawer.querySelector('button[form="'+event.target.form.id+'"]:enabled')?.focus();
 });

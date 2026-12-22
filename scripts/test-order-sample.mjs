@@ -105,8 +105,10 @@ await testPreview(async origin=>{
       assert.ok(await page.isVisible('.field-error'));
       await page.fill('[name=customer]','Сергей');
       assert.equal(await page.inputValue('[name=phone]'),'','homonyms require a specific phone');
-      const value=await page.locator('#existing-clients option').first().getAttribute('value');
-      await page.fill('[name=customer]',value);assert.ok(await page.inputValue('[name=phone]'));
+      const option=page.locator('#intake-options [role=option]').first();
+      const phone=await option.locator('small').innerText();
+      await option.click();
+      assert.equal(await page.inputValue('[name=phone]'),phone);
       await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.activeElement.name),'phone');
     }
     assert.equal(await page.locator('#intake-form [name=kit]').count(),0);

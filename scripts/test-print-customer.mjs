@@ -84,7 +84,7 @@ page.on('pageerror',error=>errors.push(error.message));
 page.setDefaultTimeout(4500);
 const active={...order,issuedAt:null,status:'repair',parts:[]};
 const workspace={...state,orders:[active],transactions:state.transactions.map(t=>({...t,at:active.createdAt}))};
-let idCalls=0,mode='real',result='ok',current=session,issued=false;
+let idCalls=0,result='ok',current=session,issued=false;
 const mime={html:'text/html',css:'text/css',js:'application/javascript',svg:'image/svg+xml',woff:'font/woff',json:'application/json'};
 await page.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url()),path=url.pathname;
@@ -118,7 +118,6 @@ await page.route('**/*',async route=>{
 await page.addInitScript(()=>{window.print=()=>window.printed=document.querySelector('#print-area').innerHTML;});
 const start=async()=>{
   await page.goto(origin+'/remobile/index.html');
-  if(mode==='demo'){await page.evaluate(()=>localStorage.setItem('remobile.mode','demo'));await page.reload();}
   await page.click('.order-link[data-id=mock]');
 };
 const preview=async kind=>{
@@ -180,9 +179,8 @@ try{
   assert.equal(idCalls,5);
   await page.setViewportSize({width:1280,height:800});
   issued=false;
-  for(const changes of [{scope:'own'},{portal:false},{role:'technician'},{}]){
+  for(const changes of [{scope:'own'},{portal:false},{role:'technician'}]){
     current={...session,...changes};
-    if(!Object.keys(changes).length)mode='demo';
     await start();
     if(current.role==='technician'){assert.equal(await page.locator('.order-doc-menu').count(),0);continue;}
     await preview('intake');

@@ -132,7 +132,7 @@ async function apply(context){
 export async function handleTransfer({db,mode,request,actor,beforeCommit}){
   const url=new URL(request.url),kind=url.searchParams.get('kind');
   if(!actor||typeof actor!=='string')return json({error:'Войдите заново.'},401);
-  if(!['demo','real'].includes(mode)||!Object.hasOwn(transfers,kind))return json({error:'Выберите базу и раздел для обмена данными.'},400);
+  if(mode!=='real'||!Object.hasOwn(transfers,kind))return json({error:'Выберите базу и раздел для обмена данными.'},400);
   const context={db,mode,actor,kind,request,url,beforeCommit};
   try{
     if(request.method==='GET'&&['/api/transfer/export','/api/transfer/template'].includes(url.pathname)){

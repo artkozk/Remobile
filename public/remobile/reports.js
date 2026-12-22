@@ -1,5 +1,6 @@
 import {countLabel} from './ui-utils.js';
 import {accountLabel,sourceLink,journal,ledgerStatus,ledgerDate} from './finance-history.js';
+import {reversible,reversalLines} from './finance-reversal.js';
 import {searchText} from './adaptive-search.js';
 import {rub,balance} from './shared.js';
 import {btn,date,e,empty,icon,options,pageHeading,search} from './ui-utils.js';
@@ -97,7 +98,66 @@ export function focusedTransactions(s,u,sales=saleNumbers(s)){
      && includesDay(period,t.day||reportDay(t.at)) && matches(t.keywords??[t.description,transactionLabel(t,sales),t.category].join(' '));
   }):[];
 }
-export const reversible=t=>Boolean(t&&!t.legacy&&!t.reversedAt&&!t.reversesId&&['transfer','expense','contribution'].includes(t.kind));
+export {reversible};
+
+export function transactionDrawer(s,u,open,frame){
+  const t=(open.legacy?u.ledger:s.transactions)?.find(item=>item.id===open.id&&Boolean(item.legacy)===Boolean(open.legacy));
+  if(!t||u.session&&!u.session.permissions?.includes('finance'))return frame('Операция недоступна','','Обновите журнал и выберите операцию ещё раз.');
+  const lines=reversalLines(s.transactions,t);
+  const deleting=open.type==='finance-reverse'&&lines.length>0;
+  const transfer=t.kind==='transfer',action=transfer?'Удалить перевод':'Удалить операцию';
+  const title=deleting?action+'?':t.reversesId?'Сторно':t.reversedAt?'Отменённая операция':t.category||'Операция';
+  const source=t.legacy?'Лайвсклад':'Remobile';
+  const label=lines.length===2?accountLabel(lines[1])+' → '+accountLabel(lines[0]):transactionLabel(t,saleNumbers(s));
+  const row=(key,value)=>value?`<div><dt>${key}</dt><dd>${e(value)}</dd></div>`:'';
+  const movement=`<section class="transaction-info">
+    <div class="tx-money"><span>${e(accountLabel(t))}</span><strong class="${t.direction==='in'?'positive':'negative'}">${t.direction==='in'?'+':'−'}${rub(t.amount)}</strong></div>
+    <dl>${row(lines.length===2?'Перевод':'Назначение',label!==title&&label)}${row('Статья',!transfer&&t.category!==title&&t.category!==label&&t.category)}
+      ${row('Документ',t.document!==label&&t.document)}${row('Получатель',t.recipient||t.employee)}
+      ${row('Касса',t.cashbox!==accountLabel(t)&&t.cashbox)}
+      ${row('Отменена',t.reversedAt&&ledgerDate({at:t.reversedAt}))}</dl>`;
+  let note='',link='',controls={};
+  if(t.legacy){
+    note='Архивная запись. Она не меняет остатки Remobile. Исправления вносят в Лайвскладе и переносят при следующей сверке.';
+    if(!u.session||u.session.permissions.includes('archive'))link=sourceLink(t,'Открыть запись в архиве');
+  }else if(t.reversedAt||t.reversesId){
+    const related=s.transactions.find(item=>!item.legacy&&(t.reversesId?item.id===t.reversesId:item.reversesId===t.id));
+    note=t.reversesId?'Эта запись компенсирует исходную операцию.':'Операция уже отменена. Её сумма компенсирована обратной записью.';
+    if(related)link=btn('transaction-detail',t.reversesId?'Открыть исходную операцию':'Показать сторно и причину',`data-id="${e(related.id)}"`,'sm action-link');
+  }else if(lines.length){
+    if(!deleting){
+      note=transfer?'Удаление отменит обе стороны перевода.':t.direction==='out'?'При удалении деньги вернутся в кассу.':'При удалении сумма будет списана из кассы.';
+      controls.footer=btn('finance-reverse',action,`data-id="${e(t.id)}"`,'tx-delete');
+    }else{
+      const changes=lines.map(line=>{
+        const before=balance(s,line.account);
+        return {key:accountLabel(line),before,after:before+(line.direction==='in'?-line.amount:line.amount)};
+      });
+      const shortfall=changes.find(change=>change.after<0);
+      link=`<h3>Остатки после отмены</h3><dl class="tx-changes">${changes.map(change=>row(e(change.key),rub(change.before)+' → '+rub(change.after))).join('')}</dl>`;
+      if(shortfall){
+        note=`Для отмены в кассе «${shortfall.key}» не хватает ${rub(-shortfall.after)}.`;
+      }else{
+        note=(transfer?'Обе стороны перевода будут отменены. ':'')+'В журнале сохранятся исходная операция, сторно и причина отмены.';
+        link+='<label class="field"><span>Причина удаления</span><input name="reason" required pattern=".*\\S.*" maxlength="240" autocomplete="off"></label>';
+        controls={form:'finance-reverse-form',submit:action,submitPrimary:false};
+      }
+    }
+  }else if(t.kind==='salary'){
+    note='Эта выплата связана с начислениями за работы. Удалять её отдельно от расчёта зарплаты нельзя.';
+    if(!u.session||u.session.permissions.includes('payroll'))link=btn('finance-section','Открыть зарплату','data-tab="payroll"','sm action-link');
+  }else if(t.kind==='opening'){
+    note='Начальный остаток зафиксирован при запуске кассы. Изменения учитывайте отдельным внесением или выдачей с указанием причины.';
+  }else{
+    link=documentLinks(s,u.session).transaction(t);
+    note=t.orderId?'Оплата и возвраты влияют на долг клиента. Для возврата откройте заказ и выберите «Возврат средств», если есть оплата.'
+      :t.saleId?'Возврат денег и товара оформляется в продаже через «Оформить возврат», если остались позиции для возврата.'
+      :t.purchaseId?'Платёж связан с расчётами поставщика. Удаление отдельно от закупки изменило бы долг.'
+      :transfer?'Не удалось сверить обе стороны перевода. Удаление заблокировано.'
+      :'Для этой операции удаление недоступно.';
+  }
+  return frame(e(title),source+' · '+ledgerDate(t),movement+'<p>'+e(note)+'</p>'+link+'</section>',controls);
+}
 
 // Group only the two actual entries of the same Remobile transfer. No inference
 // from amount or timestamp for historical entries from separate cashbooks.
@@ -109,7 +169,8 @@ function movementRows(s,u,items){
     pair[t.direction]=accountLabel(t);
     transfers.set(t.transferId,pair);
   }
-  const actionColumn=items.some(reversible);
+  const deletable=new Set(items.filter(t=>reversalLines(s.transactions,t).length));
+  const actionColumn=deletable.size>0;
   return `<div class="table-scroll movement-list journal-scroll"><table><thead><tr>
     <th>Дата</th><th>Источник</th><th>Назначение</th><th>Получатель, документ</th><th>Статья</th>
     <th>Касса</th><th class="money">Сумма</th>${actionColumn?'<th><span class="sr-only">Действия</span></th>':''}</tr></thead><tbody>
@@ -119,11 +180,12 @@ function movementRows(s,u,items){
       const text=transactionLabel(t,sales)||t.category||'Операция';
       const who=[...new Set([t.document,t.recipient,t.employee].filter(value=>value&&value!==text))].join(' · ');
       const label=t.legacy?sourceLink(t,text):links.transaction(t,route&&!t.reversesId?route:text);
-      return `<tr><td class="move-date muted">${ledgerDate(t)}</td><td class="move-source">${t.legacy?'Лайвсклад':'Remobile'}</td>
+      const detail=`data-action="transaction-detail" data-id="${e(t.id)}" data-source="${t.legacy?'legacy':'current'}"`;
+      return `<tr ${detail}><td class="move-date muted"><button type="button" class="tx-open" ${detail} aria-haspopup="dialog" aria-label="Открыть операцию ${e(text)}, ${ledgerDate(t)}, ${rub(t.amount)}">${ledgerDate(t)}</button></td><td class="move-source">${t.legacy?'Лайвсклад':'Remobile'}</td>
         <td class="move-doc">${label}${t.reversedAt?'<span class="cell-sub">Сторнировано</span>':''}${t.reversesId?`<span class="cell-sub">Сторно ${e(route)}</span>`:''}</td>
         <td class="move-who">${e(who)}</td><td class="move-category">${text===t.category?`<span class="sr-only">${e(t.category)}</span>`:e(t.category)}</td>
         <td class="move-account">${e(accountLabel(t))}</td><td class="money strong ${incoming?'positive':'negative'}">${incoming?'+':'−'}${rub(t.amount)}</td>
-        ${actionColumn?`<td class="move-action">${reversible(t)?btn('finance-reverse','Сторнировать','data-id="'+e(t.id)+'"','sm'):''}</td>`:''}</tr>`;
+        ${actionColumn?`<td class="move-action">${deletable.has(t)?btn('finance-reverse','Удалить',`data-id="${e(t.id)}" aria-haspopup="dialog" aria-label="Удалить ${e(text)}, ${rub(t.amount)}"`,'sm tx-delete'):''}</td>`:''}</tr>`;
     }).join('')}</tbody></table></div>`;
 }
 

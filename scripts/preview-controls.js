@@ -90,7 +90,7 @@ function marker(mobile){
   return button;
 }
 const sidebar=marker(false),mobile=marker(true);
-const disabled='[data-action=mode],.staff-logout,[data-action=backup],[data-action=catalog-import],[data-action=catalog-template],'+
+const disabled='.staff-logout,[data-action=backup],[data-action=catalog-import],[data-action=catalog-template],'+
   '[data-action=procurement-operator-copy],[data-action=sale-print],[data-action=print],'+
   '[data-action=purchase-checkout],[data-action=purchase-confirm],[data-action=purchase-pay],[data-action=purchase-copy],'+
   '[data-action^="export-"],[data-transfer],[data-staff],#smart48-status button,[form=settings-form],input[type=file]';

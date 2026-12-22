@@ -83,6 +83,12 @@ export function createApplication({db,origin,username,hash,secret,getOrigin=()=>
       // including backup downloads, always require the full client context.
       const user=auth.identify(request,{staticAsset:!path.startsWith('/api/')});
       if(!publicAsset&&!user)return path.startsWith('/api/')?json({error:'Войдите в рабочую платформу.',code:'sign_in_required'},401):Response.redirect(origin+(office?'/cabinet/#login':'/login'),302);
+      // A stale tab must never submit a training action to the production workspace.
+      const modes=url.searchParams.getAll('mode');
+      if(path.startsWith('/api/')&&(modes.length>1||modes.length===1&&modes[0]!=='real')){
+        const restricted=path.startsWith('/api/portal/')||path==='/api/finance/history';
+        return json({error:'Эта база недоступна. Обновите страницу для работы в Remobile.'},restricted?403:400);
+      }
       const beforeCommit=()=>{
         if(!auth.authenticated(request))throw new StaffError('Войдите в рабочую платформу.',401,'sign_in_required');
       };

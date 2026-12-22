@@ -7,10 +7,11 @@ import {handleTransfer} from '../server/transfer.mjs';
 import {loadWorkspace} from '../server/workspace.mjs';
 import {prepareRows,exportCSV} from '../server/transfer-rows.mjs';
 import {chunkSize,groupedClients} from '../public/remobile/transfer-data.js';
-import {emptyState} from '../server/domain.mjs';
+import {emptyState,demoState} from '../server/domain.mjs';
 import {paid} from '../public/remobile/shared.js';
 
 const db=openDatabase(':memory:'),origin='https://remobile.invalid',username='owner',password=randomUUID();
+const sourceDb=openDatabase(':memory:');
 const app=createApplication({db,origin,username,hash:passwordHash(password),secret:randomUUID()});
 const getState=async mode=>loadWorkspace(db,mode,false);
 const req=(url,options={})=>app(new Request(origin+url,options));
@@ -38,8 +39,25 @@ async function commit(kind,ticket,expected=200){
   return result;
 }
 try{
-  const {state:demo}=await getState('demo');
-  await getState('real');
+  const demo=demoState(),initial=await getState('real');
+  for(const mode of ['demo','real&mode=demo','demo&mode=real','']){
+    for(const path of ['workspace','backup','transfer/export?kind=clients','reports']){
+      const response=await req('/api/'+path+(path.includes('?')?'&':'?')+'mode='+mode,{headers:{cookie,origin}});
+      assert.equal(response.status,400,path);
+    }
+    const body={requestId:randomUUID(),revision:0,command:{type:'finance.deposit',payload:{account:'cash',amount:100}}};
+    const request=await req('/api/workspace?mode='+mode,{method:'POST',headers:{cookie,origin},body:JSON.stringify(body)});
+    assert.equal(request.status,400);
+    assert.match((await request.json()).error,/Обновите страницу/);
+  }
+  assert.deepEqual(await getState('real'),initial);
+  await assert.rejects(getState('demo'),/Неизвестная база/);
+  assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM remobile_workspaces").get().n,1);
+  // Round-trip via a second disposable database, never a production training mode.
+  sourceDb.sqlite.prepare('INSERT INTO remobile_workspaces(id,revision,data,updated_at) VALUES (?,?,?,?)')
+    .run('real',0,JSON.stringify(demo),new Date().toISOString());
+  const sample=async (action,kind,body)=>handleTransfer({db:sourceDb,mode:'real',actor:username,
+    request:new Request(origin+'/api/transfer/'+action+'?kind='+kind+'&mode=real',{method:body?'POST':'GET',body})});
   const source='Имя;Телефон\nИмпорт;+7 000 111-22-33';
   assert.equal((await call('export','clients',{user:''})).status,401);
   assert.equal((await call('preview','clients',{source:'https://other.invalid',body:source})).status,403);
@@ -65,19 +83,19 @@ try{
     const template=await call('template',kind);
     assert.equal(template.status,200);
     assert.equal((await template.text()).trim().split('\n').length,1);
-    const output=await call('export',kind,{mode:'demo'});
+    const output=await sample('export',kind);
     assert.equal(output.headers.get('Cache-Control'),'no-store');
     assert.match(output.headers.get('Content-Disposition'),/attachment/);
     const csv=await output.text();
     const count=Number(output.headers.get('X-Transfer-Count'));
     assert(count>0);
-    const duplicates=await preview(kind,csv,{mode:'demo'});
+    const duplicates=await (await sample('preview',kind,csv)).json();
     assert.deepEqual([duplicates.errors,duplicates.duplicates,duplicates.inserted,duplicates.ticket],[0,count,0,undefined]);
     const before=await getState('real');
     const pending=await preview(kind,csv);
     assert.equal(pending.inserted,count);
     assert.deepEqual(await getState('real'),before);
-    assert.equal((await call('apply',kind,{mode:'demo',ticket:pending.ticket})).status,409);
+    assert.equal((await call('apply',kind,{mode:'demo',ticket:pending.ticket})).status,400);
     assert.equal((await call('apply',kind==='orders'?'clients':'orders',{ticket:pending.ticket})).status,409);
     const result=await commit(kind,pending.ticket);
     assert.equal(result.revision,before.revision+1);
@@ -183,4 +201,4 @@ try{
   assert.equal(parser('externalId;name\n1;Тёзка\n2;Тёзка').summary.inserted,2);
   assert.throws(()=>parser('externalId;name\n'+Array.from({length:30001},(_,i)=>i+';A').join('\n')),/30 000/);
   console.log('Transfer OK: access, four round trips, duplicates, validation, Unicode chunks, revision and archive conflicts, transaction rollback.');
-}finally{db.close();}
+}finally{sourceDb.close();db.close();}

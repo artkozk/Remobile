@@ -1,0 +1,43 @@
+/* Client and advertising source suggestions */
+.source-entry { position: relative; display: block; min-inline-size: 0; }
+#drawer .field .source-entry input[name=advertisingSource] { inline-size: 100%; padding-inline-end: 32px; }
+.source-entry .choice-chevron { position: absolute; inset: 50% 12px auto auto; margin-block-start: -5px; pointer-events: none; }
+.source-entry [aria-expanded=true] + .choice-chevron { transform: rotate(225deg); margin-block-start: -1px; }
+.intake-options {
+  position: fixed;
+  z-index: var(--z-popup);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--s1);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-popup);
+  box-shadow: var(--floating-shadow);
+  color: var(--text);
+  font: 400 14px/19px var(--font);
+}
+.intake-options [role=option] {
+  display: flex;
+  align-items: baseline;
+  align-content: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1px var(--s2);
+  min-block-size: 35px;
+  padding: 6px var(--s2);
+  border-radius: var(--radius-status);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.intake-options small {
+  color: var(--text-secondary);
+  font: 400 13px/18px var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.intake-options [aria-selected=true] { color: var(--link); background: var(--active-bg); }
+@media (hover: hover) {
+  .intake-options [role=option]:hover { color: var(--link); background: var(--active-bg); }
+}
+@media (pointer: coarse), (max-width: 600px) {
+  .intake-options [role=option] { min-block-size: 44px; }
+}

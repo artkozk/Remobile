@@ -102,9 +102,17 @@ try{
     assert.equal((await response.json()).client,undefined);
   }
   await page.goto(origin+'/');
+  await page.evaluate(()=>localStorage.setItem('remobile.mode','demo'));
   await fill('login-form',{username,password});
   await page.click('#login-form [type=submit]');
+  await page.waitForSelector('#enter-office');
+  assert.equal(await page.locator('.app-shell').count(),0);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('remobile.mode')),'demo');
+  await page.click('#enter-office');
   await page.waitForSelector('.staff-logout');
+  assert.equal(await page.locator('[data-action=mode],.desk-demo').count(),0);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('remobile.mode')),null);
+  assert.equal(await page.locator('.desk-session [data-action=refresh]').count(),1);
   const initial=await workspace();
   assert.equal(initial.revision,0);
   for(const key of ['orders','catalog','stock','purchases','transactions','movements'])assert.deepEqual(initial.state[key],[]);

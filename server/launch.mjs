@@ -35,7 +35,7 @@ async function* exportRows(db,table,lastRowId){let after=0;while(after<lastRowId
 // Streaming keeps the archive out of a single large object/string in the Worker.
 // Table names above are constants, never request parameters.
 export async function createBackupResponse(db,mode,{now=new Date().toISOString()}={}){
-  if(!['real','demo'].includes(mode))throw new LaunchError('Неизвестная база.');
+  if(mode!=='real')throw new LaunchError('Неизвестная база.');
   if(!db)throw new LaunchError('Общая база временно недоступна.','database_unavailable');
   const row=await db.prepare('SELECT revision,data,updated_at FROM remobile_workspaces WHERE id=?').bind(mode).first();
   if(!row)throw new LaunchError('База ещё не создана. Сначала откройте её в приложении.','workspace_missing');

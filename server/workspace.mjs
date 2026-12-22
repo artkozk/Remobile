@@ -1,4 +1,4 @@
-import { emptyState, demoState, executeCommand, DomainError } from './domain.mjs';
+import { emptyState, executeCommand, DomainError } from './domain.mjs';
 import {dueFor,isClosed} from '../public/remobile/shared.js';
 import {editableLegacyOrder,hydrateLegacy} from './legacy.mjs';
 import {resolvePublicOffer,SupplierError} from './suppliers/catalog.mjs';
@@ -24,9 +24,9 @@ function workspaceChanges(before,after){
   return {values,collections};
 }
 export async function loadWorkspace(db,mode,includeLegacy=true){
-  if(!['real','demo'].includes(mode))throw new DomainError('Неизвестная база.');
+  if(mode!=='real')throw new DomainError('Неизвестная база.');
   let row=await db.prepare('SELECT revision,data FROM remobile_workspaces WHERE id=?').bind(mode).first();
-  if(!row){const state=mode==='demo'?demoState():emptyState();await db.prepare('INSERT INTO remobile_workspaces (id,revision,data,updated_at) VALUES (?,0,?,?) ON CONFLICT(id) DO NOTHING').bind(mode,JSON.stringify(state),new Date().toISOString()).run();row=await db.prepare('SELECT revision,data FROM remobile_workspaces WHERE id=?').bind(mode).first();}
+  if(!row){const state=emptyState();await db.prepare('INSERT INTO remobile_workspaces (id,revision,data,updated_at) VALUES (?,0,?,?) ON CONFLICT(id) DO NOTHING').bind(mode,JSON.stringify(state),new Date().toISOString()).run();row=await db.prepare('SELECT revision,data FROM remobile_workspaces WHERE id=?').bind(mode).first();}
   const result={revision:row.revision,state:JSON.parse(row.data)};
   return mode==='real'&&includeLegacy?hydrateLegacy(db,result,{activeOnly:includeLegacy==='active'}):result;
 }

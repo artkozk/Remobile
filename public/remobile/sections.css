@@ -45,8 +45,6 @@ html:has(#app) { scrollbar-gutter: stable; }
   .workspace-mobile-bar { position: sticky; inset-block-start: 0; block-size: 0; z-index: 7; }
   .workspace-mobile-bar .icon-button { background: var(--surface); }
   .desk-main :is(.page-heading,.orders-titlebar) { position:sticky; inset-block-start:0; z-index:5; background:var(--canvas); box-shadow:0 6px 0 var(--canvas); }
-  .desk-main:has(.desk-demo:not([hidden])) :is(.page-heading,.orders-titlebar) { position:static; }
-  .desk-main:has(.desk-demo:not([hidden])) .workspace-mobile-bar { position:relative; }
 }
 @media (max-height:480px) {
   .desk-main :is(.page-heading,.orders-titlebar),.workspace-mobile-bar { position: relative; }

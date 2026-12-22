@@ -61,8 +61,7 @@ try{
   const customer=seed.orders[i+1];
   await run('intake',async()=>{
     await click('[data-action=intake]');await fill('[name=customer]',customer.customer);
-    const choice=page.locator('#existing-clients option').first();
-    await fill('[name=customer]',await choice.getAttribute('value'));
+    await page.locator('#intake-options [role=option]').first().click();
     assert.ok(await page.inputValue('[name=phone]'));
     await fill('#intake-device',customer.device);
     await fill('[name=fault]',customer.fault);

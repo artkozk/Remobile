@@ -63,8 +63,12 @@ async function checkField(value){
   await source.waitFor();
   assert.equal(await source.inputValue(),value);
   assert.equal(await source.getAttribute('maxlength'),'80');
-  const choices=await source.evaluate(el=>Array.from(el.list.options,option=>option.value));
+  assert.equal(await source.getAttribute('list'),null);
+  await source.click();
+  const choices=await page.locator('#intake-options [role=option]').allTextContents();
   assert.deepEqual(choices,[...new Set([...sources,...(value?[value]:[])])]);
+  await source.press('Escape');
+  assert.equal(await source.getAttribute('aria-expanded'),'false');
   assert.ok(await source.evaluate(el=>el.closest('.form-grid').scrollWidth<=el.closest('.form-grid').clientWidth+1));
 }
 try{
@@ -73,6 +77,7 @@ try{
   await checkField('');
   assert.equal(await page.locator('#intake-form [name=kit]').count(),0);
   await page.fill('[name=customer]','Учебный пример');
+  await page.fill('[name=phone]','+7 (000) 111-22-33');
   await page.fill('#intake-brand','Samsung');
   await page.fill('#intake-device','Galaxy A52');
   await page.fill('[name=fault]','Не работает экран');
@@ -116,6 +121,17 @@ try{
   assert.equal((await saved('old')).advertisingSource,'','archive must not undo an explicit clear');
   await page.click('[data-action=order-edit]');
   await checkField('');
+  const customer=page.locator('#edit-order-form [name=customer]');
+  const phone=page.locator('#edit-order-form [name=phone]');
+  await customer.fill('Учебный прим');
+  assert.equal(await phone.inputValue(),'');
+  await customer.press('ArrowDown');
+  await customer.press('Enter');
+  assert.equal(await customer.inputValue(),'Учебный пример');
+  assert.equal(await phone.inputValue(),'+7 (000) 111-22-33');
+  await customer.fill(legacy.customer);
+  assert.equal(await phone.inputValue(),'');
+  await customer.press('Escape');
   await page.click('.intake-more summary');
   assert.equal(await page.inputValue('[name=kit]'),'Кабель и чехол');
   await source.fill('Вывеска');

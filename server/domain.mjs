@@ -1,4 +1,5 @@
 import {applySale,SalesError} from './sales.mjs';
+import {reversalLines} from '../public/remobile/finance-reversal.js';
 import {blockedPart,roundRepairQuote} from '../public/remobile/pricing.js';
 import { STATUS, ACTIVE, TRANSITIONS, SERVICE_TYPES, partService, partsAmount, addedWorkAmount, total, paid, dueFor, balance, available, purchaseTotal, purchasePaid, isClosed, canEditOrder, canEditOrderPrice, norm, parseCSV } from '../public/remobile/shared.js';
 import {applyPayroll,preparePayrollPayment,PayrollError} from './payroll.mjs';
@@ -324,11 +325,10 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
   }else if(type==='finance.reverse'){
     const selected=find(s.transactions,p.transactionId,'Операция');
     const reason=text(p.reason,'причина сторно',240);
-    const lines=selected.kind==='transfer'?s.transactions.filter(t=>t.transferId===selected.transferId):[selected];
-    if(!['expense','contribution','transfer'].includes(selected.kind)||lines.some(t=>t.reversedAt||t.reversesId))fail('Операция уже сторнирована или связана с другим документом.');
-    if(selected.kind==='transfer'&&(!selected.transferId||lines.length!==2||!lines.some(t=>t.direction==='in')||!lines.some(t=>t.direction==='out')))fail('Не удалось найти обе стороны перевода.');
+    const lines=reversalLines(s.transactions,selected);
+    if(!lines.length)fail('Операция уже сторнирована, связана с другим документом или не прошла сверку.');
     const transferId=selected.kind==='transfer'?id('transfer'):undefined;
-    for(const original of [...lines].sort((a,b)=>a.direction.localeCompare(b.direction))){
+    for(const original of lines){
       transaction(s,{direction:original.direction==='out'?'in':'out',kind:transferId?'transfer':'correction',originalKind:original.kind,amount:original.amount,account:original.account,transferId,category:original.category,description:`Сторно: ${reason}`,reversesId:original.id},now);
       original.reversedAt=now;
     }
