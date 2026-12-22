@@ -329,3 +329,7 @@ table :is(th.money,td.money,.numeric) { text-align: right; }
   from { opacity: 0; translate: 0 -4px; }
   to { opacity: 1; translate: 0 0; }
 }
+.device-options.device-options-above { inset-block: auto calc(100% + var(--device-label-height) + 4px); }
+@media (max-width: 680px), (pointer: coarse) {
+  #order-device-form .device-options [role=option] { min-block-size: 44px; padding-block: 12px; }
+}

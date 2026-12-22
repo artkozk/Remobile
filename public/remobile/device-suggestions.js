@@ -431,6 +431,42 @@ export function installDeviceSuggestions(getState){
     });
   }
   const listFor=input=>input&&document.getElementById(input.getAttribute('aria-controls'));
+  function placeOptions(){
+    // The price search has its own layout. Only drawers have a fixed action
+    // bar that can hide an entire list below a perfectly visible field.
+    const area=current?.closest('.drawer-content');
+    if(!area||!current.isConnected)return;
+    const list=listFor(current),box=current.getBoundingClientRect();
+    const content=area.getBoundingClientRect(),view=window.visualViewport;
+    const top=Math.max(content.top,view?.offsetTop||0);
+    const bottom=Math.min(content.bottom,view?view.offsetTop+view.height:innerHeight);
+    if(box.bottom<=top||box.top>=bottom){close();return;}
+    const fieldTop=current.closest('label')?.getBoundingClientRect().top??box.top;
+    const above=fieldTop-top-8,below=bottom-box.bottom-8;
+    list.style.maxBlockSize='';
+    const flip=below<list.offsetHeight&&above>below;
+    list.classList.toggle('device-options-above',flip);
+    list.style.setProperty('--device-label-height',(box.top-fieldTop)+'px');
+    const limit=Math.min(list.offsetHeight,Math.floor(flip?above:below));
+    if(limit<=0){close();return;}
+    // Leave complete options visible, including a model code on a second line.
+    const edge=list.offsetHeight-list.clientHeight;
+    const last=[...list.children].reverse().find(row=>row.offsetTop+row.offsetHeight+edge<=limit);
+    const height=last&&last!==list.lastElementChild?last.offsetTop+last.offsetHeight+edge:limit;
+    list.style.maxBlockSize=height+'px';
+    const selected=list.children[active];
+    if(selected){
+      const start=selected.offsetTop,end=start+selected.offsetHeight;
+      if(start<list.scrollTop)list.scrollTop=start;
+      else if(end>list.scrollTop+list.clientHeight)list.scrollTop=end-list.clientHeight;
+    }
+  }
+  document.addEventListener('scroll',event=>{
+    if(current&&event.target===current.closest('.drawer-content'))placeOptions();
+  },true);
+  window.addEventListener('resize',placeOptions);
+  window.visualViewport?.addEventListener('resize',placeOptions);
+  window.visualViewport?.addEventListener('scroll',placeOptions);
   function close(){
     const list=listFor(current);
     if(list)list.hidden=true;
@@ -467,8 +503,10 @@ export function installDeviceSuggestions(getState){
     }));
     if(canComplete(input))list.firstElementChild.setAttribute('data-tab-choice','');
     list.hidden=false;
+    list.scrollTop=0;
     input.removeAttribute('aria-activedescendant');
     input.setAttribute('aria-expanded','true');
+    placeOptions();
   }
   function canComplete(input){
     if(!edited.has(input))return false;

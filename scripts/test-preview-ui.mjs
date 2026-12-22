@@ -68,12 +68,20 @@ await testPreview(async origin=>{
     await cdp.detach();
     console.log('Order font:',typography.family,'Loaded:',typography.loaded.join(', '),'MIME checked:',...fonts.keys());
     assert.ok(typography.loaded.some(face=>typography.family.replaceAll('"','').startsWith(face.replaceAll('"',''))));
-    for(const [width,height] of [[1440,900],[1280,520],[1024,768],[768,1024],[390,844],[360,800],[320,640]]){
+    for(const [width,height] of [[1440,900],[1366,768],[1280,720],[1280,520],[1024,768],[768,1024],[390,844],[360,800],[320,640]]){
       await page.setViewportSize({width,height});
       assert.equal(await page.locator('.preview-marker:visible').count(),1,'Preview indicator at '+width);
+      // Check before clicking. Playwright can scroll a clipped desktop button into view.
+      const reachable=await page.locator('.preview-marker:visible').evaluate(button=>{
+        const rect=button.getBoundingClientRect(),sidebar=button.closest('.desk-sidebar')?.getBoundingClientRect();
+        return rect.left>=(sidebar?.left??0)&&rect.right<=(sidebar?.right??innerWidth)&&rect.bottom<=innerHeight&&
+          button.scrollWidth<=button.clientWidth+1&&button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+      });
+      assert.ok(reachable,'Clipped preview role control at '+width+'x'+height);
       if(process.env.PREVIEW_VISUAL){
         await mkdir(process.env.PREVIEW_VISUAL,{recursive:true});
-        await page.screenshot({path:join(process.env.PREVIEW_VISUAL,'preview-'+width+'.png')});
+        const label=width===1280&&height===720?'1280x720':String(width);
+        await page.screenshot({path:join(process.env.PREVIEW_VISUAL,'preview-'+label+'.png'),animations:'disabled'});
       }
       await marker();
       await page.waitForSelector('#preview-controls[open]');

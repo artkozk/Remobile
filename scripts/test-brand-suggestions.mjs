@@ -110,6 +110,39 @@ const mime={html:'text/html',css:'text/css',js:'text/javascript',json:'applicati
 const session=userSession({id:'intake',name:'Приёмщик',role:'manager',scope:'all'},{masters:()=>[]});
 const output=process.env.REMOBILE_PHONE_SCREENSHOTS;
 if(output)await mkdir(output,{recursive:true});
+async function checkDrawerOptions(page,model,chosen){
+  const check=async above=>{
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const box=await model.evaluate(input=>{
+      const list=document.getElementById(input.getAttribute('aria-controls'));
+      const menu=list.getBoundingClientRect(),field=input.closest('label').getBoundingClientRect();
+      const area=input.closest('.drawer-content').getBoundingClientRect();
+      const rows=[...list.children].filter(row=>row.offsetTop<list.clientHeight);
+      return {
+        above:menu.bottom<=field.top,below:menu.top>=field.bottom,
+        fits:menu.top>=area.top&&menu.bottom<=area.bottom&&Math.abs(menu.width-input.offsetWidth)<1,
+        full:rows.length>0&&rows.every(row=>row.offsetHeight>=44&&row.offsetTop+row.offsetHeight<=list.clientHeight),
+      };
+    });
+    assert.ok(box.fits&&box.full&&(above?box.above:box.below),JSON.stringify({size:page.viewportSize(),box}));
+    const bounds=await chosen.boundingBox();
+    const point=[bounds.x+bounds.width/2,bounds.y+bounds.height/2];
+    assert.ok(await chosen.evaluate((row,p)=>row.contains(document.elementFromPoint(...p)),point));
+    return point;
+  };
+  for(const [width,height] of [[390,844],[375,667],[320,640]]){
+    await page.setViewportSize({width,height});
+    await check(true);
+    if(output)await page.screenshot({path:join(output,'models-'+width+'.png')});
+  }
+  // Moving the input towards the top must move the same open list below it.
+  await model.evaluate(input=>{input.closest('.drawer-content').scrollTop=360;});
+  await check(false);
+  await model.evaluate(input=>{input.closest('.drawer-content').scrollTop=0;});
+  // Use screen coordinates. Locator.tap() would scroll hidden options into view.
+  const [x,y]=await check(true);
+  await page.touchscreen.tap(x,y);
+}
 async function open(browser,width){
   const mobile=width<600;
   const page=await browser.newPage({viewport:{width,height:mobile?760:900},isMobile:mobile,
@@ -279,16 +312,27 @@ async function open(browser,width){
     await model.fill('sm-a52');
     const chosen=options.filter({hasText:'SM-A525F'}).first();
     await chosen.waitFor();
-    await chosen.scrollIntoViewIfNeeded();
-    const box=await chosen.boundingBox();
-    assert.ok(box.x>=0&&box.x+box.width<=width&&box.height>=44);
-    await chosen.tap();
+    await checkDrawerOptions(page,model,chosen);
     assert.equal(await model.inputValue(),'Galaxy A52 4G (SM-A525F)');
+    await page.setViewportSize({width,height:760});
     await page.locator('#intake-device-type + .choice-trigger').tap();
     await page.locator('.choice-menu [role=option]').filter({hasText:'Другое'}).tap();
     await model.fill('SM-X710');
     await model.press('Tab');
     assert.equal(await type.inputValue(),'Другое');
+    await field('customer').fill('Учебный клиент');
+    await field('fault').fill('Проверка');
+    await page.locator('[form=intake-form]').tap();
+    await page.locator('#order-tab-info').tap();
+    await page.locator('[data-action=order-device-edit]').tap();
+    await page.setViewportSize({width:320,height:640});
+    const edit=page.locator('#order-device-form [name=device]');
+    await edit.fill('SM-A52');
+    const item=options.filter({hasText:'SM-A525F'}).first();
+    const bounds=await item.boundingBox();
+    assert.ok(bounds.height>=44);
+    await page.touchscreen.tap(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+    assert.equal(await edit.inputValue(),'Galaxy A52 4G (SM-A525F)');
   }
   await page.close();
 }
@@ -298,7 +342,7 @@ try{
   await open(browser,1366);
   await open(browser,390);
   assert.deepEqual(errors,[]);
-  console.log('Brand and model suggestions passed:',size,'indexed codes, 1366px keyboard, 390px touch.');
+  console.log('Brand and model suggestions passed:',size,'indexed codes, 1366px keyboard, 390/375/320px touch and drawer bounds.');
 }finally{
   await browser.close();
   if(errors.length)console.error(errors);
