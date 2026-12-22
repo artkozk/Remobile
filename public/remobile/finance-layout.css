@@ -487,3 +487,15 @@
   #workspace-view .payroll-summary .summary-row:not(.total) { border-block-start:1px solid var(--line-finance); }
   #workspace-view .payroll-summary:has(.payroll-totals-toggle:not([open])) :is(.summary-row:not(.total),.analytics-note span,.analytics-note:not(.payroll-alert)) { display:none; }
 }
+
+
+/* On touch screens leave the full search cue visible next to the action.
+   At narrow widths the control gets its own row, without a keyboard hint. */
+@media (max-width:760px) {
+  #workspace-view :is(.payroll-layout,.journal-filters) .search-field kbd { display:none; }
+  #workspace-view :is(.payroll-layout,.journal-filters) .search-field #main-search { padding-inline-end:7px; }
+}
+@media (max-width:384px) {
+  #workspace-view .payroll-layout > .table-toolbar { display:flex; flex-wrap:wrap; gap:8px; }
+  #workspace-view .payroll-layout > .table-toolbar .search-field { flex-basis:100%; min-inline-size:0; max-inline-size:none; }
+}

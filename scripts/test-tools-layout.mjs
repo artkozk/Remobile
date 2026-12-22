@@ -19,6 +19,9 @@ const users=['owner','manager','technician','admin'].map((role,i)=>({id:role,use
 const history=Array.from({length:5},(_,i)=>({actor:'Анна Примерова',at,action:['register','disable','revoke','update','create'][i],username:users[2].username,role:'technician',scope:'own'}));
 const invitations=[{id:'sample',name:'Тестовый сотрудник',role:'technician',scope:'own',expiresAt:at}];
 const errors=[],calls=[],measured=[];
+let simulateConflict=true;
+let completePost;
+const savedResponse=new Promise(resolve=>{completePost=resolve;});
 const mime={html:'text/html',css:'text/css',js:'application/javascript',json:'application/json',svg:'image/svg+xml',woff2:'font/woff2',woff:'font/woff'};
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
 try{
@@ -36,7 +39,14 @@ try{
       if(p==='/api/workspace'&&req.method()==='POST'){
         const {command}=req.postDataJSON();
         assert.equal(command.type,'settings.save');
+        if(simulateConflict){
+          simulateConflict=false;
+          state.settings.city='Новый город';
+          state.settings.name='Другая правка';
+          return route.fulfill({status:409,json:workspaceResponse({state:structuredClone(state),revision:2},session,false)});
+        }
         calls.push(command.type);
+        await savedResponse;
         Object.assign(state,executeCommand(state,command,'Учебный сотрудник',at).state);
         return route.fulfill({json:workspaceResponse({state:structuredClone(state),revision:2},session,false)});
       }
@@ -120,6 +130,11 @@ try{
   }));
   assert.deepEqual(calls,[]);
   await measure('warranty');
+  let warned=false;
+  page.once('dialog',async d=>{warned=d.message().includes('несохранённые');await d.dismiss();});
+  await click('.sidebar .desk-nav-item[data-page=orders]');
+  assert.ok(warned);
+  assert.equal(await page.inputValue('#settings-form [name=warrantyText]'),'45 календарных дней');
   await click('.sample-expand');
   await click('#settings-sample [data-sample=act]');
   assert.ok(await page.locator('#settings-sample .order-print-act').isVisible());
@@ -138,6 +153,38 @@ try{
   }
   await click('#settings-sample [data-sample=warranty]');
   await page.waitForSelector('#settings-sample .order-print-warranty');
+  const warranty='#settings-form [name=warrantyTerms]';
+  const original=await page.inputValue(warranty);
+  await click('[data-show-terms]');
+  const terms=await page.innerText('#settings-sample .receipt-terms');
+  assert.match(terms,/1\. Гарантийный ремонт[\s\S]*6\. Устройство \(изделия\)/);
+  assert.equal(await page.inputValue(warranty),original);
+  await measure('paper');
+  await click('#settings-sample [data-sample=act]');
+  assert.ok(await page.locator('[data-use-terms]').isHidden());
+  await click('#settings-sample [data-sample=warranty]');
+  assert.equal(await page.innerText('#settings-sample .receipt-terms'),original);
+  await click('[data-show-terms]');
+  await page.evaluate(()=>{window.print=()=>window.proofPrints=(window.proofPrints||0)+1;});
+  await click('[data-print-sample]');
+  assert.equal(await page.evaluate(()=>window.proofPrints),1);
+  assert.match(await page.textContent('#print-area'),/ОБРАЗЕЦ/);
+  assert.equal((await page.textContent('#print-area .receipt-terms')).replace(/\s/g,''),terms.replace(/\s/g,''));
+  if(directory)await page.pdf({path:join(directory,'proof.pdf'),format:'A4',preferCSSPageSize:true});
+  await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+  assert.equal(await page.locator('#print-area > *').count(),0);
+  assert.equal(await page.inputValue(warranty),original);
+  await page.setViewportSize({width:390,height:844});
+  await click('.sample-mobile');
+  await click('[data-show-terms]');
+  page.once('dialog',d=>d.dismiss());
+  await click('[data-use-terms]');
+  assert.equal(await page.inputValue(warranty),original);
+  page.once('dialog',d=>d.accept());
+  await click('[data-use-terms]');
+  assert.match(await page.inputValue(warranty),/6\. Устройство/);
+  assert.deepEqual(calls,[]);
+  await click('.sample-mobile');
   await click('#settings-sample [data-close-sample]');
   await focused('.sample-mobile');
   await page.setViewportSize({width:1366,height:768});
@@ -220,10 +267,26 @@ try{
   await page.fill('#settings-form [name=defaultLabor]','1276.34');
   assert.deepEqual(calls,['/api/transfer/preview']);
   await click('#settings-form button[type=submit]');
+  await page.waitForSelector('#settings-form [data-concurrent]');
+  assert.equal(await page.inputValue('#settings-form [name=city]'),'Новый город');
+  assert.equal(await page.inputValue('#settings-form [name=name]'),'Тест правок');
+  assert.equal(await page.inputValue('#settings-form [name=defaultLabor]'),'1276.34');
+  page.once('dialog',d=>d.dismiss());
+  await click('#settings-form button[type=submit]');
+  assert.deepEqual(calls,['/api/transfer/preview']);
+  page.once('dialog',d=>d.accept());
+  await click('#settings-form button[type=submit]');
+  await page.waitForSelector('#settings-form textarea[name=warrantyTerms][readonly]');
+  assert.ok(await page.locator('[data-use-terms]').isDisabled());
+  assert.ok(await page.locator('#settings-form [name=name]').evaluate(el=>el.readOnly));
+  completePost();
   await page.locator('.settings-dirty').waitFor({state:'hidden'});
+  assert.ok(await page.locator(warranty).isEditable());
   assert.equal(state.settings.defaultLabor,127634);
   assert.equal(state.settings.name,'Тест правок');
   assert.equal(state.settings.warrantyText,'45 календарных дней');
+  assert.equal(state.settings.city,'Новый город');
+  assert.match(state.settings.warrantyTerms,/6\. Устройство/);
   assert.equal(state.orders.length+state.transactions.length,0);
   await click('.sidebar [data-action=activity]');
   assert.match(await page.locator('#drawer .timeline-item time').first().textContent(),/2026/);

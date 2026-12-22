@@ -72,6 +72,14 @@ try{
         const box=q=>document.querySelector(q)?.getBoundingClientRect();
         const head=box('#workspace-view h1');
         const rect=box('#workspace-view');
+        const search=document.querySelector(':is(.payroll-layout,.journal-filters) #main-search');
+        if(search){
+          const style=getComputedStyle(search),ctx=document.createElement('canvas').getContext('2d');
+          ctx.font=style.fontSize+' '+style.fontFamily;
+          const space=search.getBoundingClientRect().width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)
+            -parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth);
+          if(ctx.measureText(search.placeholder).width>space+1)throw Error('Search prompt clipped at '+innerWidth+' / '+space+': '+search.placeholder);
+        }
         const nav=box('.desk-navigation');
         const selected=['page','true'].flatMap(state=>[...document.querySelectorAll('.desk-navigation [aria-current="'+state+'"]')])
           .map(el=>el.getBoundingClientRect()).find(r=>r.height>0);
@@ -91,7 +99,7 @@ try{
       const head=Math.max(...result.heading.map((x,i)=>Math.abs(x-start.heading[i])));
       if(delta>1||head>1||result.extra>1||result.navCount!==start.navCount||!mobile&&result.cut>1)
         issues.push({tag,key,delta,head,extra:result.extra,cut:result.cut});
-      if(path&&(!count||['overview','transactions'].includes(key)||[1280,390].includes(width)&&height>520))
+      if(path&&(!count||['overview','transactions'].includes(key)||[1280,390,320].includes(width)&&height>520))
         await page.screenshot({path:join(path,tag+'-'+key+'.png'),animations:'disabled'});
       if(key==='orders')await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
       count++;

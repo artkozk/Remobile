@@ -1,6 +1,6 @@
 import {previewFile,readPriceFile} from './catalog-file.js';
 import {orderReturn,noteDrafts} from './order-return.js';
-import {guardEditor} from './form-exit.js';
+import {guardEditor,guardSettings} from './form-exit.js';
 import {apiFetch} from './http-client.js';
 import {issueForm,refreshIssue} from './issue.js';
 import {mountSmart48} from './smart48-status.js';
@@ -69,6 +69,7 @@ let state=null,revision=0,busy=false,loadError='',ui={page:'orders',status:'repa
 installIntakeValidation(drawer);
 const drafts=noteDrafts(drawer);
 const guard=guardEditor(dialog);
+const settingsGuard=guardSettings(root);
 const navigation=orderReturn({root,dialog,show,close,canLeave:()=>!busy&&guard.allow()});
 function userPreferences(){
   const key=[mode,ui.session?.id,ui.session?.role,ui.session?.scope].join('.');
@@ -214,8 +215,9 @@ async function loadLedger(){
     }
   }
 }
-function render(preserve=false){
+function render(preserve=false,settingsSaved=false){
   if(!state)return;
+  const previousPrincipal=ui.preferenceKey;
   userPreferences();
   if(!canPage(ui.session,ui.page))ui.page='orders';
   ui.mode=mode;hideStageMenu();closeChoices();
@@ -223,6 +225,8 @@ function render(preserve=false){
   const focused=document.activeElement,focusId=preserve?focused?.id:'';
   const selection=focusId&&typeof focused.selectionStart==='number'?[focused.selectionStart,focused.selectionEnd]:null;
   const same=renderedPage===ui.page;
+  const restoreSettings=same&&ui.page==='settings'&&!settingsSaved&&previousPrincipal===ui.preferenceKey
+    ?settingsGuard.remember():null;
   const table=same?stableScroll(root.querySelector('.table-scroll')):null;
   const y=window.scrollY;
   if(!root.querySelector('.app-shell'))root.innerHTML=layout();
@@ -236,6 +240,7 @@ function render(preserve=false){
   }});
   mountSmart48(view,ui.session,mode);
   if(ui.page==='settings')syncSettings(view,ui);
+  restoreSettings?.();
   prepareTables(view);
   enhanceChoices(view);
   renderedPage=ui.page;
@@ -375,7 +380,15 @@ function show(config){
     }
   }
   navigation.enter(config,open);
+  const switching=dialog.open;
   open=config;renderDrawer();if(!dialog.open)dialog.showModal();
+  // showModal handles the first entry. A nested view replaces the focused
+  // node, so announce the new title before the first control, never Submit.
+  if(switching&&!drawer.contains(document.activeElement)){
+    const title=drawer.querySelector('.drawer-header h2')||drawer.querySelector('h2');
+    if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
+    else drawer.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+  }
   if(config.type==='intake')drawer.querySelector('[name="customer"]')?.focus({preventScroll:true});
   if(config.type==='picker'&&mode==='real'){
     const order=state.orders.find(item=>item.id===config.id);
@@ -492,8 +505,13 @@ async function mutate(type,payload,success){
   busy=true;
   const body=JSON.stringify({revision,requestId:crypto.randomUUID(),command:{type,payload}});
   const submitters=[...document.querySelectorAll('#drawer button[type=submit]:enabled')];
+  // A second edit during the POST would otherwise disappear on success.
+  // Readonly keeps original values in FormData for a possible 409.
+  const locked=type==='settings.save'?[...root.querySelectorAll('#settings-form :is(input,textarea):not([readonly])')]:[];
+  for(const field of locked)field.readOnly=true;
   const settingsSubmit=document.activeElement?.closest?.('#settings-form button[type=submit],#opening-balance-form button[type=submit]');
-  if(settingsSubmit)submitters.push(settingsSubmit);
+  if(locked.length)submitters.push(...root.querySelectorAll('#settings-form button[type=submit], [data-use-terms]'));
+  else if(settingsSubmit)submitters.push(settingsSubmit);
   for(const button of submitters){button.disabled=true;button.setAttribute('aria-busy','true');}
   try{
     const d=await api({method:'POST',headers:{'Content-Type':'application/json'},body},'&view=changes');
@@ -502,7 +520,7 @@ async function mutate(type,payload,success){
       revision=d.revision;
       if(d.state)ui.archiveReady=true;
     }
-    render(true);
+    render(true,type==='settings.save');
     if(ui.page==='reports')void refreshReport();
     if(ui.page==='overview')void refreshOverview();
     const moved=ui.page==='orders'&&payload?.orderId&&['order.status','order.issue','order.returnUnrepaired'].includes(type)&&
@@ -512,12 +530,14 @@ async function mutate(type,payload,success){
   }catch(error){
     if(error instanceof TypeError&&/fetch|network/i.test(error.message)){
       error=new Error('Нет связи. Сохранение не подтверждено. '+(type==='finance.opening'?
-        'Обновите страницу и проверьте остаток выбранной кассы перед повтором.':'Проверьте историю заказа перед повтором.'));
+        'Обновите страницу и проверьте остаток выбранной кассы перед повтором.':
+        type==='settings.save'?'Черновик доступен. Проверьте настройки после восстановления связи.':'Проверьте историю заказа перед повтором.'));
     }
     if(open?.reviewRevision!==undefined&&open.reviewRevision!==revision)renderDrawer();
     showMutationError(error,type);return null;
   }finally{
     busy=false;
+    for(const field of locked)field.readOnly=false;
     for(const button of submitters){button.disabled=false;button.removeAttribute('aria-busy');}
     refreshConfirmation();
   }
@@ -593,6 +613,7 @@ function applyPreset(action,id){
   }
 }
 async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=attrs(el);if(busy)return;
+  if(ui.page==='settings'&&(a==='nav'&&el.dataset.page!=='settings'||a==='finance-section')&&!settingsGuard.allow())return;
   if(['close','order-device-cancel','order'].includes(a)&&dialog.open&&!guard.allow())return;
   if(a==='intake-part-choose'){
     chooseIntakePart(el.closest('form'),id);
@@ -717,7 +738,12 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
     row?.scrollIntoView({block:'center'});
   }
   else if(a==='status-filter')selectOrderTab(el);else if(a==='view'){ui.view=el.dataset.view;render();}else if(a==='stock-tab'){ui.stockTab=el.dataset.tab;render();}else if(a==='purchase-filter'){ui.purchaseStatus=el.dataset.status;render();}
-  else if(a==='order-tab'&&open?.type==='order'&&open.tab!==el.dataset.tab){open.tab=el.dataset.tab;open.editingDevice=false;renderDrawer();}
+  else if(a==='order-tab'&&open?.type==='order'&&open.tab!==el.dataset.tab){
+    open.tab=el.dataset.tab;
+    open.editingDevice=false;
+    renderDrawer();
+    drawer.querySelector('.order-card-tabs [aria-selected=true]')?.focus({preventScroll:true});
+  }
   else if((a==='order-device-edit'||a==='order-device-cancel')&&open?.type==='order')toggleDeviceEditor(a==='order-device-edit');
   else if(a==='order-delete')show({type:'order-delete',id});
   else if(a==='order-reopen')show({type:a,id});
@@ -1038,7 +1064,7 @@ async function submit(form){
     result=await mutate('catalog.import',{csv:d.csv},'Прайс проверен и загружен');
     if(result){ui.q='';ui.fileQuery='';ui.filePage=0;close();render();const prices=root.querySelector('#catalog-ledger')?.closest('details');if(prices)prices.open=true;}
   }
-  else if(form.id==='settings-form')await mutate('settings.save',{...d,defaultLabor:amount(d.defaultLabor)},'Настройки сохранены');
+  else if(form.id==='settings-form'&&settingsGuard.canSave())await mutate('settings.save',{...d,defaultLabor:amount(d.defaultLabor)},'Настройки сохранены');
 }
 for(const event of ['input','change'])root.addEventListener(event,({target})=>{
   if(target.form?.id==='opening-balance-form'&&['account','amount'].includes(target.name))updateOpeningPreview(target.form);

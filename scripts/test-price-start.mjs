@@ -13,7 +13,7 @@ state.orders=['approval','ready','issued'].map((status,i)=>({
   device:'Тестовый телефон',deviceType:'Смартфон',fault:'Нет изображения',master:'Мастер',
   parts:[],workLines:[],notes:[],agreedKopeks:350000,priceConfirmed:true,importedPaidKopeks:i===2?350000:40000,
 }));
-state.stock=Array.from({length:10},(_,i)=>({id:'s'+i,sku:'SAMPLE-'+i,model:'',name:'Дисплей Samsung Galaxy A52 OLED '+i+' '+('Я'.repeat(43)),quantity:i===0?1:3,unitCost:38200,minStock:0,saleKopeks:i===2?0:89500}));
+state.stock=Array.from({length:10},(_,i)=>({id:'s'+i,sku:'SAMPLE-'+i,model:'',name:'Дисплей Samsung Galaxy A52 OLED '+i+' '+('Я'.repeat(43)),quantity:i===0?1:3,unitCost:38200,minStock:0,saleKopeks:i===2?0:i===3?null:89500}));
 state.orders[0].parts=[{stockId:'s0',status:'reserved',quantity:1}];
 const errors=[],suppliers=[];
 const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
@@ -48,7 +48,8 @@ try{
     await page.locator('.price-example[data-id=s1]').waitFor();
     assert.equal(await page.locator('.price-stock button.price-example').count(),6);
     assert.equal(await page.locator('.price-example[data-id=s0]').count(),0);
-    assert.match(await page.innerText('.price-example[data-id=s2]'),/Нет цены/);
+    assert.match(await page.innerText('.price-example[data-id=s2] strong'),/^0\s*₽$/);
+    assert.equal(await page.innerText('.price-example[data-id=s3] strong'),'Нет цены');
     assert.match(await page.innerText('.price-example[data-id=s1]'),/895/);
     assert.equal(await page.locator('[data-action=catalog-import]').count(),role==='owner'?1:0);
     assert.equal(await page.locator('[data-action=catalog-import] .no-file-prices').count(),role==='owner'?1:0);

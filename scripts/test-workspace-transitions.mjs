@@ -43,7 +43,10 @@ try {
     await page.click('[data-settings-tab=staff]');
     await page.click('[data-settings-tab=service]');
     assert.equal(await page.inputValue('#settings-form [name=name]'),'Тестовый сервис, временное имя');
+    let confirmed=false;
+    page.once('dialog',async dialog=>{confirmed=dialog.message().includes('несохранённые');await dialog.accept();});
     await nav('parts');
+    assert.ok(confirmed);
     await page.click('[data-action=quote-model]');
     await page.waitForSelector('#parts-model .quote-row');
     assert.notEqual(await page.locator('#main-search').getAttribute('aria-expanded'),'true');

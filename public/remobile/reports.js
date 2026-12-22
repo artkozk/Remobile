@@ -294,7 +294,7 @@ export function financeView(s,u){
       <div class="period-scope"><h2 id="journal-period-label">Итоги Remobile${rangeLabel?' · '+e(rangeLabel):''}</h2>${periodControls(u,'finance')}</div>
       ${summary}
     </section>
-    <div class="table-toolbar journal-filters">${search(u.q,'Документ, получатель или статья')}
+    <div class="table-toolbar journal-filters">${search(u.q,'Документ, имя, статья')}
       <input class="sr-only" type="checkbox" id="toggle-journal" aria-controls="journal-more"><label class="btn" for="toggle-journal">Фильтры</label>
       <div id="journal-more">
       ${u.ledger?.length?`<select id="finance-source" aria-label="Источник">${options(sources,u.financeSource||'')}</select>`:''}

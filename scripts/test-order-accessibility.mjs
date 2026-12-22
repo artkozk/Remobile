@@ -54,6 +54,15 @@ await testPreview(async origin=>{
     await page.keyboard.type('zznone');await page.waitForSelector('.empty');
     await page.fill('#main-search','12560');await exact().waitFor();
     await exact().focus();await page.keyboard.press('Enter');await page.waitForSelector('#note-form');await overflow();
+    await page.focus('#order-tab-info');
+    await page.keyboard.press('Enter');
+    assert.ok(await page.locator('#order-tab-info[aria-selected=true]:focus').count());
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await page.locator('#order-tab-items[aria-selected=true]:focus').count());
+    await page.click('#drawer [data-action=issue]');
+    assert.ok(await page.locator('#drawer h2:focus').count(),width+' issue title');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement.closest('dialog')?.id),'drawer');
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>document.activeElement?.classList.contains('order-link'));
     await page.click('[data-action=intake]');await page.waitForSelector('#intake-form');

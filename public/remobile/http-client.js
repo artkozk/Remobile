@@ -19,6 +19,7 @@ let leaving=false;
 function returnToLogin(){
   if(!leaving&&location.pathname!=='/login'){
     leaving=true;
+    window.dispatchEvent(new Event('remobile-session-ended'));
     location.replace(/^\/office\/?$/.test(location.pathname)?'/cabinet/#login':'/login');
   }
 }

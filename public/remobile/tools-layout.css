@@ -124,7 +124,16 @@
   border: 1px solid var(--tools-rule); border-radius: 10px; background: white; color: var(--tools-text);
 }
 .management-settings #settings-sample[open] { display: flex; flex-direction: column; }
-.management-settings #settings-sample .sample-paper { max-block-size: none; }
+.management-settings #settings-sample .sample-paper { max-block-size: none; min-block-size: min(32dvh,180px); }
+.management-settings #settings-sample .sample-footer { margin-block-start: 10px; }
+.management-settings #settings-sample .sample-footer .settings-note { margin: 0 0 8px; }
+.management-settings #settings-sample .sample-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.management-settings #settings-sample .sample-actions [hidden] { display: none; }
+.management-settings #settings-sample [data-print-sample] { margin-inline-start: auto; }
+@media (max-width: 660px) {
+  #workspace-view .management-settings #settings-sample .sample-actions .btn { flex: 1 1 auto; min-block-size: 44px; margin: 0; }
+  #workspace-view .management-settings #settings-sample .sample-actions [data-show-terms] { flex-basis: 100%; }
+}
 .management-settings #settings-sample .settings-note { max-inline-size: none; }
 @container sample (max-width: 550px) {
   .sample-paper .receipt .receipt-head { grid-template-columns: minmax(0,1fr); gap: 8px; }

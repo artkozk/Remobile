@@ -8,7 +8,7 @@ import {modelCatalog} from './repair-flow.js';
 import {payrollView} from './payroll.js';
 import {purchasesView} from './purchases-ui.js';
 import {launchSection} from './launch.js';
-import {printMarkup,printSettings} from './print.js';
+import {printHtml,printMarkup,printSettings} from './print.js';
 import {adaptiveMatch,searchText} from './adaptive-search.js';
 import {archiveView} from './legacy-ui.js';
 import {ordersView,filteredOrders} from './orders-list.js';
@@ -112,7 +112,7 @@ function priceStart(s,u,imported){
     if(free>0)sample.push(`<button type="button" class="price-example" data-action="stock-detail" data-id="${e(p.id)}">
       <span>${e(p.name)}<small>${e(p.sku||'Без артикула')}</small></span><span class="price-code">${e(p.sku||'—')}</span>
       <span class="price-location">${e(p.location||'—')}</span><span>${free} шт.</span>
-      <strong>${Number.isSafeInteger(p.saleKopeks)&&p.saleKopeks>0?rub(p.saleKopeks):'Нет цены'}</strong></button>`);
+      <strong>${Number.isSafeInteger(p.saleKopeks)&&p.saleKopeks>=0?rub(p.saleKopeks):'Нет цены'}</strong></button>`);
     if(sample.length===6)break;
   }
   return `<div class="quote-start">
@@ -189,6 +189,19 @@ function integrations(session,mode){
     </div></aside>`:''}`;
 }
 
+// Verbatim text from the workshop's paper form. It can be inspected on a
+// fictional repair. Never set terms or certify a device on behalf of staff.
+const workshopTerms=`1. Гарантийный ремонт распространяется только на неисправности, возникшие в результате произведённого ремонта.
+2. Гарантия устанавливается на каждый товар или услугу отдельно.
+3. Гарантийный ремонт не распространяется на аксессуары поставляемые с оборудованием.
+4. Сервисный центр может отказать в гарантийном ремонте в следующих случаях:
+    • использования оборудования вместе с аксессуарами, не одобренных предприятием изготовителя;
+    • повреждений вызванных нарушением условий эксплуатации и хранения;
+    • несанкционированного вмешательства;
+    • наличия механических, химических или тепловых воздействий;
+    • стихийными бедствиями, водой;
+5. Данные услуги по желанию клиента могут быть выполнены за отдельную плату
+6. Устройство (изделия) проверено во всех режимах.`;
 const sampleTitles={intake:'Квитанция',warranty:'Гарантия',act:'Акт',settlement:'Расчёт',refusal:'Отказ'};
 function samplePicker(){
   return `<div class="sample-picker" role="group" aria-label="Вид образца">
@@ -241,18 +254,26 @@ function serviceSettings(cfg,showStaff){
         <button type="button" class="btn" data-close-sample autofocus aria-label="Закрыть образец">${icon('close')}</button>
       </div>
       <div class="sample-paper" tabindex="0" role="region" aria-label="Образец документа"></div>
-      <p class="settings-note">Образец для проверки. Изменения сохраняются только кнопкой «Сохранить настройки».</p>
+      <div class="sample-footer">
+        <p class="settings-note" role="status" data-proof-note>Образец с вымышленным заказом. Настройки не изменятся.</p>
+        <div class="sample-actions">
+          <button type="button" class="btn" hidden data-show-terms>Условия с бумажного талона</button>
+          <button type="button" class="btn" hidden data-use-terms>Вставить в форму</button>
+          <button type="button" class="btn primary" data-print-sample>Печать образца</button>
+        </div>
+      </div>
     </dialog>
   </div>`;
 }
 
 // Preview a new order only. Reading a live order would expose customer details
 // and could show its historical document snapshot instead of the form's draft.
-function renderSample(form,kind,mode){
+function renderSample(form,kind,mode,paper=false){
   const values=Object.fromEntries(new FormData(form));
   const price=Math.round(Number(values.defaultLabor)*100);
   const laborKopeks=Number.isSafeInteger(price+170000)&&price>=0?price:0;
   const settings={...values,defaultLabor:laborKopeks};
+  if(kind==='warranty'&&paper)settings.warrantyTerms=workshopTerms;
   const printed=printSettings(settings,mode);
   const defaults=printed!==settings;
   for(const name of ['address','phone'])form.elements.namedItem(name).placeholder=defaults?printed[name]:'';
@@ -283,14 +304,17 @@ function bindSamples(settings,mode){
   const inline=settings.querySelector('.sample-aside .sample-paper'),full=dialog.querySelector('.sample-paper');
   const pristine=new URLSearchParams(new FormData(form)).toString();
   const dirty=form.querySelector('.settings-dirty');
-  let kind='intake';
+  const toggle=dialog.querySelector('[data-show-terms]'),apply=dialog.querySelector('[data-use-terms]');
+  const note=dialog.querySelector('[data-proof-note]');
+  let kind='intake',paper=false;
   function paint(next=kind){
     const changed=kind!==next;
     kind=next;
     for(const button of settings.querySelectorAll('[data-sample]')){
       button.setAttribute('aria-pressed',String(button.dataset.sample===kind));
     }
-    inline.innerHTML=renderSample(form,kind,mode);
+    if(changed)paper=false;
+    inline.innerHTML=renderSample(form,kind,mode,paper);
     const table=inline.querySelector('.receipt-table');
     if(table?.tHead&&table.tBodies[0]){
       const labels=Array.from(table.tHead.rows[0].cells,cell=>cell.textContent.replace(', ₽',''));
@@ -298,17 +322,54 @@ function bindSamples(settings,mode){
         if(row.cells[index])row.cells[index].dataset.caption=labels[index];
       }
     }
+    toggle.hidden=kind!=='warranty';
+    apply.hidden=!paper;
+    toggle.textContent=paper?'Вернуться к моему тексту':'Условия с бумажного талона';
+    note.textContent=paper?'На образце шесть пунктов, включая проверку во всех режимах. Перед сохранением сверьте их с практикой сервиса.'
+      :'Пробная печать вымышленного заказа. Настройки не изменятся.';
     if(dialog.open)full.innerHTML=inline.innerHTML;
     if(changed)inline.scrollTop=full.scrollTop=0;
   }
+  toggle.onclick=()=>{
+    paper=!paper;
+    paint();
+    full.querySelector('.receipt-terms')?.scrollIntoView({block:'nearest'});
+  };
+  apply.onclick=()=>{
+    if(!paper||kind!=='warranty')return;
+    const field=form.elements.namedItem('warrantyTerms');
+    if(field.value.trim()&&field.value!==workshopTerms&&!window.confirm('Заменить введённый текст гарантии? Изменения попадут в документы только после сохранения настроек.'))return;
+    dialog.close();
+    paper=false;
+    field.value=workshopTerms;
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+    field.focus();
+    field.setSelectionRange(0,0);
+    field.scrollTop=0;
+  };
+  dialog.querySelector('[data-print-sample]').onclick=()=>{
+    if(!dialog.open)return;
+    const html=renderSample(form,kind,mode,paper);
+    // Keep only the real print template in the print area. A modal in the top
+    // layer can obscure the sheet in some print engines.
+    dialog.close();
+    printHtml(html);
+  };
   for(const button of settings.querySelectorAll('[data-sample]'))button.onclick=()=>paint(button.dataset.sample);
   for(const button of settings.querySelectorAll('[data-open-sample]'))button.onclick=()=>{
+    paper=false;
+    paint();
     full.innerHTML=inline.innerHTML;
     dialog.showModal();
     full.scrollTop=0;
   };
   dialog.querySelector('[data-close-sample]').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>full.replaceChildren());
+  dialog.addEventListener('close',()=>{
+    if(!dialog.open){
+      full.replaceChildren();
+      if(paper){paper=false;paint();}
+    }
+  });
   dialog.addEventListener('keydown',event=>event.stopPropagation());
   form.addEventListener('input',event=>{
     const changed=new URLSearchParams(new FormData(form)).toString()!==pristine;
