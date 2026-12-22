@@ -32,7 +32,7 @@ if ((Get-FileHash -LiteralPath $license -Algorithm SHA256).Hash -ne '0D3371E921E
 # Explicit file list. Do not copy entire projects, dependency trees, data, tests
 # or unrelated files which might appear next to an application module.
 $groups = [ordered]@{
-  'scripts' = 'preview.mjs preview-data.mjs preview-client.js preview-controls.js preview.css preview.cmd'
+  'scripts' = 'preview.mjs preview-data.mjs preview-suppliers.mjs preview-client.js preview-controls.js preview.css preview.cmd'
   'docs' = 'preview.md'
   'drizzle' = '0000_new_sharon_ventura.sql 0001_lush_obadiah_stane.sql 0002_tired_marvel_apes.sql 0003_supplier_snapshots.sql 0004_staff.sql 0005_supplier_status.sql 0006_staff_invitations.sql'
   'server' = 'bridge-crypto.mjs domain.mjs http.mjs launch.mjs legacy.mjs legacy-import.mjs payroll.mjs pricing-history.mjs procurement.mjs sales.mjs workspace.mjs'
@@ -41,6 +41,10 @@ $groups = [ordered]@{
   'server/suppliers' = 'catalog.mjs liberti-html.mjs query.mjs smart48-html.mjs smart48-session.mjs smart48-status.mjs snapshots.mjs'
   'public/fonts' = 'inter-cyrillic.woff2 inter-latin-ext.woff2 inter-latin.woff2 inter-OFL.txt pt-root-medium.woff pt-root-regular.woff pt-root-bold.woff pt-root-OFL.txt'
   'public/remobile' = @"
+device-picker.css fault-suggestions.js finance-layout.css form-exit.js intake-print.js intake-work.js order-footer.css overview.js payroll-layout.css
+roboto-cyrillic.woff2 roboto-latin-ext.woff2 roboto-latin.woff2 roboto-OFL.txt
+service-components.js service-devices.js service-lookup.js service-quote.js service-samsung-codes.js service-tariffs-data.js service-tariffs.js
+stock-picker.css stock-picker.js tools-layout.css trade-layout.css work-offers.js work-offers.css work-materials.js work-picker.css work-picker.js
 adaptive-search.js advertising-sources.json app.js catalog-file.js choices.js device-catalog.js device-fields.js device-model.js
 device-suggestions.js device-types.js forms.js index.html intake-validation.js intake.js issue.css issue.js
 launch.js legacy-ui.js linked-stock.js logo.svg management.css mobile-orders.css mobile-orders.js order-card.js
