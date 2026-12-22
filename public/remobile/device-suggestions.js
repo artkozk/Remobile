@@ -1,8 +1,9 @@
 import {adaptiveScore} from './adaptive-search.js';
-import {canonicalDevice,deviceBrandMatches,exactDeviceBrand,normalizeSupplierQuery} from './device-model.js';
+import {brandSpellings,canonicalDevice,deviceBrandMatches,deviceSearchVariants,exactDeviceBrand,keyboardVariants,
+  normalizeSupplierQuery,oneEdit,transliterateDeviceWord} from './device-model.js';
 import {deviceCatalog} from './device-catalog.js';
 import {describeDevice,inferPartDeviceType,serviceOptions} from './device-types.js';
-import {findModelCodes,loadModelCodes} from './model-codes.js';
+import {findModelCodes,loadModelCodes,modelVocabulary} from './model-codes.js';
 
 const brands={
   iphone:'iPhone',samsung:'Samsung',infinix:'Infinix',xiaomi:'Xiaomi',redmi:'Redmi',
@@ -29,6 +30,63 @@ function canonicalBrand(input){
   return aliases.get(raw)||brandLabel(exactDeviceBrand(raw));
 }
 
+// Keep corrections separate from recognition. No fuzzy result is used when
+// saving, leaving the field with the mouse, or looking up a spare part.
+const brandKey=value=>value.toLowerCase().replace(/[\s-]/gu,'');
+const spellingIndex=new WeakMap();
+function makerNames(source){
+  if(spellingIndex.has(source))return spellingIndex.get(source);
+  const entries=new Map(),literal=new Map();
+  for(const name of [...brandLabels.values(),...source.brands]){
+    const key=brandKey(name);
+    if(!literal.has(name.toLowerCase()))literal.set(name.toLowerCase(),name);
+    if(!entries.has(key))entries.set(key,brandLabel(key)||name);
+  }
+  for(const [key,name] of brandSpellings())entries.set(brandKey(key),brandLabel(name));
+  for(const [key,name] of Object.entries({мейзу:'Meizu',насинг:'Nothing',натинг:'Nothing',мото:'Motorola',эйчтиси:'HTC',нтс:'HTC',орро:'OPPO'})){
+    if(entries.has(brandKey(name)))entries.set(key,name);
+  }
+  const vocabulary={entries,literal};
+  spellingIndex.set(source,vocabulary);
+  return vocabulary;
+}
+function makerSuggestions(input){
+  const exact=canonicalBrand(input);
+  if(exact)return [exact];
+  const matching=deviceBrandMatches(input).map(brandLabel);
+  if(input.includes(' '))for(const [alias,name] of aliases)if(alias.startsWith(input.toLowerCase()))matching.push(name);
+  const {entries,literal}=makerNames(modelVocabulary());
+  if(literal.has(input.toLowerCase()))return [literal.get(input.toLowerCase())];
+  const keys=new Set(keyboardVariants(input).map(brandKey));
+  for(const key of keys)if(entries.has(key))return [entries.get(key)];
+  // Keep the familiar short aliases (сам + Tab) ahead of obscure catalog
+  // prefixes. Spell checking starts later to avoid guessing from two letters.
+  if(matching.length)return [...new Set(matching)].slice(0,7);
+  for(const key of [...keys])if(/[а-я]/i.test(key)&&key.length>=3)keys.add(transliterateDeviceWord(key));
+  const result=new Set();
+  let best=0;
+  for(const key of keys){
+    if(key.length<3||key.length>50)continue;
+    for(const [word,name] of entries){
+      let rank=0;
+      if(word===key)rank=4;
+      // Prefer a typo in a familiar Cyrillic name to a coincidental exact
+      // transliteration. For example, хуавй resembles хуавей and HUAVI.
+      else if(key.length>=4&&/[а-я]/i.test(word)&&oneEdit(key,word))rank=5;
+      else if(word.startsWith(key))rank=3;
+      else if(best<3&&word.length>=4&&!/\d/.test(key+word)){
+        if(oneEdit(key,word))rank=2;
+        // A dropped letter in an unfinished word, e.g. smsun → samsun(g).
+        else if(best<2&&key.length>=5&&word.length>key.length&&[0,1,-1].some(n=>oneEdit(key,word.slice(0,key.length+n))))rank=1;
+      }
+      if(!rank||rank<best)continue;
+      if(rank>best){result.clear();best=rank;}
+      result.add(name);
+    }
+  }
+  return [...result].slice(0,7);
+}
+
 // Unlike canonicalDevice (which intentionally drops colour and storage for a
 // supplier query), compare the complete input before changing a field's text.
 function modelText(input){
@@ -51,6 +109,66 @@ const known=deviceCatalog.flatMap(entry=>{
     return {brand,type,value:display,code,model:identity(withoutBrand(display,brand)),text:modelText(display)};
   });
 });
+
+// Group once by the exact sequence of numbers. A spelling fix can never
+// change 4G to 5G, remove memory size, or silently pick a hardware code.
+const modelIndex=new WeakMap();
+const numbers=value=>value.match(/\d+/g)?.join('|')||'';
+const tokens=value=>value.toLowerCase().match(/[\p{L}]+|\d+|\+/gu)||[];
+function groupedModels(source){
+  if(modelIndex.has(source))return modelIndex.get(source);
+  const groups=new Map();
+  function add(brand,model,type){
+    const key=numbers(model);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push({brand,model,type});
+  }
+  for(const {brand,value,type} of known)add(brand,withoutBrand(value,brand),type);
+  for(const {brand,model} of source.models())add(brand,model);
+  modelIndex.set(source,groups);
+  return groups;
+}
+function matchesSpelling(query,target){
+  if(query.length!==target.length)return false;
+  let edited=false;
+  for(let i=0;i<query.length;i++){
+    const a=query[i],b=target[i];
+    if(a===b)continue;
+    if(edited||a.length<3||b.length<3||/\d/.test(a+b)||!oneEdit(a,b))return false;
+    edited=true;
+  }
+  return true;
+}
+function modelCorrections(value,brand,type){
+  const input=value.trim();
+  if(input.length<4||input.length>90||!/\p{L}{3}/u.test(input)||/[()\/]/.test(input))return [];
+  const source=modelVocabulary(),group=groupedModels(source).get(numbers(input));
+  if(!group)return [];
+  const queries=new Set(deviceSearchVariants(input));
+  for(const text of [...queries])if(/[а-я]/.test(text))queries.add(transliterateDeviceWord(text));
+  const terms=[...queries].map(tokens);
+  const selected=(canonicalBrand(brand)||brand).toLowerCase(),results=new Map();
+  for(const entry of group){
+    const maker=entry.brand.toLowerCase();
+    if(selected&&maker!==selected&&!(maker==='google'&&selected==='google pixel'))continue;
+    if(!entry.words){
+      const {brand,model}=entry;
+      entry.label=describeDevice(brand,model);
+      const forms=new Set([entry.label,model]);
+      if(maker==='samsung'&&/^galaxy /i.test(model))forms.add(model.slice(7));
+      entry.words=[...forms].map(tokens);
+    }
+    if(!entry.words.some(row=>terms.some(q=>matchesSpelling(q,row))))continue;
+    const kind=entry.type||inferPartDeviceType({model:entry.label})||'Смартфон';
+    if(type&&type!=='Другое'&&kind!==type)continue;
+    // Let exact models follow the existing path, including hidden popups for
+    // completed names, alternative codes and ambiguous manufacturers.
+    if(entry.words.some(row=>row.join(' ')===terms[0].join(' ')))return [];
+    const key=entry.label.toLowerCase().replace(/^samsung galaxy /,'samsung ');
+    if(!results.has(key))results.set(key,{label:entry.label,brand:entry.brand,model:entry.model,type:kind,correction:true});
+  }
+  return [...results.values()].slice(0,7);
+}
 
 function identity(input){
   let key='';
@@ -88,13 +206,13 @@ function devices(state){
 export function suggestDevices(query,state,{brand='',type='',kind='model'}={}){
   const entered=String(query).trim();
   if(!entered)return [];
-  if(kind==='brand'){
-    const exact=canonicalBrand(entered);
-    if(exact)return [exact];
-    const matching=deviceBrandMatches(entered).map(brandLabel);
-    for(const [alias,name] of aliases)if(alias.startsWith(entered.toLowerCase()))matching.push(name);
-    return [...new Set(matching)].slice(0,7);
-  }
+  if(kind==='brand')return makerSuggestions(entered);
+  const corrections=modelCorrections(entered,brand,type);
+  if(corrections.length)return corrections.map(item=>item.label);
+  return catalogSuggestions(entered,state,brand,type);
+}
+
+function catalogSuggestions(entered,state,brand,type){
   brand=canonicalBrand(brand)||brand;
   const [completion,...others]=brand?[]:deviceBrandMatches(entered);
   const key=identity(!brand&&completion&&!others.length?completion:entered);
@@ -237,10 +355,14 @@ function suggestionItems(input,state,options){
         return other.items.slice(0,7).map(item=>({...item,changeBrand:true,label:item.label+' · сменить марку'}));
       }
     }
+    if(!items[0]?.code&&items.length<=1){
+      const fixes=modelCorrections(input,options.brand,options.type);
+      if(fixes.length)return fixes;
+    }
     if(items.length&&(exact||/^(sm|см|ыь)[-\s]*[a-zа-я0-9]*/i.test(input))){
       return items.slice(0,7).map(item=>({...item,exact,ambiguous:items.length>1}));
     }
-    const suggestions=suggestDevices(input,state,options).map(value=>({label:value}));
+    const suggestions=catalogSuggestions(input.trim(),state,options.brand,options.type).map(value=>({label:value}));
     return [...suggestions,...items].slice(0,7);
   }
   return suggestDevices(input,state,options).map(value=>({label:value}));
@@ -287,11 +409,15 @@ export function installDeviceSuggestions(getState){
     else applyIdentity(input,identifyDevice(input.value,selectedBrand(input)));
     edited.add(input);
     update(input);
-    if(ready||input.dataset.deviceSuggest==='brand')return;
+    if(ready)return;
     const value=input.value;
     loadModelCodes().then(()=>{
       ready=true;
       if(!input.isConnected||input.value!==value||dismissed.get(input)===value||revisions.get(input)!==version)return;
+      if(input.dataset.deviceSuggest==='brand'){
+        if(document.activeElement===input&&!(current===input&&active>=0))update(input);
+        return;
+      }
       const item=identifyDevice(value,selectedBrand(input));
       if(document.activeElement===input){
         if(current===input&&active>=0)return;
@@ -348,9 +474,13 @@ export function installDeviceSuggestions(getState){
     if(!edited.has(input))return false;
     const first=items[0],brand=input.form?.elements.namedItem('brand')?.value?.trim()||'';
     if(first.changeBrand||first.ambiguous||first.code&&!first.exact)return false;
+    if(first.correction)return items.length===1;
     if(first.exact)return true;
     if(input.dataset.deviceSuggest==='brand'){
-      if(!first.brand)return items.length===1;
+      if(!first.brand){
+        const key=brandKey(input.value);
+        return items.length===1&&(key.length>=4||first.label.length<=key.length+1||deviceBrandMatches(input.value).length===1);
+      }
       if(input.form?.elements.namedItem('device')?.value.trim())return false;
     }
     const value=input.dataset.deviceSuggest==='brand'?input.value:describeDevice(brand,input.value);

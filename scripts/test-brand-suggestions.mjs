@@ -1,17 +1,47 @@
 // All requests, including the actual UI and product dictionaries, are fulfilled
 // from this checkout. Only synthetic workshop data enters the test context.
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {mkdir,readFile} from 'node:fs/promises';
+import {join} from 'node:path';
 import {chromium} from 'playwright-core';
 import {emptyState,executeCommand} from '../server/domain.mjs';
 import {userSession,workspaceResponse} from '../server/self-host/access.mjs';
 import {canonicalDevice,keyboardVariants,deviceSearchVariants,matchesSamsungVariant} from '../public/remobile/device-model.js';
 import {adaptiveMatch} from '../public/remobile/adaptive-search.js';
 import {identifyDevice,suggestDevices,deviceInputValues} from '../public/remobile/device-suggestions.js';
-import {findModelCodes,loadModelCodes} from '../public/remobile/model-codes.js';
+import {findModelCodes,loadModelCodes,modelVocabulary} from '../public/remobile/model-codes.js';
 
+const brands=value=>suggestDevices(value,null,{kind:'brand'});
+assert.deepEqual(brands('smsun'),['Samsung'],'Core suggestions work before model codes finish loading');
 const size=await loadModelCodes();
 assert.ok(size>14000);
+for(const name of modelVocabulary().brands){
+  const expected=({Google:'Google Pixel',Yandex:'Яндекс'})[name]||name;
+  assert.equal(brands(name)[0]?.toLowerCase(),expected.toLowerCase(),name);
+}
+for(const [input,brand] of Object.entries({
+  smsun:'Samsung',ыьыгт:'Samsung',самснг:'Samsung',Сасмунг:'Samsung',Redim:'Redmi',Infinx:'Infinix',
+  'Моторола':'Motorola',Motrola:'Motorola','ьщещкщдф':'Motorola',Nothign:'Nothing','мейзу':'Meizu',
+  'айфн':'Apple',iphne:'Apple',хуавй:'Huawei',Nokai:'Nokia',vvo:'vivo',OnePlsu:'OnePlus',Xioami:'Xiaomi',ксаоми:'Xiaomi',
+})){
+  assert.deepEqual(brands(input),[brand],input);
+  assert.equal(deviceInputValues(input,'').brand,input,'A suggestion must not rewrite a free-form brand on save');
+}
+for(const input of ['тест','Новая марка','X-98237'])assert.deepEqual(brands(input),[]);
+assert.ok(brands('Meiz').length>=2);
+for(const [input,brand,result] of [
+  ['Galxy S25 Ultra','','Samsung Galaxy S25 Ultra'],
+  ['S25 Ulrta','Samsung','Samsung S25 Ultra'],
+  ['iPhone 13 Pro Mxa','','iPhone 13 Pro Max'],
+  ['Mto G54 5G','','Motorola moto g54 5G'],
+  ['Pixl 9 Pro','','Google Pixel 9 Pro'],
+  ['Phne 2a','Nothing','Nothing Phone (2a)'],
+])assert.deepEqual(suggestDevices(input,null,{brand}),[result],input);
+assert.deepEqual(suggestDevices('Mto G54 4G',null),[]);
+assert.deepEqual(suggestDevices('SM-A525G',null),[]);
+assert.equal(identifyDevice('Mto G54 5G'),null);
+assert.equal(identifyDevice('SM-A525G'),null);
+assert.equal(deviceInputValues('Samsung','S25 Ulrta 256 Гб').model,'S25 Ulrta 256 Гб');
 assert.ok(keyboardVariants('gtcn').includes('пест'));
 for(const input of ['сам','ыфь','cfv','ыфьыгтп','cfvceyu','Самсунг']){
   assert.deepEqual(suggestDevices(input,null,{kind:'brand'}),['Samsung']);
@@ -78,6 +108,8 @@ const origin='https://device.invalid',errors=[];
 const mime={html:'text/html',css:'text/css',js:'text/javascript',json:'application/json',
   svg:'image/svg+xml',woff:'font/woff',woff2:'font/woff2'};
 const session=userSession({id:'intake',name:'Приёмщик',role:'manager',scope:'all'},{masters:()=>[]});
+const output=process.env.REMOBILE_PHONE_SCREENSHOTS;
+if(output)await mkdir(output,{recursive:true});
 async function open(browser,width){
   const mobile=width<600;
   const page=await browser.newPage({viewport:{width,height:mobile?760:900},isMobile:mobile,
@@ -115,6 +147,17 @@ async function open(browser,width){
   const field=name=>page.locator('#intake-form [name='+name+']');
   const brand=field('brand'),model=field('device'),type=field('deviceType');
   const options=page.locator('.device-options:visible [role=option]');
+  await brand.pressSequentially('smsun');
+  assert.deepEqual(await options.allTextContents(),['Samsung']);
+  assert.notEqual(await options.first().getAttribute('data-tab-choice'),null);
+  if(output){
+    await page.evaluate(()=>document.fonts.ready);
+    await page.screenshot({path:join(output,'smsun-'+width+'.png'),animations:'disabled'});
+  }
+  if(mobile)await options.first().tap();
+  else await brand.press('Tab');
+  assert.equal(await brand.inputValue(),'Samsung');
+  await brand.fill('');
   if(!mobile){
     await model.fill('VOG-L29');
     await model.press('Tab');
@@ -124,6 +167,21 @@ async function open(browser,width){
     await page.waitForFunction(()=>document.querySelector('[name=device]').value==='P30 Pro (VOG-L29)');
     assert.equal(await brand.inputValue(),'Huawei');
     await model.fill('');
+    await brand.fill('smsun');await field('fault').focus();
+    assert.equal(await brand.inputValue(),'smsun');
+    await brand.fill('smsun ');await brand.press('Escape');await brand.press('Tab');
+    assert.equal(await brand.inputValue(),'smsun ');
+    await brand.fill('Meiz');await brand.press('Tab');
+    assert.equal(await brand.inputValue(),'Meiz');
+    await brand.fill('Motrola');await brand.press('Tab');
+    assert.equal(await brand.inputValue(),'Motorola');
+    await model.fill('Mto G54 5G');
+    assert.deepEqual(await options.allTextContents(),['Motorola moto g54 5G']);
+    await model.press('Tab');
+    assert.equal(await model.inputValue(),'moto g54 5G');
+    await model.fill('Mto G54 4G');await model.press('Tab');
+    assert.equal(await model.inputValue(),'Mto G54 4G');
+    await model.fill('');
     await brand.fill('сам');
     assert.equal(await options.first().innerText(),'Samsung');
     await brand.press('Tab');
@@ -132,6 +190,10 @@ async function open(browser,width){
     await model.fill('ы25 гдекф');
     await model.press('Tab');
     assert.equal(await model.inputValue(),'S25 Ultra');
+    await model.fill('S25 Ulrta');await model.press('Tab');
+    assert.equal(await model.inputValue(),'S25 Ultra');
+    await model.fill('SM-A525G');await model.press('Tab');
+    assert.equal(await model.inputValue(),'SM-A525G');
     await model.fill('S25 Ultra 256 Гб');
     await model.press('Tab');
     assert.equal(await model.inputValue(),'S25 Ultra 256 Гб');
@@ -206,7 +268,11 @@ async function open(browser,width){
     assert.equal(await editor.locator('[name=brand]').inputValue(),'Apple');
     assert.equal(await editor.locator('[name=device]').inputValue(),'iPhone 11 (A2111)');
   }else{
+    await brand.fill('Motrola');
     pending.resolve();
+    await options.filter({hasText:'Motorola'}).first().waitFor();
+    await options.first().tap();
+    assert.equal(await brand.inputValue(),'Motorola','Refresh suggestions after the index loads, even without another keystroke');
     await brand.fill('сам');
     await options.first().tap();
     assert.equal(await brand.inputValue(),'Samsung');

@@ -38,6 +38,7 @@ function record([code,brand,name]){
 
 export function buildModelCodes(rows){
   const codes=new Map(),names=new Map(),priorities=new Set(verified.map(([code])=>key(code)));
+  const brands=new Set();
   function put(map,id,row){
     if(!map.has(id))map.set(id,[]);
     const variants=map.get(id);
@@ -47,6 +48,7 @@ export function buildModelCodes(rows){
     const [code,brand,model]=row;
     const id=key(code);
     if(!code||!brand||!model||priorities.has(id)&&!verified.includes(row))continue;
+    brands.add(brand);
     put(codes,id,row);
     const name=key(model);
     if((name.length>=4||/^[a-z]\d{2}$/.test(name))&&name!==id&&/[a-z]/.test(name))put(names,name,row);
@@ -94,11 +96,20 @@ export function buildModelCodes(rows){
     }
     return {exact:false,items:[...items,...duplicates].slice(0,7)};
   }
-  return {find,size:codes.size};
+  // Read only the retail names for spelling suggestions. Keep hardware codes
+  // in the exact/prefix index so a near match cannot invent a radio variant.
+  const vocabulary={
+    brands:[...brands],
+    *models(){
+      for(const rows of names.values())for(const [,brand,model] of rows)yield {brand,model};
+    },
+  };
+  return {find,size:codes.size,vocabulary};
 }
 
 let index=buildModelCodes([]),loading;
 export const findModelCodes=(value,brand)=>index.find(value,brand);
+export const modelVocabulary=()=>index.vocabulary;
 export function loadModelCodes(){
   return loading??=Promise.allSettled([
     import('./model-codes.apple.js').then(module=>module.appleCodes),

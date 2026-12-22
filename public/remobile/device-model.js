@@ -57,6 +57,17 @@ export function deviceBrandMatches(value){
   return [...result];
 }
 
+// Suggestions may tolerate a typo in a known spelling without broadening the
+// exact aliases used to identify devices or search suppliers.
+export function brandSpellings(){
+  const native=Object.entries(alias).filter(([word,name])=>makers.has(name)&&/[а-я]/i.test(word));
+  return [...makers].map(name=>[name,name]).concat(native);
+}
+export function transliterateDeviceWord(value){
+  return [...value].map(c=>translit[c]??c).join('');
+}
+export {oneEdit};
+
 const searchWords=/[\p{L}]+/gu;
 function deviceWords(value,complete){
   return value.replace(searchWords,word=>spelling.get(word)||(complete&&prefixes.get(word))||word);
@@ -128,7 +139,7 @@ export function normalizeSupplierQuery(input){
   const raw=samsungPlus(source.normalize('NFKC').trim().toLowerCase().replace(/ё/g,'е'));
   // Choose the most recognisable layout before repairing individual words.
   // Otherwise the F/A and S/C keys in model numbers can be misinterpreted.
-  const latin=[...raw].map(c=>translit[c]??c).join('');
+  const latin=transliterateDeviceWord(raw);
   const variants=[...new Set([...keyboardVariants(raw),latin])];
   const rank=v=>tokens(v).reduce((score,word)=>score+(makers.has(normalizeDeviceBrandWord(word))?4:0),0);
   const bestLayout=variants.map(text=>({text,score:rank(text)})).reduce((a,b)=>b.score>a.score?b:a).text;
