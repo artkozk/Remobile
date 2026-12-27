@@ -98,7 +98,15 @@ async function check(browser,origin,width,height){
     const note=page.locator('#note-form textarea');
     await note.fill('  ');await priority('[data-action=order-next]');
     await note.fill('Черновик');await priority('#note-form [type=submit]');
+    await doAction('order-work');await priority('#order-work-form [type=submit].btn');
+    await doAction('order-work-cancel');await priority('#note-form [type=submit]');
     await note.fill('');await priority('[data-action=order-next]');
+    await close();
+    await first('.order-link[data-id=o1]').click();
+    await first('[data-action=order-parts]').waitFor();
+    await priority('[data-action=order-next]');
+    await doAction('order-work');await priority('#order-work-form [type=submit].btn');
+    await doAction('order-work-cancel');await priority('[data-action=order-next]');
     await first('#order-tab-info').click();await doAction('order-device-edit');
     await priority('#order-device-form [type=submit]');await close();
     await first('.order-link[data-id=o0]').click();await doAction('issue');
@@ -119,7 +127,16 @@ async function check(browser,origin,width,height){
     await first('.sale-suggestions [role=option]').click();
     await first('#sale-form [data-sale-payment=bank]').click();
     assert.ok(await pay.isEnabled());
-    await priority('[form=sale-form]');await close();
+    await priority('[form=sale-form]');
+    // The sale contains a product and a payment method. Discard this draft
+    // explicitly before continuing to the warehouse in the read-only fixture.
+    page.once('dialog',async dialog=>{
+      assert.equal(dialog.type(),'confirm');
+      assert.match(dialog.message(),/несохранённые изменения/);
+      await dialog.accept();
+    });
+    await close();
+    await page.locator('#drawer').waitFor({state:'hidden'});
     await nav('stock');await priority('[data-action=stock-intake]');await row('[data-action=stock-detail].btn');
     await doAction('stock-detail');await priority('[data-action=part-select]');
     await doAction('stock-writeoff');await priority(null);

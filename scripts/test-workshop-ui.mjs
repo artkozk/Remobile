@@ -199,6 +199,38 @@ try{
   assert.equal(state.orders[0].status,'issued');
   assert.deepEqual(state.transactions.filter(t=>t.orderId===state.orders[0].id).map(t=>t.amount),[70000,50000]);
   await click('#drawer [data-action=close]');
+  // Simulate losing the response after SQLite has committed the advance.
+  // Retry through the actual button, not by resending a hand-built packet.
+  await click('[data-action=intake]');
+  await page.fill('#intake-form [name=customer]','Повтор приёмки');
+  await page.fill('#intake-form [name=deposit]','500');
+  const beforeRetry=await workspace();
+  const accept='[form=intake-form]';
+  await page.route('**/api/workspace?*',async route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    const saved=await route.fetch();
+    assert.equal(saved.status(),200);
+    await route.abort('failed');
+  },{times:1});
+  await click(accept);
+  await page.waitForSelector('#drawer .form-error:not(:empty)');
+  const committed=await workspace();
+  assert.ok(!('requestResults' in committed.state));
+  assert.equal(committed.revision,beforeRetry.revision+1);
+  const createdId=committed.state.orders[0].id;
+  const [retry]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/workspace'),
+    click(accept),
+  ]);
+  assert.equal(retry.status(),200);
+  assert.equal((await retry.json()).resultId,createdId);
+  await page.waitForSelector('.order-card');
+  assert.equal(await page.locator('#note-form').getAttribute('data-id'),createdId);
+  const afterRetry=await workspace();
+  assert.equal(afterRetry.revision,committed.revision);
+  assert.equal(afterRetry.state.orders.length,beforeRetry.state.orders.length+1);
+  assert.deepEqual(afterRetry.state.transactions.filter(t=>t.orderId===createdId).map(t=>t.amount),[50000]);
+  await click('#drawer [data-action=close]');
   await click('.staff-logout');
   await page.waitForSelector('#login-form');
   assert.equal((await page.request.get(origin+'/api/workspace')).status(),401);

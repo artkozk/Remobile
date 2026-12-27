@@ -276,6 +276,9 @@ export function splitDeviceInput(input,type=''){
   const value=String(input||'').trim().replace(/\s+/g,' ');
   const match=serviceIdentity(value,'',type);
   if(match)return {brand:match.brand,model:match.model};
+  // Spark, Camon and Go are part of the model, even though the brand
+  // autocomplete accepts older compound maker labels such as "Tecno Spark".
+  if(/^tecno (?:spark|camon|go)\b/i.test(value))return {brand:'TECNO',model:withoutBrand(value,'TECNO')};
   for(let at=value.lastIndexOf(' ');at>0;at=value.lastIndexOf(' ',at-1)){
     const brand=canonicalBrand(value.slice(0,at));
     if(brand)return {brand,model:value.slice(at+1)};

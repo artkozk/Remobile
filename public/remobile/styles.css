@@ -221,6 +221,13 @@ input:is([type=checkbox],[type=radio]) { accent-color: var(--accent); margin: 0;
 }
 .device-options { inset: calc(100% + 4px) 0 auto; max-block-size: 232px; overflow: auto; }
 .choice-menu, .stage-popover { position: fixed; overflow: auto; }
+.choice-menu.work-search input {
+  position: sticky; inset-block-start: 0; z-index: 1; inline-size: 100%; background: var(--surface);
+}
+@media (max-width: 680px), (pointer: coarse) {
+  .choice-menu.work-search input { font-size: 16px; }
+  .choice-menu.work-search [role=option] { min-block-size: 44px; padding-block: 12px; }
+}
 @media (hover: hover) and (pointer: fine) {
   .device-options [data-tab-choice]::after {
     content: 'Tab'; float: right; margin-inline-start: 6px; padding-inline: 5px;

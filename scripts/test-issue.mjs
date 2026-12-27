@@ -95,5 +95,48 @@ try{
     assert.equal(current.state.transactions.filter(t=>t.orderId===pending).length,deposit?1:0);
     assert.equal(printMarkup(current.state,unpriced(),'intake'),original);
   }
+  // An extra service never prices an unquoted primary repair, even when
+  // the extra is edited, removed or costs less than the existing advance.
+  for(const deposit of [0,50000]){
+    const {resultId:id}=await post('order.create',{customer:'Проверка',device:'Sony PlayStation 4',
+      pricingMode:'included',serviceId:'other',workName:'Чистка устройства',deposit,account:'cash'});
+    const repair=()=>current.state.orders.find(o=>o.id===id);
+    const extra={orderId:id,name:'Диагностика',quantity:1,price:35000};
+    await post('order.workSave',extra);
+    const lineId=repair().workLines[0].id;
+    for(const [command,payload,subtotal] of [
+      ['order.workSave',{...extra,lineId,quantity:2},70000],
+      ['order.workRemove',{orderId:id,lineId},0],
+    ]){
+      assert.equal(repair().priceConfirmed,false,'Additional work must not confirm an unknown repair price');
+      await post(command,payload);
+      assert.equal(repair().agreedKopeks,null);
+      assert.equal(total(repair()),subtotal);
+      await assert.rejects(post('order.issue',{orderId:id,expectedStatus:'new',confirmStage:true,
+        expectedDueKopeks:0,paymentMethod:'paid',payments:[]}),/стоимость/);
+    }
+    assert.equal(repair().priceConfirmed,false);
+    await post('order.edit',{orderId:id,repairTotalKopeks:deposit});
+    await post('order.issue',{orderId:id,expectedStatus:'new',confirmStage:true,
+      expectedDueKopeks:0,paymentMethod:'paid',payments:[]});
+    assert.equal(repair().status,'issued');
+    assert.equal(current.state.transactions.filter(t=>t.orderId===id).length,deposit?1:0);
+  }
+  // Removing the only quoted service returns to the previous state. A zero
+  // explicitly recorded at intake is different from an absent price.
+  for(const price of [undefined,0]){
+    const {resultId:id}=await post('order.create',{customer:'Контроль',pricingMode:'included',repairTotalKopeks:price});
+    await post('order.workSave',{orderId:id,name:'Диагностика',price:35000,quantity:1});
+    const repair=()=>current.state.orders.find(o=>o.id===id);
+    assert.equal(repair().priceConfirmed,true);
+    await post('order.workRemove',{orderId:id,lineId:repair().workLines[0].id});
+    assert.equal(repair().priceConfirmed,price===0);
+    assert.equal(repair().agreedKopeks,price??null);
+  }
+  const {resultId:paidOrder}=await post('order.create',{customer:'Контроль',pricingMode:'included'});
+  await post('order.workSave',{orderId:paidOrder,name:'Настройка',price:35000,quantity:1});
+  await post('order.payment',{orderId:paidOrder,amount:35000,account:'cash'});
+  const paidLine=current.state.orders.find(o=>o.id===paidOrder).workLines[0].id;
+  await assert.rejects(post('order.workRemove',{orderId:paidOrder,lineId:paidLine}),/ниже внесённой оплаты/);
   console.log('Выдача · проверены подтверждение, резерв, кассы, повтор, конфликт и учёт отсроченной оплаты.');
 }finally{db.close();}

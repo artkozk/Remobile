@@ -8,6 +8,8 @@ function modelKey(device){
     .replace(/^sony (?=playstation|ps\d|dual)/,'').replace(/^(?:ps|пс)\s*(\d)/,'playstation $1')
     .replace(/^apple (?=iphone|ipad|macbook)/,'').replace(/^microsoft (?=xbox)/,'')
     .replace(/^samsung (?:galaxy )?/,'galaxy ').replace(/^([as]\d{2})(?= |$)/,'galaxy $1')
+    .replace(/^galaxy z (fold|flip) (\d+)$/,'galaxy z $1$2').replace(/^xbox wireless controller$/,'xbox controller')
+    .replace(/^honor magic ?7 ?pro$/,'honor magic7 pro')
     .replace(/^xiaomi (?=redmi|poco)/,'').replace(/^(dualshock 4|dualsense) \(ps[45]\)$/,'$1');
 }
 const cards=new Map();
@@ -43,6 +45,13 @@ function lookup(device,workName){
 export function serviceTariff(device,workName){
   return lookup(device,workName).tariff??null;
 }
+export function fixedServiceNames(device){
+  const card=cards.get(modelKey(device));
+  if(!card)return [];
+  // Screen grades are choices within the display repair, not separate jobs.
+  return Object.keys(card[2]).map(index=>labels[index])
+    .filter(name=>name!==original&&name!==copy&&serviceTariff(device,name));
+}
 export function screenTariffs(device){
   return {original:serviceTariff(device,original),copy:serviceTariff(device,copy)};
 }
@@ -50,6 +59,7 @@ export function serviceTariffReason(device,workName){
   if(!device)return 'Укажите модель устройства.';
   const {card,price,key,tariff}=lookup(device,workName);
   if(tariff)return '';
+  if(!card&&cards.has(modelKey(device)))return 'В прайсе несколько карточек этой модели. Уточните цену вручную.';
   if(!card)return 'Для этой модели нет точного прайса сайта.';
   if(price)return 'В прайсе сайта — '+price+'.';
   if(key==='замена экрана'){

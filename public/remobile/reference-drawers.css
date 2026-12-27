@@ -191,10 +191,13 @@
   flex: none;
 }
 #drawer .order-footer-actions > [data-action=issue].ghost { border-color: var(--border); }
-#drawer .order-card:has(.order-note-form.has-note) .order-card-footer .btn.primary:not(:disabled,[aria-busy=true]) {
+/* While editing a job, its save button takes priority over a draft note and the next step. */
+#drawer .order-card:has(#order-work-form) .order-note-form > .btn:not(:disabled,[aria-busy=true]),
+#drawer .order-card:has(.order-note-form.has-note,#order-work-form) .order-card-footer .btn.primary:not(:disabled,[aria-busy=true]) {
   color: var(--text); background: var(--surface); border-color: var(--border);
 }
-#drawer .order-card:has(.order-note-form.has-note) .order-card-footer .btn.primary:hover:not(:disabled,[aria-busy=true]) {
+#drawer .order-card:has(#order-work-form) .order-note-form > .btn:hover:not(:disabled,[aria-busy=true]),
+#drawer .order-card:has(.order-note-form.has-note,#order-work-form) .order-card-footer .btn.primary:hover:not(:disabled,[aria-busy=true]) {
   background: var(--hover);
 }
 

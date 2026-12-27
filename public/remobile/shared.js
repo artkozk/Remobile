@@ -31,13 +31,14 @@ function netWork(o,line){
   return material?{...line,price:line.price-material.saleKopeks}:line;
 }
 export const addedWorkAmount=o=>(o.workLines||[]).reduce((sum,line)=>sum+netWork(o,line).price*line.quantity,0);
+export const hasMainWork=o=>Boolean(workAmount(o)>addedWorkAmount(o)||o.serviceId||(o.workName&&o.workName!=='Работы по ремонту'));
+export const unpricedMainWork=o=>o.priceConfirmed===false&&hasMainWork(o);
 export function orderWorkItems(o,shownParts=o.parts){
   // A pre-receipt printout omits pending parts. Keep the gross price on
   // the service until that material actually has a row in this document.
   const view=shownParts===o.parts?o:{parts:shownParts};
   const lines=(o.workLines||[]).map(line=>netWork(view,line)),price=workAmount(o)-addedWorkAmount(o),name=o.workName||'Работы по ремонту';
-  const hasMain=price>0||o.serviceId||(o.workName&&o.workName!=='Работы по ремонту');
-  return hasMain?[{name,price,quantity:1,warranty:o.warranty,code:o.workCode},...lines]:lines;
+  return hasMainWork(o)?[{name,price,quantity:1,warranty:o.warranty,code:o.workCode},...lines]:lines;
 }
 const modelKey=value=>norm(value).replace(/^apple/,'').replace(/^samsunggalaxy/,'samsung');
 export const fitsModel=(part,device)=>Boolean(device&&part.model&&String(part.model).split('|').some(model=>modelKey(model)===modelKey(device)));

@@ -117,7 +117,22 @@ function toast(message,error=false,group=''){
   host.append(el);
   setTimeout(()=>el.remove(),6500);
 }
-async function api(options={},query=''){const res=await apiFetch('/api/workspace?mode='+mode+query,{cache:'no-store',...options});let data;try{data=await res.json();}catch{throw new Error('Сервер не вернул данные. Проверьте подключение и обновите страницу.');}if(res.status===401){throw new Error('Войдите заново.');}if(data.session)ui.session=data.session;if(res.status===409&&data.state){state=data.state;revision=data.revision;ui.archiveReady=true;render(true);throw new Error('Данные изменились у другого сотрудника. База обновлена. Проверьте данные и повторите действие.');}if(!res.ok)throw Object.assign(new Error(data.error||'Не удалось выполнить действие.'),{code:data.code,latestOffer:data.latestOffer,latestPriceKopeks:data.latestPriceKopeks});return data;}
+async function api(options={},query=''){
+  const res=await apiFetch('/api/workspace?mode='+mode+query,{cache:'no-store',...options});
+  let data;
+  try{data=await res.json();}
+  catch{throw Object.assign(new Error('Сервер не вернул данные. Проверьте подключение и обновите страницу.'),{unconfirmed:true});}
+  if(res.status===401)throw new Error('Войдите заново.');
+  if(data.session)ui.session=data.session;
+  if(res.status===409&&data.state){
+    state=data.state;revision=data.revision;ui.archiveReady=true;render(true);
+    throw new Error('Данные изменились у другого сотрудника. База обновлена. Проверьте данные и повторите действие.');
+  }
+  if(!res.ok)throw Object.assign(new Error(data.error||'Не удалось выполнить действие.'),{
+    code:data.code,latestOffer:data.latestOffer,latestPriceKopeks:data.latestPriceKopeks,unconfirmed:res.status>=500,
+  });
+  return data;
+}
 async function load(){
   const version=++loadVersion,initial=mode==='real'&&!state;
   historyFetch?.abort();
@@ -525,10 +540,16 @@ function mergeWorkspaceChanges(changes){
   }
   return next;
 }
-async function mutate(type,payload,success){
+// A retry belongs to the same live form, never to a later identical sale or
+// repair. Keep its original revision even if the archive finishes loading.
+const unconfirmedSaves=new WeakMap();
+async function mutate(type,payload,success,form){
   if(busy)return null;
   busy=true;
-  const body=JSON.stringify({revision,requestId:crypto.randomUUID(),command:{type,payload}});
+  const command={type,payload},previous=form&&unconfirmedSaves.get(form);
+  const same=previous&&JSON.stringify(previous.command)===JSON.stringify(command);
+  const packet=same?previous:{revision,requestId:crypto.randomUUID(),command};
+  const body=JSON.stringify(packet);
   const submitters=[...document.querySelectorAll('#drawer button[type=submit]:enabled')];
   // A second edit during the POST would otherwise disappear on success.
   // Readonly keeps original values in FormData for a possible 409.
@@ -540,6 +561,7 @@ async function mutate(type,payload,success){
   for(const button of submitters){button.disabled=true;button.setAttribute('aria-busy','true');}
   try{
     const d=await api({method:'POST',headers:{'Content-Type':'application/json'},body},'&view=changes');
+    if(form)unconfirmedSaves.delete(form);
     if(d.revision>=revision){
       state=d.changes?mergeWorkspaceChanges(d.changes):d.state;
       revision=d.revision;
@@ -553,7 +575,14 @@ async function mutate(type,payload,success){
     if(success)toast(success+(moved?'. Заказ больше не входит в текущий список.':''),false,type==='order.status'?'stage':'');
     return d;
   }catch(error){
-    if(error instanceof TypeError&&/fetch|network/i.test(error.message)){
+    const offline=error instanceof TypeError&&/fetch|network/i.test(error.message);
+    if(form){
+      if(offline||error.unconfirmed)unconfirmedSaves.set(form,packet);
+      else unconfirmedSaves.delete(form);
+    }
+    if(form&&(offline||error.unconfirmed)){
+      error=new Error('Нет подтверждения от сервера. Повторите сохранение в этой форме без изменения данных.');
+    }else if(offline){
       error=new Error('Нет связи. Сохранение не подтверждено. '+(type==='finance.opening'?
         'Обновите страницу и проверьте остаток выбранной кассы перед повтором.':
         type==='settings.save'?'Черновик доступен. Проверьте настройки после восстановления связи.':'Проверьте историю заказа перед повтором.'));
@@ -1022,6 +1051,12 @@ setupSuggestions(root,()=>state,()=>ui,lookup=>{
 },filteredOrders);
 document.addEventListener('input',event=>{const target=event.target;if(target.form?.id==='order-payment-form'&&['cash','bank'].includes(target.name)){target.dataset.manual='1';updatePaymentTotals(target.form);}if(['intake-form','edit-order-form'].includes(target.form?.id)){
   if(['device','brand'].includes(target.name)){
+    const work=target.form.elements.namedItem('serviceId'),previous=work.value;
+    updateIntakeWorks(target.form,previous);
+    if(work.value!==previous){
+      refreshChoice(work);
+      work.dispatchEvent(new Event('change',{bubbles:true}));
+    }
     clearTimeout(intakeTimer);intakeTimer=setTimeout(()=>refreshIntake(target.form),100);
   }
   if(target.name==='repairTotalKopeks'){
@@ -1084,13 +1119,13 @@ async function submit(form){
     if(!canPage(ui.session,'sales'))return;
     checkSaleStock(form,state,ui.session);
     if(!form.reportValidity())return;
-    result=await mutate('sale.create',salePayload(form),'Продажа проведена, склад и касса обновлены');
+    result=await mutate('sale.create',salePayload(form),'Продажа проведена, склад и касса обновлены',form);
     if(result)show({type:'sale-detail',id:result.resultId});
   }
   else if(form.id==='order-issue-form'){
     const payload=refreshConfirmation();
     if(!payload)return;
-    result=await mutate('order.issue',payload,'Устройство выдано');
+    result=await mutate('order.issue',payload,'Устройство выдано',form);
     if(result){
       show({type:'order',id});
       await prepareOrderPrint(id,'warranty',true);
@@ -1099,7 +1134,7 @@ async function submit(form){
   else if(form.id==='sale-refund-form'){
     const payload=refreshConfirmation();
     if(!payload)return;
-    result=await mutate('sale.refund',payload,'Возврат учтён');
+    result=await mutate('sale.refund',payload,'Возврат учтён',form);
     if(result)show({type:'sale-detail',id});
   }
   else if(form.id==='intake-form'){
@@ -1109,8 +1144,8 @@ async function submit(form){
     const selection=selectedIntakePart(form);
     if(selection){
       selection.serviceId=d.serviceId;selection.repairTotalKopeks=order.repairTotalKopeks;
-      result=await mutate('order.intakeWithPart',{order,selection},'Устройство принято. Заказ в работе.');
-    }else result=await mutate('order.create',order,'Устройство принято');
+      result=await mutate('order.intakeWithPart',{order,selection},'Устройство принято. Заказ в работе.',form);
+    }else result=await mutate('order.create',order,'Устройство принято',form);
     if(result){
       show({type:'order',id:result.resultId});
       if(copies)await prepareOrderPrint(result.resultId,'intake',true,copies);
@@ -1163,7 +1198,7 @@ async function submit(form){
   else if(form.id==='order-payment-form'){
     const cancel=open.type==='return',refund=open.type==='refund'||cancel;
     const payload=refund?{orderId:id,amount:amount(d.amount),account:d.account}:{orderId:id,payments:paymentAmounts(form)};
-    result=await mutate(cancel?'order.returnUnrepaired':refund?'order.refund':'order.payment',payload,cancel?'Устройство возвращено без ремонта':refund?'Возврат проведён':'Оплата сохранена в кассе');
+    result=await mutate(cancel?'order.returnUnrepaired':refund?'order.refund':'order.payment',payload,cancel?'Устройство возвращено без ремонта':refund?'Возврат проведён':'Оплата сохранена в кассе',form);
     if(result)show({type:'order',id});
     if(result&&cancel)await prepareOrderPrint(id,'refusal',true);
   }

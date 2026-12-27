@@ -16,7 +16,7 @@ import {intakePrintMenu} from './intake-print.js';
 const clientIndexes=new WeakMap();
 const nameKey=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
 const phoneKey=value=>String(value||'').replace(/\D/g,'').replace(/^[78](?=\d{10}$)/,'');
-const labels={customer:'Клиенты',fault:'Неисправности',appearance:'Внешний вид',color:'Цвет',advertisingSource:'Источники обращения'};
+const labels={customer:'Клиенты',phone:'Клиенты по телефону',fault:'Неисправности',appearance:'Внешний вид',color:'Цвет',advertisingSource:'Источники обращения'};
 const choicesByName={
   advertisingSource:advertisingSources,
   appearance:['Без видимых повреждений','Следы использования','Потёртости на корпусе','Царапины на корпусе',
@@ -50,10 +50,11 @@ export function refreshIntakeClients(form){
   form?.dispatchEvent(new Event('intake-history',{bubbles:true}));
 }
 
-function clientChoices(names,key){
+function clientChoices(names,key,phoneOnly=false){
   if(!key)return [];
-  const variants=keyboardVariants(key).map(nameKey).filter(Boolean);
+  const variants=phoneOnly?[]:keyboardVariants(key).map(nameKey).filter(Boolean);
   const number=/^[\d\s()+-]+$/.test(key)&&phoneKey(key);
+  if(phoneOnly&&(!number||number.length<3))return [];
   const groups=[[],[],[]];
   for(const [name,contacts] of names){
     const rank=variants.some(v=>name===v)?0:variants.some(v=>name.startsWith(v))?1:
@@ -85,9 +86,10 @@ function serviceRequest(form){
   if(!service?.value)return '';
   const type=form.elements.namedItem('deviceType')?.value;
   const name=service.selectedOptions[0]?.textContent.trim();
-  if(!workNames(type).includes(name))return '';
+  const {device}=deviceInputValues(form.elements.namedItem('brand')?.value,form.elements.namedItem('device')?.value,type);
+  if(!workNames(type,device).includes(name))return '';
   if(name==='Чистка устройства')return 'Требуется чистка';
-  if(/^(Чистка (системы охлаждения|контактов|с заменой термопасты)|Диагностика|Калибровка стиков|(?:Замена|Переклейка|Проклейка|Установка|Наклейка) .+)$/.test(name)){
+  if(/^(Чистка (системы охлаждения|контактов|с заменой термопасты)|Диагностика|Калибровка стиков|(?:Замена|Переклейка|Проклейка|Установка|Наклейка|Переустановка|Восстановление|Прошивка|Ремонт) .+)$/.test(name)){
     return 'Требуется '+name[0].toLowerCase()+name.slice(1);
   }
   if(name==='Перенос данных')return 'Требуется перенос данных';
@@ -135,7 +137,7 @@ export function intakeFields(s,o){
       <label class="check-line intake-urgent">Срочно<input name="urgent" type="checkbox" role="switch" ${o?.urgent?'checked':''}><span aria-hidden="true"></span></label>
     </div>
     ${section('person','Клиент',intakeLookup(idPrefix,'customer',customerRequired?'Имя клиента *':'Имя клиента',o?.customer,`${customerRequired?'required':''} maxlength="120"`)
-      +field('Телефон',input('phone',o?.phone,'tel','maxlength="80" placeholder="+7…"'))
+      +intakeLookup(idPrefix,'phone','Телефон',o?.phone,'maxlength="80" placeholder="+7…"')
       )}
     ${section('phone','Устройство и неисправность',orderDeviceFields(o,idPrefix,{type,appearanceDefault:o?'':'Потёртости, царапины'}))}
     ${section('wrench','Работы и материалы',field('Работа',`<select name="serviceId" id="${idPrefix}-work" data-main-service="${e(o?.serviceId)}" data-main-name="${e(o?.workName)}">
@@ -282,15 +284,15 @@ export function installIntakeLists(drawer,getState,getSession){
     }
   }
   function show(input,typing=false,explicit=false){
-    const customer=input.name==='customer',key=nameKey(input.value);
-    if(customer&&!allowed(input)){close();return;}
-    const contacts=customer&&(key||explicit)?intakeClients(getState()):null;
+    const customer=input.name==='customer',phone=input.name==='phone',key=nameKey(input.value);
+    if((customer||phone)&&!allowed(input)){close();return;}
+    const contacts=(customer||phone)&&(key||explicit)?intakeClients(getState()):null;
     if(customer&&typing&&(input.form.id==='intake-form'||autoPhone.has(input.form.elements.namedItem('phone')))){
       const match=contacts?.names.get(key);
       syncPhone(input,input.form.id==='intake-form'&&match?.size===1?match.values().next().value:null);
     }
     if(document.activeElement!==input&&document.activeElement!==trigger(input))return;
-    const choices=customer?(key?clientChoices(contacts.names,key):contacts?.recent||[]):fieldChoices(input,typing?key:'');
+    const choices=customer||phone?(key?clientChoices(contacts.names,key,phone):contacts?.recent||[]):fieldChoices(input,typing?key:'');
     close();
     if(!choices.length&&!explicit)return;
     if(typing&&!customer&&choices.length===1&&nameKey(choices[0].name)===key)return;
@@ -338,11 +340,13 @@ export function installIntakeLists(drawer,getState,getSession){
     const input=current,item=items[index];
     close();
     if(!input?.isConnected||!item||item.phone&&!allowed(input))return;
-    if(item.phone)syncPhone(input,item,true);
-    input.value=item.name;
+    const target=item.phone?input.form.elements.namedItem('customer'):input;
+    if(item.phone)syncPhone(target,item,true);
+    target.value=item.name;
     dirty.delete(input);
+    dirty.delete(target);
     accepting=true;
-    input.dispatchEvent(new Event('input',{bubbles:true}));
+    target.dispatchEvent(new Event('input',{bubbles:true}));
     accepting=false;
   }
   // Opening the last row can otherwise leave every revealed field below
@@ -385,12 +389,15 @@ export function installIntakeLists(drawer,getState,getSession){
   });
   drawer.addEventListener('intake-history',event=>{
     markAppearance(event.target.elements.namedItem('appearance'));
-    const input=event.target.elements.namedItem('customer');
-    if(!input?.matches(selector))return;
-    if(!allowed(input)){
-      if(current===input)close();
+    const fields=event.target.elements,customer=fields.namedItem('customer'),phone=fields.namedItem('phone');
+    if(!customer?.matches(selector))return;
+    const granted=allowed(customer);
+    if(phone?.matches(selector))allowed(phone);
+    if(!granted){
+      if(current===customer||current===phone)close();
       return;
     }
+    const input=phone&&(current===phone||document.activeElement===phone&&dirty.has(phone))?phone:customer;
     if(input!==current&&!dirty.has(input))return;
     const previous=current===input&&items[active];
     show(input,dirty.has(input),current===input&&!input.value.trim());
@@ -433,7 +440,9 @@ export function installIntakeLists(drawer,getState,getSession){
       const phone=input.name==='customer'&&input.form.elements.namedItem('phone');
       const unique=['customer','advertisingSource','fault'].includes(input.name)&&dirty.has(input)&&input.value.trim().length>=2&&items.length===1&&
         (!phone?.value||autoPhone.has(phone));
-      if(!event.shiftKey&&(active>=0||unique))choose(Math.max(0,active));
+      const exactPhone=input.name==='phone'&&dirty.has(input)&&items.length===1&&
+        !input.form.elements.namedItem('customer').value.trim()&&phoneKey(input.value)===phoneKey(items[0].phone);
+      if(!event.shiftKey&&(active>=0||unique||exactPhone))choose(Math.max(0,active));
       else close();
       return; // Native Tab advances to the next field.
     }

@@ -72,7 +72,9 @@ function orderItems(s,o,open){
     <tbody>${work.map(line=>`<tr><td class="order-work-cell"><span class="sr-only">Работа</span>${icon('wrench','sm')}${e(line.name)}
       ${line.materialId?`<small>С деталью · ${rub(line.price+(parts.find(part=>part.id===line.materialId)?.saleKopeks||0))}</small>`:''}
       <div class="order-row-actions">${master==='Не назначен'?'':`<small title="Мастер заказа">${e(master)}</small>`}${open&&line.id?btn('order-work','Изменить',itemsAttrs(o,line),'sm ghost')+(line.materialId?'':btn('order-work-remove','Удалить',itemsAttrs(o,line),'sm danger')):''}</div></td>
-      <td>${line.quantity}</td><td>${e(line.warranty||'—')}</td><td class="money">${rub(line.price)}</td><td class="money">${rub(line.price*line.quantity)}</td></tr>`).join('')}
+      <td>${line.quantity}</td><td>${e(line.warranty||'—')}</td>${o.priceConfirmed===false&&!line.id
+        ?'<td class="money">—</td><td class="money">—</td>'
+        :`<td class="money">${rub(line.price)}</td><td class="money">${rub(line.price*line.quantity)}</td>`}</tr>`).join('')}
       ${parts.map(part=>partRow(o,part,open)).join('')}
       ${work.length||parts.length?'':'<tr><td colspan="5" class="muted">Работы и запчасти пока не добавлены</td></tr>'}</tbody></table></div>
     <div class="order-amounts"><div><span>Всего</span><strong>${o.priceConfirmed===false?'Не указано':rub(total(o))}</strong></div>

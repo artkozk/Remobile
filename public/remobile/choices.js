@@ -1,3 +1,5 @@
+import {norm} from './shared.js';
+
 const built=new WeakMap();
 let opened=null,nextId=0;
 function positionMenu(){
@@ -58,13 +60,87 @@ function toggle(select,button){
   const host=select.closest('dialog[open]')||document.body;
   host.append(menu);
   opened={select,button,menu,choices,active:Math.max(0,choices.findIndex(choice=>choice.option.selected))};
+  if(select.dataset.workPrefix)enableWorkSearch(opened);
   button.setAttribute('aria-expanded','true');button.setAttribute('aria-controls',menu.id);
   positionMenu();
-  if(opened)highlight(opened.active);
+  if(opened){
+    highlight(opened.active);
+    if(!matchMedia('(pointer:coarse)').matches)opened.search?.focus({preventScroll:true});
+  }
+}
+
+// Search is local to this menu. A typed label only becomes an order field
+// after explicit selection, and is never added to the shared catalog.
+function enableWorkSearch(control){
+  const {menu,button,select,choices}=control;
+  const popup=document.createElement('div'),search=document.createElement('input');
+  popup.className='choice-menu work-search';
+  menu.replaceWith(popup);
+  menu.className='work-search-results';
+  popup.append(search,menu);
+  control.menu=popup;
+  control.search=search;
+  search.placeholder='Найти или ввести работу';
+  search.maxLength=300;
+  search.autocomplete='off';
+  search.setAttribute('role','combobox');
+  search.setAttribute('aria-label','Поиск работы');
+  search.setAttribute('aria-expanded','true');
+  search.setAttribute('aria-controls',menu.id);
+  const item=document.createElement('div');
+  item.setAttribute('role','option');
+  item.id=menu.id+'-custom';
+  item.hidden=true;
+  item.addEventListener('pointerdown',event=>event.preventDefault());
+  item.addEventListener('click',()=>choose(control.custom));
+  menu.append(item);
+  search.addEventListener('input',()=>{
+    const name=search.value.trim();
+    const words=name.split(/\s+/).map(norm).filter(Boolean);
+    const matches=choices.filter(({option,item})=>{
+      item.hidden=!!name&&(!option.value||!words.every(word=>option.dataset.match?.includes(word)));
+      item.classList.remove('active');
+      return !item.hidden;
+    });
+    const exact=matches.findIndex(({option})=>norm(option.text)===norm(name));
+    const active=exact>=0?exact:name&&matches.length===1?0:-1;
+    item.hidden=!name||exact>=0;
+    item.classList.remove('active');
+    if(!item.hidden){
+      item.textContent='Своя работа «'+name+'»';
+      control.custom=new Option(name,select.dataset.workPrefix+name);
+      control.custom.dataset.custom='';
+      control.custom.dataset.match=norm(name);
+      matches.push({item,option:control.custom});
+    }
+    control.choices=matches;
+    popup.scrollTop=0;
+    highlight(active);
+  });
+  search.addEventListener('keydown',event=>{
+    if(event.isComposing)return;
+    const {key}=event,{active,choices}=control;
+    if(key==='Tab'||key==='Escape'){
+      if(key==='Escape'){event.preventDefault();event.stopPropagation();}
+      if(key==='Tab'&&!event.shiftKey&&active>=0)choose(choices[active].option);
+      else closeChoices();
+      button.focus({preventScroll:true});
+    }else if(key==='Enter'){
+      event.preventDefault();
+      if(active>=0)choose(choices[active].option);
+      else if(choices.length===1)choose(choices[0].option);
+    }else if(key==='ArrowDown'||key==='ArrowUp'){
+      event.preventDefault();
+      const last=choices.length-1;
+      highlight(key==='ArrowDown'?(active===last?0:active+1):(active<=0?last:active-1));
+    }
+  });
 }
 
 function choose(option){
   const select=opened?.select;
+  if(opened?.search)opened.button.focus({preventScroll:true});
+  if(select&&option===opened.custom)select.add(option);
   closeChoices();
   if(!select||select.selectedIndex===option.index)return;
   select.selectedIndex=option.index;
@@ -75,9 +151,12 @@ function choose(option){
 function highlight(index){
   opened.active=index;
   opened.choices.forEach(({item},i)=>item.classList.toggle('active',i===index));
+  const focus=opened.search||opened.button;
+  if(index<0){focus.removeAttribute('aria-activedescendant');return;}
   const chosen=opened.choices[index].item;
-  opened.button.setAttribute('aria-activedescendant',chosen.id);
-  if(chosen.offsetTop<opened.menu.scrollTop||chosen.offsetTop+chosen.offsetHeight>opened.menu.scrollTop+opened.menu.clientHeight){
+  focus.setAttribute('aria-activedescendant',chosen.id);
+  const inset=opened.search?.offsetHeight||0;
+  if(chosen.offsetTop<opened.menu.scrollTop+inset||chosen.offsetTop+chosen.offsetHeight>opened.menu.scrollTop+opened.menu.clientHeight){
     opened.menu.scrollTop=Math.max(0,chosen.offsetTop-chosen.offsetHeight);
   }
 }

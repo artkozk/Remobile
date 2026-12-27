@@ -246,7 +246,9 @@ await testPreview(async origin=>{
         expectedPriceKopeks:part.price,saleKopeks:part.price,repairTotalKopeks:250000},
     });
     const first=await send(paths,front,create),id=first.resultId;
-    assert.ok((await send(paths,front,create)).replayed);
+    const retry=await send(paths,front,create);
+    assert.ok(retry.replayed);
+    assert.equal(retry.resultId,id,'Retry must open the original order, including its part');
     const current=s=>s.orders.find(row=>row.id===id);
     assert.deepEqual([total(current(first.state)),paid(first.state,id),dueFor(first.state,current(first.state))],[250000,50000,200000]);
     assert.equal(first.state.purchases.length,state.purchases.length+1);

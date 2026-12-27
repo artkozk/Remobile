@@ -163,10 +163,8 @@
 #drawer .order-card .order-items-actions [data-action=order-work] { color:var(--text-secondary); }
 #drawer .order-items-actions [data-action=order-work] .icon { color:var(--heading); width:14px; height:14px; }
 #drawer .order-card .order-items-actions .order-add-choice :is(summary,.action-link) {
-  color:white; background:var(--accent); border-color:var(--accent);
   font-weight:500; padding-inline:15px;
 }
-#drawer .order-card .order-items-actions .order-add-choice :is(summary,.action-link):hover { filter:brightness(.93); }
 #drawer .order-items-table .order-work-cell { position:relative; }
 #drawer .order-items-table .order-work-cell > .icon { color:var(--text-secondary); margin-inline-end:8px; }
 #drawer .order-items-table .order-work-cell small { margin:0; color:var(--text-muted); overflow-wrap:anywhere; }

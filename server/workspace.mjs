@@ -3,6 +3,7 @@ import {dueFor,isClosed} from '../public/remobile/shared.js';
 import {editableLegacyOrder,hydrateLegacy,projectImportedReceipts} from './legacy.mjs';
 import {resolvePublicOffer,SupplierError} from './suppliers/catalog.mjs';
 
+const requestWindow=300;
 const importedOrderActions=new Set([
   'order.edit','order.editWithPart','order.status','order.issue','order.payment','order.refund','order.returnUnrepaired',
   'order.note','order.addPart','order.receivePart','order.delete','order.workSave','order.workRemove',
@@ -11,7 +12,7 @@ const stateCollections=new Set(['orders','deletedOrders','catalog','stock','purc
 function workspaceChanges(before,after){
   const values={},collections={};
   for(const [key,value] of Object.entries(after)){
-    if(key==='requestIds')continue;
+    if(key==='requestIds'||key==='requestResults')continue;
     if(stateCollections.has(key)){
       const prior=new Map((before[key]||[]).map(row=>[row.id,row])),upsert=[];
       value.forEach((row,index)=>{
@@ -61,7 +62,13 @@ function confirmedIssue(state,p){
 export async function mutateWorkspace(db,mode,body,actor,{compact=false,authorize,beforeCommit}={}){
   const current=await loadWorkspace(db,mode,false);
   if(typeof body.requestId!=='string'||!/^[-\w]{16,100}$/.test(body.requestId))throw new DomainError('Не удалось распознать действие. Обновите страницу.');
-  if(current.state.requestIds.includes(body.requestId))return {...await loadWorkspace(db,mode),replayed:true};
+  if(current.state.requestIds.includes(body.requestId)){
+    const saved=current.state.requestResults?.find(row=>row.requestId===body.requestId&&
+      row.actor===actor&&row.type===body.command?.type);
+    const workspace=await loadWorkspace(db,mode);
+    beforeCommit?.();
+    return {...workspace,replayed:true,...(saved?{resultId:saved.resultId}:{})};
+  }
   if(body.revision!==current.revision)return {...await loadWorkspace(db,mode),conflict:true};
   const before=compact?{...current.state,orders:[...current.state.orders],catalog:[...current.state.catalog]}:null;
   let command=body.command;
@@ -83,7 +90,16 @@ export async function mutateWorkspace(db,mode,body,actor,{compact=false,authoriz
     const resolvedPart={...p,source:'catalog',partId:offer.id};
     command={...command,payload:combined?{...command.payload,selection:resolvedPart}:resolvedPart};
   }
-  const result=executeCommand(current.state,command,actor);result.state.requestIds=[body.requestId,...current.state.requestIds].slice(0,300);
+  const result=executeCommand(current.state,command,actor);
+  result.state.requestIds=[body.requestId,...current.state.requestIds].slice(0,requestWindow);
+  // Keep the document ID in the same atomic write and retention window as
+  // the deduplication key. Never persist the request body or a second receipt.
+  const results=current.state.requestResults||[];
+  const expired=current.state.requestIds[requestWindow-1];
+  if(expired)result.state.requestResults=results.filter(row=>row.requestId!==expired);
+  if(result.resultId&&['order.create','order.intakeWithPart','sale.create'].includes(command.type)){
+    (result.state.requestResults??=[]).unshift({requestId:body.requestId,actor,type:command.type,resultId:result.resultId});
+  }
   const changes=compact?workspaceChanges(before,result.state):null;
   const changed=changes?.collections.orders?.upsert;
   if(changed){

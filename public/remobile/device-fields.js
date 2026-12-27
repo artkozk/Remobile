@@ -5,11 +5,12 @@ import {deviceField,e,field,input,options} from './ui-utils.js';
 
 export function intakeLookup(prefix,name,label,value,attributes){
   const id=prefix+'-'+name;
-  const action=name==='customer'?'Выбрать клиента':'Выбрать из списка · '+label;
-  const control=input(name,value,'text','id="'+id+'" data-intake-list role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" '+attributes);
+  const contact=name==='customer'||name==='phone';
+  const action=name==='phone'?'Найти клиента по телефону':name==='customer'?'Выбрать клиента':'Выбрать из списка · '+label;
+  const control=input(name,value,name==='phone'?'tel':'text','id="'+id+'" data-intake-list role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" '+attributes);
   return `<div class="field"><span><label for="${id}">${e(label)}</label></span>
     <span class="source-entry">${control}<button type="button" tabindex="-1" aria-haspopup="listbox" aria-expanded="false"
-      data-intake-open="${name}" aria-label="${e(action)}" title="${e(action)}" ${name==='customer'?'hidden':''}>
+      data-intake-open="${name}" aria-label="${e(action)}" title="${e(action)}" ${contact?'hidden':''}>
       <span class="choice-chevron" aria-hidden="true"></span>
     </button></span></div>`;
 }

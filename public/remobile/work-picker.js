@@ -1,8 +1,8 @@
-import {norm,orderWorkItems,rub,SERVICE_TYPES,total,workMaterial} from './shared.js';
+import {norm,orderWorkItems,rub,SERVICE_TYPES,total,unpricedMainWork,workMaterial} from './shared.js';
 import {e,icon,input} from './ui-utils.js';
 import {inferPartDeviceType} from './device-types.js';
 import {serviceIdentity} from './service-lookup.js';
-import {serviceTariff,serviceTariffReason} from './service-tariffs.js';
+import {fixedServiceNames,serviceTariff,serviceTariffReason} from './service-tariffs.js';
 
 const {battery,camera,charging,display,glass,housing,joystick,speaker}=SERVICE_TYPES;
 const diagnosis='Диагностика',board='Ремонт платы',liquid='Чистка после попадания влаги';
@@ -25,9 +25,13 @@ const names={
   'Колонка':[battery,charging,speaker,'Замена кнопок','Ремонт блока питания','Ремонт усилителя','Замена разъёма AUX',housing],
   'Другое':[battery,charging,'Чистка контактов','Замена кнопок',housing,'Замена шлейфа',speaker,'Ремонт блока питания'],
 };
-export function workNames(type){
+export function workNames(type,device=''){
   const list=Object.hasOwn(names,type)?names[type]:names['Другое'];
-  return [diagnosis,...list,board,liquid];
+  const jobs=[diagnosis,...list,board,liquid];
+  const fixed=fixedServiceNames(device);
+  if(!fixed.length)return jobs;
+  const offered=new Set(jobs.map(name=>serviceTariff(device,name)?.workName||name));
+  return jobs.concat(fixed.filter(name=>!offered.has(name)));
 }
 
 const terms=[['аккумулятор','акб'],['диспле','экран'],['разъем','зарядка'],['hdmi','хдми'],
@@ -35,7 +39,7 @@ const terms=[['аккумулятор','акб'],['диспле','экран'],[
   ['колпачков','грибки накладки шляпки'],['гидрогел','поклейка гидрогель'],['заднегостекла','задняя крышка'],
   ['термопрокладок','термопрокладки термоинтерфейс'],['видеовыхода','hdmi видеопорт'],
   ['заменанакопителя','hdd жесткий диск'],['жесткогодиска','hdd винчестер'],['установкапрограмм','установка по софт']];
-function searchKey(name){
+export function workSearchKey(name){
   const text=norm(name);
   return [text,...terms.filter(([stem])=>text.includes(stem)).map(([,alias])=>alias)].join(' ');
 }
@@ -49,7 +53,7 @@ function clearable(name,value,label,attrs){
     '<button type="button" tabindex="-1" data-work-clear="'+name+'" aria-label="'+label+'"'+(value?'':' hidden')+'>'+icon('close','sm')+'</button></div>';
 }
 function workButton(name,selected,index){
-  return '<button type="button" role="option" tabindex="-1" id="work-option-'+index+'" data-work-name="'+e(name)+'" data-match="'+e(searchKey(name))+'" aria-selected="'+(norm(name)===norm(selected))+'">'+e(name)+'</button>';
+  return '<button type="button" role="option" tabindex="-1" id="work-option-'+index+'" data-work-name="'+e(name)+'" data-match="'+e(workSearchKey(name))+'" aria-selected="'+(norm(name)===norm(selected))+'">'+e(name)+'</button>';
 }
 
 export function workPicker(order,line){
@@ -60,7 +64,7 @@ export function workPicker(order,line){
   // Bundled main repairs can include multiple jobs joined by semicolons.
   const existing=orderWorkItems(order).filter(item=>!line||item.id!==line.id)
     .flatMap(item=>item.id?[item.name]:item.name.split(';')).map(name=>workKey(order.device,name));
-  const jobs=workNames(order.deviceType||serviceIdentity(order.device)?.type||inferPartDeviceType({model:order.device}));
+  const jobs=workNames(order.deviceType||serviceIdentity(order.device)?.type||inferPartDeviceType({model:order.device}),order.device);
   // Surface fixed prices for this exact device ahead of unpriced suggestions.
   const priced=new Set(jobs.filter(name=>serviceTariff(order.device,name)));
   jobs.sort((a,b)=>Number(priced.has(b))-Number(priced.has(a)));
@@ -105,7 +109,9 @@ export function workPicker(order,line){
     <div id="work-source" role="status">${line?'Цена сохранена в заказе.':''}</div>
     <div class="work-summary" aria-live="polite" aria-atomic="true">
       <div>За работу<strong data-work-sum>${line?rub(line.price*line.quantity):'—'}</strong></div>
-      <div>Итого по заказу<strong data-work-total>${line?rub(total(order)):'—'}</strong></div>
+      <div>Итого по заказу${unpricedMainWork(order)
+        ?'<strong data-work-total data-unpriced>Не указано</strong>'
+        :`<strong data-work-total>${line?rub(total(order)):'—'}</strong>`}</div>
       <p data-work-error hidden></p>
     </div>
   </div>`;
@@ -177,7 +183,8 @@ function refreshTotals(form){
   price.setCustomValidity(error&&quantity.validity.valid?error:'');
   const valid=validPrice&&quantity.validity.valid&&!error;
   form.querySelector('[data-work-sum]').textContent=valid?rub(sum):'—';
-  form.querySelector('[data-work-total]').textContent=valid?rub(total):'—';
+  const summary=form.querySelector('[data-work-total]');
+  if(!summary.hasAttribute('data-unpriced'))summary.textContent=valid?rub(total):'—';
 }
 
 function reveal(option){

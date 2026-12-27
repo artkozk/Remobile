@@ -202,7 +202,8 @@ function renderTariff(request,priceField,selected,preferred,amounts){
   const manual=priceField.dataset.manual==='true';
   const keep=keepSavedPrice&&!manual;
   const variants=component==='display'&&service==='display'?screenTariffs(device):{};
-  const choose=variants.original&&variants.copy;
+  const grades=Object.keys(variants).filter(key=>variants[key]);
+  const choose=grades.length>0;
   const tariff=serviceTariff(device,workName)||variants[request.variant];
   const quote=selected?.quote||(!choose&&!tariff&&!request.browse?preferred?.quote:null);
   const suggest=quote?quote.repairKopeks:tariff?tariff.priceKopeks+amounts.otherPartsKopeks+amounts.otherWorkKopeks:null;
@@ -230,10 +231,11 @@ function renderTariff(request,priceField,selected,preferred,amounts){
   if(applyQuote)message+=' С учётом выбора · '+rub(suggest)+'.';
   block.hidden=!message;
   const showChoices=choose&&!selected&&!manual&&!priceField.disabled&&!request.order?.workLines?.some(line=>line.component===component);
-  if(block.dataset.choices!==String(Boolean(showChoices))){
+  const visibleGrades=showChoices?grades:[];
+  if(block.dataset.choices!==visibleGrades.join(',')){
     block.replaceChildren(document.createElement('span'));
-    block.dataset.choices=String(Boolean(showChoices));
-    if(showChoices)for(const key of ['original','copy']){
+    block.dataset.choices=visibleGrades.join(',');
+    for(const key of visibleGrades){
       const button=document.createElement('button');
       button.type='button';
       button.className='btn sm action-link';
@@ -354,7 +356,7 @@ function renderIntakeParts(request){
       return label+' — нет совпадений'+(time?' · '+date(time,true):'')+'.';
     }):[];
   const missing=request.service&&!component&&!request.browse&&model&&order?.status!=='ready'&&
-    !/^(?:чистка|диагностика|перенос данных|установка программ|установка ос|установка системного по|калибровка|ремонт платы)/iu.test(request.workName);
+    !/^(?:чистка|диагностика|перенос данных|установка программ|установка ос|установка системного по|калибровка|ремонт платы|восстановление ios|прошивка|переустановка системы)/iu.test(request.workName);
   const errors=[...request.errors].map(([id,error])=>error+(request.checked.get(id)?'. Последняя проверка '+date(request.checked.get(id),true):''));
   status.textContent=[message,...errors,...empty,...rejected,note,
     missing?'Для этой работы вид детали не задан.':'',

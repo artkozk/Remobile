@@ -53,6 +53,7 @@ await testPreview(async origin=>{
     await hit('order-filters');
     assert.equal(await page.locator('[data-preset-id]').first().textContent(),'Цех <2>');
     await page.setViewportSize({width:360,height:800});
+    await page.locator('.orders-scroll').waitFor({state:'visible'});
     const quickTop=()=>page.locator('.orders-scroll').evaluate(n=>n.getBoundingClientRect().top+scrollY);
     const top=await quickTop();
     for(const [name,n] of [['Срок · цех',2],['Цех <2>',4]]){

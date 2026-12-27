@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "preview:workshop": "node scripts/preview.mjs",
+    "test:recovery": "node scripts/build-service-tariffs.mjs --check && node scripts/test-service-tariffs.mjs && node scripts/test-intake-lists.mjs && node scripts/test-intake-work.mjs && node scripts/test-intake-release.mjs && node scripts/test-real-intake-release.mjs && node scripts/test-action-priority.mjs && node scripts/test-work-materials.mjs && node scripts/test-order-presets.mjs && node scripts/test-preview.mjs && node scripts/test-preview-ui.mjs",
     "start:local": "node scripts/local-workshop.mjs",
     "test:shift-documents": "node scripts/test-document-reconciliation.mjs && node scripts/test-print-customer.mjs && node scripts/test-sale-print.mjs && node scripts/test-opening-reconciliation.mjs && node scripts/test-finance-layout.mjs && node scripts/test-tools-layout.mjs && node scripts/test-acceptance-shift.mjs",
     "test:workshop": "node scripts/test-session.mjs && node scripts/test-shared-sign-in.mjs && node scripts/test-finance-history.mjs && node scripts/test-service-flow.mjs && node scripts/test-issue.mjs && node scripts/test-sale-refunds.mjs && node scripts/test-repair-quotes.mjs && node scripts/test-supplier-snapshots.mjs && node scripts/test-smart48-account.mjs && node scripts/test-smart48-status.mjs && node scripts/test-backups.mjs && node scripts/test-staff.mjs && node scripts/test-transfer.mjs",

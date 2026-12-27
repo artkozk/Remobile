@@ -107,6 +107,7 @@ function restrictedState(state,session){
 // A restricted response is always derived from a complete workspace. Compact
 // deltas alone cannot prove ownership of every referenced row or reservation.
 export function workspaceResponse(data,session,history=false){
+  if(data.state)delete data.state.requestResults;
   if(!privileged(session)){
     if(!data.state||data.changes)forbidden();
     data.state=restrictedState(data.state,session);

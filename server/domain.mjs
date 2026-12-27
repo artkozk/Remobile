@@ -5,7 +5,7 @@ import {reversalLines} from '../public/remobile/finance-reversal.js';
 import {blockedPart,roundRepairQuote} from '../public/remobile/pricing.js';
 import {intakeOperation,componentMatches,matchesServiceModel} from '../public/remobile/service-components.js';
 import {adaptiveScore} from '../public/remobile/adaptive-search.js';
-import { fitsModel, STATUS, ACTIVE, TRANSITIONS, SERVICE_TYPES, partService, partsAmount, addedWorkAmount, orderWorkItems, total, paid, dueFor, balance, available, purchaseTotal, purchasePaid, isClosed, canEditOrder, canEditOrderPrice, norm, parseCSV, hasUnallocatedArchivePayment, unallocatedPaymentNotice } from '../public/remobile/shared.js';
+import { fitsModel, STATUS, ACTIVE, TRANSITIONS, SERVICE_TYPES, partService, partsAmount, addedWorkAmount, hasMainWork, unpricedMainWork, total, paid, dueFor, balance, available, purchaseTotal, purchasePaid, isClosed, canEditOrder, canEditOrderPrice, norm, parseCSV, hasUnallocatedArchivePayment, unallocatedPaymentNotice } from '../public/remobile/shared.js';
 import {applyPayroll,preparePayrollPayment,PayrollError} from './payroll.mjs';
 import {applyOpeningBalance,LaunchError} from './launch.mjs';
 export class DomainError extends Error { constructor(message,code='validation'){super(message);this.code=code;} }
@@ -57,9 +57,14 @@ function rememberDocument(s,o,kind){
   const transactions=s.transactions.filter(t=>t.orderId===o.id&&['payment','refund'].includes(t.kind));
   (o.documents??={})[kind]=structuredClone({order,settings,transactions});
 }
-function setOrderTotal(o,full){
+function setOrderTotal(o,full,{confirmed=true,fromWork=false}={}){
   if(full<partsAmount(o)+addedWorkAmount(o))fail('Стоимость ремонта ниже суммы добавленных работ и запчастей.');
-  o.agreedKopeks=full;o.laborKopeks=full-partsAmount(o);o.pricingMode='included';o.priceConfirmed=true;
+  o.agreedKopeks=confirmed?full:null;
+  o.laborKopeks=full-partsAmount(o);
+  o.pricingMode='included';
+  o.priceConfirmed=confirmed;
+  if(confirmed&&fromWork)o.priceFromWork=true;
+  else delete o.priceFromWork;
 }
 function setDiagnosticFee(o,kept){
   o.laborKopeks=kept;o.agreedKopeks=kept;o.workName=kept?'Диагностика':'';
@@ -87,7 +92,6 @@ function allocateMaterial(order,part,sourceLine,payload,full){
   choice.line.materialId=sourceLine.id;
   return choice.line;
 }
-const hasMainWork=order=>orderWorkItems(order).length>(order.workLines?.length||0);
 // The first main repair can be assigned at intake, on edit or with the
 // first part. An empty warranty on a pre-existing repair stays empty.
 function applyNewWorkWarranty(order,hadMain=false){
@@ -225,10 +229,16 @@ export function executeCommand(original,command,actor='Сотрудник',now=n
       }else if(p.siteTariff===false||next.price!==old?.price||next.name!==old?.name)delete next.tariffModel;
     }
     if(!old&&(!next||lines.length>=30))fail('В заказ можно добавить до 30 работ.');
+    // A priced extra is only a subtotal when the primary repair has no price.
+    // On a blank intake the first job can establish the price. Remember that
+    // origin so removing the last job does not silently agree to free service.
+    const fromWork=o.priceFromWork===true||o.priceConfirmed===false&&!hasMainWork(o);
+    const lastRemoved=fromWork&&!next&&lines.length===1&&!hasMainWork(o)&&!partsAmount(o);
+    const confirmed=!unpricedMainWork(o)&&!lastRemoved;
     const full=total(o)+(next?next.price*next.quantity:0)-(old?old.price*old.quantity:0);
-    if(full<paid(s,o.id))fail('Итог ниже внесённой оплаты.');
+    if((confirmed||o.priceConfirmed!==false)&&full<paid(s,o.id))fail('Итог ниже внесённой оплаты.');
     o.workLines=old?lines.flatMap(line=>line.id===old.id?(next?[next]:[]):[line]):[...lines,next];
-    setOrderTotal(o,amount(full,'стоимость ремонта',true));
+    setOrderTotal(o,amount(full,'стоимость ремонта',true),{confirmed,fromWork});
     o.updatedAt=now;
     event(s,o.id,`${next?old?'Изменена работа':'Добавлена работа':'Удалена работа'}: ${next?.name||old.name}`,actor,now);
   }else if(type==='order.payroll'){

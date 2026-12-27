@@ -134,6 +134,9 @@ await testPreview(async origin=>{
     await confirm.click();
     await page.waitForSelector('.order-card');
     assert.equal((await workspace()).state.orders.find(o=>o.number===12560).status,'issued');
+    await page.waitForSelector('#preview-paper[open] .order-print-warranty');
+    assert.equal(await page.locator('#preview-paper article').count(),1);
+    await click('#preview-paper button');
     await click('#drawer [data-action=close]');
     await marker();
     await click('[data-preview-reset]');

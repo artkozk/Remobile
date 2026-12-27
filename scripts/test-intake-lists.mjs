@@ -74,8 +74,40 @@ async function check(width,height,restricted=false){
     await client.fill(names[0]);
     assert.equal(await list.count(),0);
     assert.equal(await phone.inputValue(),'');
+    await phone.fill(clients[2].phone);
+    await phone.press('ArrowDown');
+    assert.equal(await list.count(),0);
+    assert.equal(await client.inputValue(),names[0]);
+    assert.equal(await page.locator('[data-intake-open=phone]').isVisible(),false);
     return page.close();
   }
+  // Find a returning customer starting from the telephone field. A partial
+  // match or a delayed history response must not overwrite a manual name.
+  await phone.fill('000-01');
+  assert.equal(await rows.count(),9);
+  await inspect(phone,'phones');
+  await phone.press('Tab');
+  assert.equal(await client.inputValue(),'');
+  await phone.fill('8 (000) 000 01 03');
+  await phone.press('Tab');
+  assert.equal(await client.inputValue(),names[3]);
+  assert.equal(await phone.inputValue(),clients[3].phone);
+  await client.fill('Новый клиент');
+  await phone.fill('01-08');
+  await page.locator('#intake-form').dispatchEvent('intake-history');
+  await phone.press('Tab');
+  assert.equal(await client.inputValue(),'Новый клиент');
+  assert.equal(await phone.inputValue(),'01-08');
+  await phone.fill('01-02');
+  await phone.press('ArrowDown');
+  await phone.press('Enter');
+  assert.equal(await client.inputValue(),names[2]);
+  assert.equal(await phone.inputValue(),clients[2].phone);
+  await phone.fill('01-07');
+  await click(rows.first());
+  assert.equal(await client.inputValue(),names[7]);
+  assert.equal(await phone.inputValue(),clients[7].phone);
+  await phone.fill('');
   await client.fill('d');
   assert.equal(await rows.count(),8);
   assert.doesNotMatch(await list.textContent(),/→/);

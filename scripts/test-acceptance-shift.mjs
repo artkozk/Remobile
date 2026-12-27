@@ -39,7 +39,13 @@ async function checkShift(label,run){
     const first=await write(user,packet);
     const saved=await read();
     assert.equal(saved.revision,revision+1,type);
-    assert.equal((await write(user,packet)).replayed,true,type+' retry');
+    const retry=await write(user,packet);
+    assert.equal(retry.replayed,true,type+' retry');
+    if(['order.create','order.intakeWithPart','sale.create'].includes(type)){
+      assert.ok(first.resultId);
+      assert.equal(retry.resultId,first.resultId,type+' retry must identify the saved document');
+      assert.equal((await write(user===owner?manager:owner,packet)).resultId,undefined);
+    }
     assert.equal((await write(user,{...packet,requestId:randomUUID()})).conflict,true,type+' stale tab');
     assert.deepEqual(await read(),saved,type+' must execute once');
     return first.resultId;
