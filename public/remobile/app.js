@@ -719,6 +719,7 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
         master,location:'',stage,overdue:false,showFilters:!!(stage||master),orderOffset:0,selectedOrderId:null,q:''});
     }
     if(el.dataset.reportRange==='month')Object.assign(ui,{reportRange:'month',reportFrom:'',reportTo:'',reportData:null});
+    if(el.dataset.reportRange==='current-week'&&ui.overviewData?.week?.length)Object.assign(ui,{reportRange:'custom',reportFrom:ui.overviewData.week[0].day,reportTo:ui.overviewData.week.at(-1).day,reportData:null});
     if(ui.page==='settings')ui.settingsTab='service';
     if(ui.page==='purchases'&&el.dataset.purchaseStatus==='due')ui.purchaseStatus='due';
     if(ui.page==='stock'&&el.hasAttribute('data-stock-all')){ui.stockTab='stock';ui.low=false;ui.stockFamily='';}
@@ -905,7 +906,8 @@ async function action(el){const a=el.dataset.action,{id,source,orderId,lineId}=a
   else if(a==='purchase-copy'){const b=state.purchases.find(b=>b.id===id);csvDownload(`Remobile-закупка-З${b.number}.csv`,[['Поставщик','Артикул','Наименование','Количество','Закупка, ₽'],...b.lines.map(l=>[b.supplier,l.sku,l.name,l.quantity,l.unitCost/100])]);toast('Список закупки скачан. Поставщику не отправлен.');}
   else if(a==='finance-page'){ui.financePage=Number(el.dataset.page);renderRegion('#transaction-list');}
   else if(a==='report-detail'&&canPage(ui.session,ui.page==='finance'?'finance':'reports')){
-    show({type:'report-detail',metric:el.dataset.metric,month:el.dataset.month,page:0});
+    const {metric,month,scope,day,channel}=el.dataset;
+    show({type:'report-detail',metric,month,scope,day,channel,page:0});
   }
   else if(a==='report-page'&&open?.type==='report-detail'){
     open.page=Number(el.dataset.page);renderDrawer();

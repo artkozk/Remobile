@@ -235,6 +235,78 @@ async function desktop(browser){
   await page.close();
 }
 
+async function vendorLookup(browser){
+  const {page,db,field,form,submit}=await open(browser,1366);
+  assert(await submit.isDisabled(),'A blank order cannot be paid');
+  const vendor=form.locator('.sale-vendor-toggle'),section=form.locator('.sale-vendors');
+  const stock=field('stock-query-0'),id=field('stock-0'),price=field('price-0');
+  const calls=[],started=Promise.withResolvers(),release=Promise.withResolvers();
+  await page.route(origin+'/api/suppliers?*',async route=>{
+    const req=route.request(),url=new URL(req.url());
+    const q=url.searchParams.get('q');
+    calls.push([req.method(),q,url.searchParams.get('component')]);
+    if(q==='Samsung A56'){
+      started.resolve();
+      await release.promise;
+    }
+    const failed=q==='Galaxy A53';
+    const suppliers=[{supplierId:'smart48',status:failed?'error':'ok'},{supplierId:'liberti',status:'ok'}];
+    const part={sku:'LS-1',price:200000,supplier:'Либерти',supplierId:'liberti',availability:'in_stock',
+      stock:5,priceScope:'Учебные цены',name:'Дисплей '+q+' аналог InCell'};
+    const offers=[part,{...part,name:'Дисплей '+q+' оригинал',price:650000,supplierId:'smart48',supplier:'Smart48',sku:'SM-1'},
+      {...part,sku:'LS-3',price:123456,expiresAt:'2020-01-01T00:00:00Z',name:'Дисплей <i>тест</i>'}];
+    await route.fulfill({json:{offers,suppliers}});
+  });
+  assert(await vendor.isDisabled());
+  await field('customer').fill('Учебный клиент');
+  await stock.fill('Дисплей Samsung A34');
+  assert.deepEqual(calls,[],'Typing a name or product must not send supplier requests');
+  await vendor.click();
+  const lines=section.locator('.sale-vendor-item');
+  await lines.first().waitFor();
+  assert.deepEqual(calls,[['GET','Дисплей Samsung A34','display']]);
+  assert.equal(await lines.count(),3);
+  assert.match(await lines.first().innerText(),/SM-1/);
+  assert.equal(await lines.last().locator('strong').innerText(),'—');
+  assert.equal(await lines.last().locator('i').count(),0);
+  assert.equal(await section.locator('button,[role=option]').count(),0);
+  assert.equal(await id.inputValue(),'');
+  assert.equal(await price.inputValue(),'');
+  await price.fill('2000');
+  await field('cash').fill('2000');
+  assert(await submit.isDisabled(),'No stock ID even though the amounts match');
+  await form.evaluate(f=>f.requestSubmit());
+  assert.deepEqual(db.commands,[]);
+  for(const width of [1366,390,320]){
+    await page.setViewportSize({width,height:width<600?680:768});
+    assert(await section.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth));
+  }
+  await vendor.click();
+  assert(await section.isHidden());
+  await stock.fill('Samsung A56');
+  await vendor.click();
+  await started.promise;
+  await stock.fill('Galaxy A53');
+  assert(await section.isHidden());
+  await vendor.click();
+  await lines.first().waitFor();
+  release.resolve();
+  assert.match(await section.innerText(),/Smart48 — не удалось проверить/);
+  assert.doesNotMatch(await section.innerText(),/A56|SM-1/);
+  await stock.fill('TEST-102');
+  await stock.press('Tab');
+  assert.equal(await id.inputValue(),'b');
+  await field('cash').fill('1500');
+  assert(await submit.isEnabled());
+  await vendor.click();
+  await lines.first().waitFor();
+  assert.equal(await id.inputValue(),'b');
+  assert.equal(await price.inputValue(),'1500');
+  assert.equal(await field('cash').inputValue(),'1500');
+  assert.deepEqual(db.commands,[]);
+  await page.close();
+}
+
 async function mobile(browser){
   const {page,db,field,options,form,submit}=await open(browser,360);
   await field('customer').fill('Гость без карточки');
@@ -276,9 +348,10 @@ const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH||un
 try{
   await desktop(browser);
   await mobile(browser);
+  await vendorLookup(browser);
   await open(browser,1440,'technician');
   assert.deepEqual(errors,[]);
-  console.log('Sale entry passed: contacts, available stock, prices, keyboard, touch, line edits, payment and permissions.');
+  console.log('Sale entry passed: contacts, available stock, prices, keyboard, touch, line edits, vendor isolation, stale lookup, payment and permissions.');
 }finally{
   await browser.close();
   if(errors.length)console.error(errors);

@@ -63,6 +63,9 @@ export function visitReportEntries(state,legacyTransactions,apply){
     apply(tx.at,tx.signedKopeks>=0?'legacyIn':'legacyOut',Math.abs(tx.signedKopeks),tx);
   }
 }
+export const sourceLabel=order=>String(order.advertisingSource||'').trim().replace(/\s+/gu,' ')||'Не указан';
+export const sourceKey=label=>label.toLocaleLowerCase('ru-RU');
+
 export function summarizePeriods(state,legacyTransactions,period,{daily=false}={}){
   const months=new Map(),totals=row('');
   // Only the current-month overview asks for the two operational series.
@@ -83,8 +86,7 @@ export function summarizePeriods(state,legacyTransactions,period,{daily=false}={
     if(week.has(day)&&(field==='cashIn'||field==='cashOut'))week.get(day)[field]+=amount;
     if(!includesDay(period,day))return;
     if(days.size&&field==='received'){
-      const label=String(order.advertisingSource||'').trim().replace(/\s+/gu,' ')||'Не указан';
-      const key=label.toLocaleLowerCase('ru-RU');
+      const label=sourceLabel(order),key=sourceKey(label);
       if(!sources.has(key))sources.set(key,{label,count:0,priced:0,value:0});
       const item=sources.get(key),price=total(order);
       item.count++;

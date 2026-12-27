@@ -39,3 +39,48 @@
   #drawer #sale-form .field input[data-sale-search] { min-block-size: 44px; font-size: 16px; }
   #drawer #sale-form .check-line { min-block-size: 44px; }
 }
+
+/* Retail lookup never turns a vendor row into a selectable stock option. */
+#sale-form .sale-item-head {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:4px;
+  color:var(--panel-label);
+  font-weight:500;
+}
+#sale-form .sale-vendor-toggle {
+  border:0;
+  background:none;
+  color:var(--link);
+  padding:0;
+  font:inherit;
+  font-weight:400;
+  cursor:pointer;
+}
+#sale-form .sale-vendor-toggle:disabled {color:var(--text-secondary);cursor:default}
+#sale-form .sale-vendor-toggle:enabled:hover {text-decoration:underline}
+#sale-form .sale-vendors {
+  max-block-size:220px;
+  overflow:auto;
+  overscroll-behavior:contain;
+  overflow-wrap:anywhere;
+  min-inline-size:0;
+  font-size:var(--type-body);
+  font-weight:400;
+}
+#sale-form .sale-vendor-item {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) max-content;
+  gap:4px 8px;
+  border-top:1px solid var(--rule);
+  margin-block-start:5px;
+  padding:6px 6px 2px 0;
+  color:var(--text);
+}
+#sale-form .sale-vendor-item strong {font-variant-numeric:tabular-nums;font-weight:500}
+#sale-form .sale-vendors small {display:block;grid-column:1/-1;color:var(--text-secondary);font-size:var(--type-control)}
+@media(max-width:600px){
+  #sale-form .sale-vendor-toggle {min-block-size:44px}
+}

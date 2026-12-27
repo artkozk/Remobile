@@ -1,3 +1,6 @@
+import {apiFetch} from './http-client.js';
+import {partComponent} from './service-components.js';
+import {sourceGroup} from './service-quote.js';
 import {refundQuote,remainingUnits} from './sale-refund.js';
 import {searchText} from './adaptive-search.js';
 import {rub,balance,norm} from './shared.js';
@@ -35,11 +38,14 @@ function saleLine(line,i,removable){
   const item=line.kind==='service'
     ?field('Название услуги',input('name-'+i,line.name,'text',combobox+' data-sale-search="service" required maxlength="200" placeholder="Начните вводить название услуги"'),true)
     :`<div class="field wide">
-      <label for="sale-item-${i}">${glass?'Стекло со склада':'Товар'}</label>
+      <div class="sale-item-head"><label for="sale-item-${i}">${glass?'Стекло со склада':'Товар'}</label>
+        <button type="button" class="sale-vendor-toggle" aria-controls="sale-vendors-${i}" aria-expanded="false" disabled>У поставщиков</button>
+      </div>
       ${input('stock-query-'+i,line.query,'search',`${combobox} id="sale-item-${i}" data-sale-stock data-sale-search="stock"
         placeholder="Название, модель или артикул" aria-describedby="sale-stock-info-${i}" ${customerGlass?'disabled':'required'}`)}
       ${input('stock-'+i,customerGlass?'':line.stockId,'hidden','data-stock-id')}
       <small id="sale-stock-info-${i}" data-stock-info aria-live="polite"></small>
+      <div id="sale-vendors-${i}" class="sale-vendors" tabindex="0" role="region" aria-label="Предложения поставщиков" aria-live="polite" hidden></div>
       ${glass?`<label class="check-line"><input name="customer-material-${i}" type="checkbox" data-sale-material ${customerGlass?'checked':''}>Стекло клиента</label>`:''}
     </div>`;
   return `<section class="sale-editor-line" data-sale-line="${i}"><div class="form-grid">
@@ -99,10 +105,110 @@ function saleTotal(d){
   return d.lines.reduce((n,l)=>n+l.quantity*l.unitPriceKopeks,0)-d.discountKopeks;
 }
 
+// A supplier quote is a read-only reference, never a sale line. Only the
+// stock field of the explicitly chosen row can initiate a catalogue request.
+const vendorLookups=new WeakMap();
+function closeVendorList(button){
+  const job=vendorLookups.get(button);
+  if(!job)return;
+  vendorLookups.delete(button);
+  job.controller.abort();
+  clearTimeout(job.expiry);
+  job.panel.hidden=true;
+  job.info.hidden=false;
+  job.panel.replaceChildren();
+  button.setAttribute('aria-expanded','false');
+  button.textContent='У поставщиков';
+}
+function syncVendorList(button){
+  const field=button.closest('[data-sale-line]').querySelector('[data-sale-stock]');
+  const query=field.value.trim();
+  button.hidden=field.disabled;
+  button.disabled=field.disabled||query.length<2||query.length>120;
+  const job=vendorLookups.get(button);
+  if(job&&(field.disabled||query!==job.query||field.closest('[data-sale-line]').querySelector('[data-stock-id]').value!==job.id))closeVendorList(button);
+}
+function vendorAvailability(item){
+  if(item.availability==='in_transit')return 'В пути';
+  if(item.availability==='on_order')return 'Под заказ';
+  if(item.availability==='out_of_stock'||item.stock===0)return 'Нет в наличии';
+  if(item.availability!=='in_stock')return 'Наличие уточняется';
+  return item.stock>0?item.stock+' шт.':'В наличии';
+}
+async function toggleVendorList(button){
+  if(button.disabled)return;
+  if(vendorLookups.has(button))return closeVendorList(button);
+  const line=button.closest('[data-sale-line]'),field=line.querySelector('[data-sale-stock]');
+  const query=field.value.trim(),panel=line.querySelector('.sale-vendors'),controller=new AbortController();
+  const id=line.querySelector('[data-stock-id]').value;
+  const info=line.querySelector('[data-stock-info]');
+  const job={query,panel,controller,id,info};
+  // Keep the reservation warning for selected stock, but don't prompt the
+  // user to choose a stock suggestion while reading a vendor-only match.
+  info.hidden=!id;
+  button.closest('dialog')?.addEventListener('close',()=>closeVendorList(button),{signal:controller.signal,once:true});
+  const active=()=>button.isConnected&&vendorLookups.get(button)===job;
+  vendorLookups.set(button,job);
+  button.setAttribute('aria-expanded','true');
+  button.textContent='Скрыть предложения';
+  panel.hidden=false;
+  panel.textContent='Проверяем цены и наличие…';
+  // Use the typed product name or SKU. No client names, amounts, or other
+  // sale fields are sent to the catalogue.
+  const detected=partComponent({name:query});
+  const component=line.querySelector('[data-sale-kind]').value==='glass'?'glass':detected==='other'?'':detected;
+  const params=new URLSearchParams({q:query,component,supplier:'all',preview:'1'});
+  try{
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(20000)]);
+    const response=await apiFetch('/api/suppliers?'+params,{signal});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(!active())return;
+    const messages=[],failed=new Set();
+    for(const shop of data.suppliers){
+      const label=shop.supplierId==='smart48'?'Smart48':'Либерти';
+      if(shop.status==='error'){
+        failed.add(shop.supplierId);
+        messages.push(label+' — не удалось проверить.');
+      }else if(shop.status==='partial'||shop.completeSearch===false)messages.push(label+' — показана часть результатов.');
+    }
+    const items=data.offers.filter(item=>!failed.has(item.supplierId));
+    const unavailable=item=>item.availability!=='in_stock'||item.stock===0;
+    items.sort((a,b)=>Number(unavailable(a))-Number(unavailable(b))||sourceGroup(a)-sourceGroup(b));
+    const paint=()=>{
+      if(!active())return;
+      const now=Date.now();
+      let next=Infinity;
+      const rows=items.map(item=>{
+        const expiry=Date.parse(item.expiresAt||data.expiresAt);
+        const expired=item.stale||expiry<=now||(!item.expiresAt&&data.stale);
+        if(!expired&&expiry>now)next=Math.min(next,expiry);
+        const time=item.checkedAt||data.checkedAt;
+        const info=[item.supplier,item.sku,item.priceScope,time?date(time,true)+' мск':'',
+          expired?'Цена устарела':vendorAvailability(item)].filter(Boolean);
+        const price=!expired&&Number.isSafeInteger(item.price)&&item.price>0?rub(item.price):'—';
+        return '<div class="sale-vendor-item"><span>'+e(item.name)+'</span><strong>'+price+'</strong><small>'+e(info.join(' · '))+'</small></div>';
+      }).join('');
+      const scroll=panel.scrollTop;
+      const heading=items.length?'Цены поставщиков. Для продажи нужен товар на складе.':
+        (failed.size&&failed.size===data.suppliers.length?'':'Товары не найдены.');
+      panel.innerHTML=(heading?'<small>'+heading+'</small>':'')+
+        messages.map(m=>'<small>'+e(m)+'</small>').join('')+rows;
+      panel.scrollTop=scroll;
+      if(next<Infinity)job.expiry=setTimeout(paint,Math.min(next-now+1,2147483647));
+    };
+    paint();
+  }catch{
+    if(active())panel.textContent='Не удалось получить предложения. Проверьте запрос и повторите поиск.';
+  }
+}
+
 // Set a draft only on an explicit click. Never recalculate existing tenders
 // in the background when a price, line, quantity or discount changes.
 export function installSalePayment(drawer){
   drawer.addEventListener('click',event=>{
+    const vendor=event.target.closest('.sale-vendor-toggle');
+    if(vendor)return void toggleVendorList(vendor);
     const button=event.target.closest('button[data-sale-payment]');
     if(!button||button.disabled||button.form?.id!=='sale-form')return;
     const form=button.form,amounts=salePayload(form),total=saleTotal(amounts);
@@ -119,6 +225,7 @@ export function installSalePayment(drawer){
 }
 export function refreshSaleTotals(form){
   if(!form)return;
+  for(const button of form.querySelectorAll('.sale-vendor-toggle'))syncVendorList(button);
   const d=salePayload(form);
   const total=saleTotal(d);
   const remaining=total-d.cashKopeks-d.bankKopeks;
@@ -152,7 +259,7 @@ export function refreshSaleTotals(form){
   }
   const submit=form.ownerDocument.querySelector('button[form="sale-form"][type="submit"]');
   if(submit){
-    submit.disabled=badDiscount||remaining!==0||submit.getAttribute('aria-busy')==='true';
+    submit.disabled=!canFill||remaining!==0||submit.getAttribute('aria-busy')==='true';
     submit.setAttribute('aria-describedby','sale-total sale-remainder-label sale-remainder');
   }
 }

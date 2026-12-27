@@ -37,6 +37,33 @@
 .report-lines time { font-size: var(--type-small); }
 .report-lines strong { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .report-pages { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#month-overview button.shift-day,
+#month-overview button.channel-grid {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  min-inline-size: 0;
+}
+#month-overview button.shift-day {
+  padding: 0;
+  min-block-size: 0;
+  overflow: visible;
+}
+#month-overview button.channel-grid {
+  inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+#month-overview button.channel-grid > :first-child { color: var(--link); }
+#month-overview :is(button.channel-grid,button.shift-day):is(:hover,:focus-visible) {
+  background: var(--hover, #ebf3ff);
+  outline-offset: -2px;
+}
+#month-overview .week-legend .report-link {
+  text-decoration: none;
+  color: var(--link);
+}
+#month-overview .week-legend .report-link:is(:hover,:focus-visible) { text-decoration: underline; }
 @media (max-width: 520px) {
   .report-lines .report-link, .timeline-item .report-link { padding-block: 4px; }
   .report-pages { flex: 1; }

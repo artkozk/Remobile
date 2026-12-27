@@ -34,7 +34,7 @@ function periodCards(figures,busy){
 
 // The bars share the same scale. The exact counts stay available without a
 // pointer, and the four totals still lead to the corresponding documents.
-function monthBars(days){
+function monthBars(days,busy){
   if(!days?.length)return '';
   const peak=Math.max(...days.flatMap(d=>[d.received,d.issued]));
   if(!peak)return '';
@@ -44,11 +44,11 @@ function monthBars(days){
     ${days.map(({day,received,issued},i)=>{
       const label=Number(day.slice(8));
       const tick=i===days.length-1||i%step===0&&days.length-1-i>=Math.max(1,step-1);
-      return `<span class="shift-day" tabindex="${i===0?0:-1}" role="img" aria-label="${e(day)}. Принято ${received}, выдано ${issued}">
+      return `<button type="button" class="shift-day" tabindex="${i===0?0:-1}" data-action="report-detail" data-metric="received" data-scope="orders-day" data-day="${e(day)}" aria-label="${e(day)}. Принято ${received}, выдано ${issued}"${busy?' disabled':''}>
         <i style="height:${received*100/peak}%"></i><i style="height:${issued*100/peak}%"></i>
         ${tick?`<small>${label}</small>`:''}
         <span class="shift-point" aria-hidden="true">${date(day)} · принято ${received} · выдано ${issued}</span>
-      </span>`;
+      </button>`;
     }).join('')}
   </div>`;
 }
@@ -74,35 +74,34 @@ export function overviewWeek(u){
   </button>`;
 }
 
-function weekPlot(days){
+function weekPlot(days,busy){
   if(!days?.length)return '<p class="shift-hint">Обновите сводку за неделю</p>';
   const {income,expense,net}=weekFigures(days);
   const peak=Math.max(1,...days.flatMap(d=>[d.cashIn,d.cashOut]));
+  const figure=(label,metric,amount)=>`<span>${label} <strong><button type="button" class="report-link" data-action="report-detail" data-scope="week" data-metric="${metric}" aria-label="${label} за неделю · ${rub(amount)}"${busy?' disabled':''}>${rub(amount)}</button></strong></span>`;
   return `<div class="week-chart">
-    <div class="week-legend"><span>Приход <strong>${rub(income)}</strong></span>
-      <span>Расход <strong>${rub(expense)}</strong></span>
-      <span>Разница <strong>${rub(net)}</strong></span></div>
+    <div class="week-legend">${figure('Приход','cashIn',income)}${figure('Расход','cashOut',expense)}${figure('Разница','movement',net)}</div>
     <div class="shift-plot" role="group" aria-label="Приход и расход по дням недели">
       ${days.map(({day,cashIn,cashOut},i)=>{
         const exact=`${date(day)} · приход ${rub(cashIn)} · расход ${rub(cashOut)}`;
-        return `<span class="shift-day" tabindex="${i===0?0:-1}" role="img" aria-label="${e(exact)}">
+        return `<button type="button" class="shift-day" tabindex="${i===0?0:-1}" data-action="report-detail" data-scope="week" data-metric="movement" data-day="${e(day)}" aria-label="${e(exact)}"${busy?' disabled':''}>
           <i style="height:${cashIn*100/peak}%"></i><i style="height:${cashOut*100/peak}%"></i>
           <small>${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][i]}</small>
-          <span class="shift-point" aria-hidden="true">${e(exact)}</span></span>`;
+          <span class="shift-point" aria-hidden="true">${e(exact)}</span></button>`;
       }).join('')}
     </div><small>Движение в Remobile с понедельника. Без переводов и начальных остатков.</small>
   </div>`;
 }
 
-function sourcesPlot(items){
+function sourcesPlot(items,busy){
   if(!items?.length)return '<p class="shift-hint">В этом месяце ещё не принимали заказы.</p>';
   const peak=Math.max(1,...items.map(s=>s.count));
   return `<div class="channel-chart"><div class="channel-grid channel-head">
       <span>Откуда пришли</span><span>Заказов</span><span>На сумму</span></div>
-    <div class="channel-list" tabindex="0" role="region" aria-label="Источники заказов">
-      ${items.map(s=>`<div class="channel-grid"><span>${e(s.label)}<i aria-hidden="true" style="width:${100*s.count/peak}%"></i></span>
+    <div class="channel-list" role="region" aria-label="Источники заказов">
+      ${items.map(s=>`<button type="button" class="channel-grid" data-action="report-detail" data-scope="source" data-metric="received" data-channel="${e(s.label)}"${busy?' disabled':''}><span>${e(s.label)}<i aria-hidden="true" style="width:${100*s.count/peak}%"></i></span>
         <strong>${s.count}</strong><span>${s.priced?rub(s.value):'—'}${s.priced<s.count?`<small>Без цены · ${s.count-s.priced}</small>`:''}</span>
-      </div>`).join('')}
+      </button>`).join('')}
     </div><small>По дате приёма за месяц. Суммы заказов с подтверждённой ценой.</small>
   </div>`;
 }
@@ -116,16 +115,16 @@ export function currentMonthOverview(u){
   const switcher=[['orders','Заказы'],['money','Деньги'],['sources','Источники']].map(([key,title])=>
     `<button type="button" data-action="overview-mode" data-mode="${key}" aria-pressed="${key===mode}">${title}</button>`).join('');
   return `<section class="shift-panel" id="month-overview" aria-busy="${Boolean(busy)}" data-chart="${mode}"><div class="shift-head">
-    <h2>${e(heading)}</h2>${btn('nav','Выбрать период '+icon('arrow'),'data-page="reports" data-report-range="month"','sm shift-link')}</div>
+    <h2>${e(heading)}</h2>${btn('nav','Выбрать период '+icon('arrow'),'data-page="reports" data-report-range="'+(money&&u.overviewData?.week?.length?'current-week':'month')+'"','sm shift-link')}</div>
     <div class="chart-modes" role="group" aria-label="Диаграмма">${switcher}</div>
     ${u.overviewError?`<p role="alert">${e(u.overviewError)} ${btn('refresh','Повторить','','sm')}</p>`:
-      money?weekPlot(u.overviewData?.week):sources?sourcesPlot(u.overviewData?.sources):
+      money?weekPlot(u.overviewData?.week,busy):sources?sourcesPlot(u.overviewData?.sources,busy):
       figures?`<dl class="stats-grid">
         ${metricCard('received','Принято',figures.received,'',busy)}
         ${metricCard('issued','Выдано',figures.issued,'',busy)}
         ${metricCard('saleValue','Продажи',rub(figures.saleValue),'',busy)}
         ${metricCard('movement','Движение по кассам',rub(figures.cashIn-figures.cashOut),'',busy)}
-      </dl>${monthBars(days)}`:'<p class="shift-hint" role="status">Обновляем итоги месяца…</p>'}
+      </dl>${monthBars(days,busy)}`:'<p class="shift-hint" role="status">Обновляем итоги месяца…</p>'}
   </section>`;
 }
 

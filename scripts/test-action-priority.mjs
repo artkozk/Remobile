@@ -112,7 +112,14 @@ async function check(browser,origin,width,height){
     await close();
     await nav('overview');await priority(create);
     await nav('sales');await priority('[data-action=sale-new]');
-    await doAction('sale-new');await priority('[form=sale-form]');await close();
+    await doAction('sale-new');await priority(null);
+    const pay=first('[form=sale-form]');
+    assert.ok(await pay.isDisabled(),'Empty sale must not look payable');
+    await first('#sale-form [data-sale-stock]').click();
+    await first('.sale-suggestions [role=option]').click();
+    await first('#sale-form [data-sale-payment=bank]').click();
+    assert.ok(await pay.isEnabled());
+    await priority('[form=sale-form]');await close();
     await nav('stock');await priority('[data-action=stock-intake]');await row('[data-action=stock-detail].btn');
     await doAction('stock-detail');await priority('[data-action=part-select]');
     await doAction('stock-writeoff');await priority(null);
